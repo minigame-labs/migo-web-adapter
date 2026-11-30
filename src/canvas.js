@@ -42,6 +42,9 @@ function installElementMembers(c) {
     if (!(name in c)) Object.defineProperty(c, name, { configurable: true, ...descriptor });
   };
   define("nodeType", { value: 1, writable: true });
+  // What `Object.prototype.toString` calls it: Two.js takes a canvas as a texture's image only when it is an
+  // "[object HTMLCanvasElement]", and drew its sprites black.
+  define(Symbol.toStringTag, { value: "HTMLCanvasElement" });
   define("tagName", { value: "CANVAS", writable: true });
   define("nodeName", { value: "CANVAS", writable: true });
   define("tabIndex", { value: -1, writable: true });

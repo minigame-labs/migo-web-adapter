@@ -48,6 +48,8 @@ function installElementMembers(image) {
   const attributes = new Map();
   const dataKey = (key) => key.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
   define("nodeType", { value: 1, writable: true });
+  // "[object HTMLImageElement]", as Two.js and others ask before they take an image.
+  define(Symbol.toStringTag, { value: "HTMLImageElement" });
   define("tagName", { value: "IMG", writable: true });
   define("nodeName", { value: "IMG", writable: true });
   define("ownerDocument", { get() { return globalThis.document; } });

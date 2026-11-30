@@ -367,6 +367,16 @@ if (!globalThis.__migoWebAdapterInjected) {
     globalThis.Window = Window;
     adoptWindowPrototype(globalThis);
   }
+  // `Object.prototype.toString.call(window)` is "[object Window]", how Konva (`Konva.isBrowser`) tells a browser from a
+  // server: answered "[object Object]", it built no DOM, and its layers' canvases never reached the document. Through
+  // Window.prototype where the global took it, on the global itself where it could not.
+  if (Object.prototype.toString.call(globalThis) !== "[object Window]") {
+    try {
+      Object.defineProperty(globalThis, Symbol.toStringTag, { value: "Window", configurable: true });
+    } catch {
+      // a host that forbids it keeps its own tag
+    }
+  }
   if (!globalThis.window) globalThis.window = globalThis;
   if (!globalThis.self) globalThis.self = globalThis;
   if (!globalThis.parent) globalThis.parent = globalThis;

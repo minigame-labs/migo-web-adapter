@@ -17,6 +17,8 @@ export class Window extends EventTarget {
 
 // Makes the global object a Window as a browser's is, its prototype Window.prototype, when its prototype is still
 // Object.prototype (nothing of the host's would be lost). Returns whether it did.
+Object.defineProperty(Window.prototype, Symbol.toStringTag, { value: "Window", configurable: true });
+
 export function adoptWindowPrototype(global) {
   if (Object.getPrototypeOf(global) !== Object.prototype) return false;
   try {
