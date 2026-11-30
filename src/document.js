@@ -7,6 +7,7 @@ import { CSSStyleDeclaration } from "./css-style.js";
 import HTMLElement, { HTMLVideoElement, Node } from "./element.js";
 import Image from "./image.js";
 import Canvas from "./canvas.js";
+import { SVG_NAMESPACE, createSVGElement } from "./svg.js";
 import Audio from "./audio.js";
 import location from "./location.js";
 import { BASE_URI } from "./origin.js";
@@ -191,7 +192,9 @@ const document = {
     return new HTMLElement(tag);
   },
 
-  createElementNS(_ns, tag) { return this.createElement(tag); },
+  // SVG's namespace makes SVG elements (svg.js: their own case, their namespace, the text measuring lottie-web reads
+  // its fonts with); any other namespace an element as createElement makes it.
+  createElementNS(ns, tag) { return ns === SVG_NAMESPACE ? createSVGElement(tag) : this.createElement(tag); },
 
   // A game owns the whole window: it has focus while it is visible. p5.js calls this while it loads.
   hasFocus() { return this.visibilityState === "visible"; },

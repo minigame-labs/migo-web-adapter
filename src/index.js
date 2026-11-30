@@ -17,6 +17,7 @@ import location from "./location.js";
 import document, { Document, HTMLDocument, setDocumentVisibility } from "./document.js";
 import HTMLElement, { Node, Element, HTMLImageElement, HTMLCanvasElement,
                        HTMLAudioElement, HTMLMediaElement, HTMLVideoElement } from "./element.js";
+import { SVGElement, SVGTextContentElement } from "./svg.js";
 import EventTarget from "./event-target.js";
 import { Event, TouchEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, CompositionEvent, DeviceMotionEvent, ProgressEvent } from "./events.js";
 import { GamepadEvent, connectGamepadEvents } from "./gamepad.js";
@@ -284,6 +285,7 @@ if (!globalThis.__migoWebAdapterInjected) {
     HTMLElement, Element, Node, Document, HTMLDocument,
     HTMLImageElement, HTMLCanvasElement, HTMLAudioElement,
     HTMLMediaElement, HTMLVideoElement,
+    SVGElement, SVGTextContentElement,
     EventTarget, Event, Touch, TouchEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, CompositionEvent, DeviceMotionEvent, GamepadEvent,
     Image, Audio,
     XMLHttpRequest, WebSocket, FileReader,
