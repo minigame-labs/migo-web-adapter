@@ -71,8 +71,9 @@ const body = new HTMLElement("body");
 // life: the renderer's WebGL 2 one was refused, and its init never finished (measured on Migo with PixiJS 8.23). So
 // when a WebGL context of the handed screen is lost through the extension in the same run of script that made it,
 // with the screen not in the document -- a probe's way, never a display canvas's --, the runtime lets the context go
-// (`_releaseLostContext`), the screen gets back the size it was handed with, and it is unclaimed again, for the
-// canvas the page draws with.
+// (`_releaseLostContext`) and the screen gets back the size it was handed with. It is not handed out again: the
+// canvases a page makes after a probe are not its display either (PixiJS 8 next makes a WebGL test context it keeps),
+// so the screen is left for a page that draws on it by name, and a page's own canvas is shown by the composite.
 function releaseScreenFromProbes(screen, doc) {
   if (screen._probeGuard || typeof screen.getContext !== "function") return;
   screen._probeGuard = true;
@@ -99,7 +100,6 @@ function releaseScreenFromProbes(screen, doc) {
                 if (screen.width !== handed.width) screen.width = handed.width;
                 if (screen.height !== handed.height) screen.height = handed.height;
                 screen._sizedByContent = handed.sized;
-                doc._mainCanvasRouted = false;
               }
             },
             restoreContext() { extension.restoreContext(); },

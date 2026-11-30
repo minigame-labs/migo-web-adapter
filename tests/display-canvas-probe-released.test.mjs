@@ -1,6 +1,7 @@
 // A feature probe handed the screen lets it go when it loses its context: PixiJS 8 checks for WebGL with a canvas of
-// its own (a context, then WEBGL_lose_context's loseContext()) each time it sets up a renderer, and set up once the page
-// has loaded, its probe was handed the screen -- whose lost WebGL 1 context then refused the renderer's WebGL 2 one.
+// its own (sized, a context, then WEBGL_lose_context's loseContext()) each time it sets up a renderer, and set up once
+// the page has loaded, its probe was handed the screen -- whose lost WebGL 1 context then refused the renderer's WebGL 2
+// one.
 
 import assert from "node:assert/strict";
 
@@ -58,18 +59,22 @@ assert.equal(onscreen._context, null, "the lost probe context is let go");
 assert.equal(onscreen.width, handedWidth, "the screen has the size it was handed with again");
 assert.ok(!onscreen._sizedByContent, "and is not the page's sized canvas");
 
-// The renderer: the page's next canvas is handed the screen again, and takes the context it asks for.
-const display = document.createElement("canvas");
-assert.equal(display, onscreen, "the screen is unclaimed again");
-display.width = 390;
-onscreen._sizedByContent = true; // what the runtime records when the page sizes its screen
-const gl2 = display.getContext("webgl2");
-assert.ok(gl2 && gl2.kind === "webgl2", "and gives the renderer its WebGL 2 context");
+// The page's next canvases are not handed the screen: a probe's library makes more (PixiJS 8 a WebGL test context
+// it keeps), and the page's display canvas is shown by the composite.
+const later = document.createElement("canvas");
+assert.notEqual(later, onscreen, "a canvas made after a probe is offscreen");
+later.getContext("webgl");
+assert.equal(onscreen._context, null, "and the screen stays free");
 
-// A display canvas that loses its context later keeps the screen, for the page to restore.
+// A page that draws on the screen by name takes the context it asks for.
+onscreen.width = 390;
+onscreen._sizedByContent = true; // what the runtime records when the page sizes its screen
+const gl2 = onscreen.getContext("webgl2");
+assert.ok(gl2 && gl2.kind === "webgl2", "the screen gives the renderer its WebGL 2 context");
+
+// Its context, lost later, is the page's to restore.
 await new Promise((resolve) => setTimeout(resolve, 0));
 gl2.getExtension("WEBGL_lose_context").loseContext();
-assert.equal(onscreen._context, gl2, "a display canvas's lost context is the page's to restore");
-assert.notEqual(document.createElement("canvas"), onscreen, "and the screen stays the display's");
+assert.equal(onscreen._context, gl2, "a display context lost later stays");
 
 console.log("display-canvas-probe-released tests: all passed");
