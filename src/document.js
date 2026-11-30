@@ -122,6 +122,9 @@ const document = {
   // macrotask, mirroring how a browser drives a `<script defer>` page. Browser
   // engines (Phaser, Egret, …) boot from those events, so they must fire.
   readyState: "loading",
+  // The window the document belongs to: Paper.js reads a canvas's styles through
+  // `canvas.ownerDocument.defaultView.getComputedStyle`, and threw on `paddingLeft` without it.
+  get defaultView() { return globalThis; },
   onreadystatechange: null,
   documentElement,
   location,
