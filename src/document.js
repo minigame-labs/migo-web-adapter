@@ -63,6 +63,55 @@ export class HTMLDocument extends Document {
 // the viewport height -- so it is an element, not the window.
 const head = new HTMLElement("head");
 const body = new HTMLElement("body");
+
+// The screen, handed to a canvas the page makes once its document is ready, can turn out to be a feature probe:
+// PixiJS 8 checks for WebGL with a canvas of its own -- made through its DOM adapter, which sizes it, then a context
+// with a stencil, then WEBGL_lose_context's loseContext() -- each time it sets up a renderer, and a game that sets one
+// up once its page has loaded handed that probe the screen. Lost, the screen's WebGL 1 context was the screen's for
+// life: the renderer's WebGL 2 one was refused, and its init never finished (measured on Migo with PixiJS 8.23). So
+// when a WebGL context of the handed screen is lost through the extension in the same run of script that made it,
+// with the screen not in the document -- a probe's way, never a display canvas's --, the runtime lets the context go
+// (`_releaseLostContext`) and the screen gets back the size it was handed with. It is not handed out again: the
+// canvases a page makes after a probe are not its display either (PixiJS 8 next makes a WebGL test context it keeps),
+// so the screen is left for a page that draws on it by name, and a page's own canvas is shown by the composite.
+function releaseScreenFromProbes(screen, doc) {
+  if (screen._probeGuard || typeof screen.getContext !== "function") return;
+  screen._probeGuard = true;
+  const handed = { width: screen.width, height: screen.height, sized: !!screen._sizedByContent };
+  const getContext = screen.getContext;
+  screen.getContext = function (type, options) {
+    const made = !this._context;
+    const context = getContext.call(this, type, options);
+    if (made && context && typeof context.getExtension === "function" && /^(webgl2?|experimental-webgl)$/.test(String(type))) {
+      // Made in this run of script: a probe loses its context before anything else runs.
+      let fresh = true;
+      Promise.resolve().then(() => { fresh = false; });
+      const getExtension = context.getExtension;
+      let wrapped = null;
+      context.getExtension = function (name) {
+        const extension = getExtension.call(this, name);
+        if (!extension || String(name).toLowerCase() !== "webgl_lose_context") return extension;
+        if (!wrapped) {
+          wrapped = {
+            loseContext() {
+              extension.loseContext();
+              if (fresh && doc._mainCanvasRouted && screen._context === context && !doc.contains(screen)
+                  && typeof screen._releaseLostContext === "function" && screen._releaseLostContext()) {
+                if (screen.width !== handed.width) screen.width = handed.width;
+                if (screen.height !== handed.height) screen.height = handed.height;
+                screen._sizedByContent = handed.sized;
+              }
+            },
+            restoreContext() { extension.restoreContext(); },
+          };
+        }
+        return wrapped;
+      };
+    }
+    return context;
+  };
+}
+
 const documentElement = new HTMLElement("html");
 documentElement.appendChild(head);
 documentElement.appendChild(body);
@@ -128,6 +177,7 @@ const document = {
           && globalThis.canvas && !globalThis.canvas._context && !globalThis.canvas._sizedByContent
           && this.getElementsByTagName("canvas").length === 0) {
         this._mainCanvasRouted = true;
+        releaseScreenFromProbes(globalThis.canvas, this);
         return globalThis.canvas;
       }
       return new Canvas();
