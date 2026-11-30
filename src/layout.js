@@ -19,18 +19,55 @@ function cssLength(value, basis, innerWidth, innerHeight) {
   }
 }
 
-/// Where `canvas` is laid out, in CSS pixels of the window: its `style` width and height when they are set, else its
-/// own width and height (a canvas's intrinsic size is its backing size in CSS pixels), at its `left` / `top` plus its
-/// margins. The positioned, block-level box an engine gives its game canvas; nothing of a stylesheet, which the
-/// adapter does not read.
+/// Where `canvas` is laid out, in CSS pixels of the window: its `style` width and height when they are set -- one of
+/// them alone keeps the canvas's shape, as a replaced element's auto size does --, else its own width and height (a
+/// canvas's intrinsic size is its backing size in CSS pixels), at its `left` / `top` plus its margins, moved by the
+/// translations of its `transform` (a percentage is of its own box: `translate(-50%, -50%)` centres it on its
+/// left / top, how LittleJS and many pages centre a canvas). The positioned, block-level box an engine gives its game
+/// canvas; nothing of a stylesheet, which the adapter does not read.
 export function boxOf(canvas, innerWidth, innerHeight) {
   const style = canvas.style || {};
   const length = (value, basis) => cssLength(value, basis, innerWidth, innerHeight);
-  const width = length(style.width, innerWidth) ?? canvas.width;
-  const height = length(style.height, innerHeight) ?? canvas.height;
-  const left = (length(style.left, innerWidth) ?? 0) + (length(style.marginLeft, innerWidth) ?? 0);
-  const top = (length(style.top, innerHeight) ?? 0) + (length(style.marginTop, innerWidth) ?? 0);
+  const shape = canvas.width > 0 && canvas.height > 0 ? canvas.width / canvas.height : 0;
+  let width = length(style.width, innerWidth);
+  let height = length(style.height, innerHeight);
+  if (width === null && height !== null && shape > 0) width = height * shape;
+  if (height === null && width !== null && shape > 0) height = width / shape;
+  width = width ?? canvas.width;
+  height = height ?? canvas.height;
+  const [dx, dy] = translationOf(style.transform, width, height, innerWidth, innerHeight);
+  const left = (length(style.left, innerWidth) ?? 0) + (length(style.marginLeft, innerWidth) ?? 0) + dx;
+  const top = (length(style.top, innerHeight) ?? 0) + (length(style.marginTop, innerWidth) ?? 0) + dy;
   return { left, top, width, height };
+}
+
+const TRANSFORM_FUNCTION = /([a-zA-Z0-9]+)\(([^)]*)\)/g;
+
+/// How far a `transform` moves a box `width` x `height`: the sum of its translate(), translateX() and translateY()
+/// functions, a percentage of the box's own size. Anything else in it -- a scale, a rotation -- is not laid out.
+function translationOf(transform, width, height, innerWidth, innerHeight) {
+  let dx = 0;
+  let dy = 0;
+  if (typeof transform !== "string" || transform === "" || transform === "none") return [dx, dy];
+  for (const [, name, args] of transform.matchAll(TRANSFORM_FUNCTION)) {
+    const parts = args.split(",").map((part) => part.trim());
+    const along = (value, basis) => cssLength(value, basis, innerWidth, innerHeight) ?? 0;
+    switch (name.toLowerCase()) {
+      case "translate":
+        dx += along(parts[0], width);
+        if (parts.length > 1) dy += along(parts[1], height);
+        break;
+      case "translatex":
+        dx += along(parts[0], width);
+        break;
+      case "translatey":
+        dy += along(parts[0], height);
+        break;
+      default:
+        break;
+    }
+  }
+  return [dx, dy];
 }
 
 // An element's layout box, as the observers (resize-observer.js, intersection-observer.js) measure it: a canvas's is its
