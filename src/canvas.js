@@ -7,6 +7,7 @@ import { installPointerCapture } from "./pointer.js";
 import { ClassList } from "./class-list.js";
 import { styleDeclaration } from "./css-style.js";
 import { insertAdjacentMembers } from "./element.js";
+import { boxOf } from "./layout.js";
 
 export default function Canvas() {
   if (typeof migo.createCanvas !== "function") {
@@ -76,6 +77,34 @@ function installElementMembers(c) {
   define("contains", { value(other) { return other === this; }, writable: true });
   for (const [name, value] of Object.entries(insertAdjacentMembers)) define(name, { value, writable: true });
   define("hasAttribute", { value(name) { return typeof this.getAttribute === "function" && this.getAttribute(name) != null; }, writable: true });
+  // Its layout: the CSS box a browser lays it out in, not its drawing buffer. The runtime's getters answered the buffer's
+  // size, which a page that sizes its buffer from its box then multiplies by devicePixelRatio -- a Unity WebGL build
+  // does each frame (its canvas's getBoundingClientRect() times the ratio), and on a phone at a ratio of 3 the buffer
+  // grew threefold a frame until the runtime refused it. And the box is what pointer positions are mapped through: an
+  // engine that draws at a resolution of its own (Pixi's autoDensity: a buffer of the CSS size times the resolution)
+  // divides by box / buffer, which the buffer's size made 1. The box is the canvas's `style` size as the composite lays
+  // it out (layout.js) when it has one; the screen without one fills the window, as Migo shows it; any other canvas is
+  // its intrinsic size, its buffer's in CSS pixels.
+  const box = (canvas) => {
+    const innerWidth = +globalThis.innerWidth || canvas.width;
+    const innerHeight = +globalThis.innerHeight || canvas.height;
+    const style = canvas.style || {};
+    const styled = (style.width !== undefined && style.width !== "") || (style.height !== undefined && style.height !== "");
+    if (!styled && canvas === globalThis.canvas) return { left: 0, top: 0, width: innerWidth, height: innerHeight };
+    return boxOf(canvas, innerWidth, innerHeight);
+  };
+  const layout = (name, descriptor) => Object.defineProperty(c, name, { configurable: true, ...descriptor });
+  layout("clientWidth", { get() { return Math.round(box(this).width); } });
+  layout("clientHeight", { get() { return Math.round(box(this).height); } });
+  layout("offsetWidth", { get() { return Math.round(box(this).width); } });
+  layout("offsetHeight", { get() { return Math.round(box(this).height); } });
+  layout("getBoundingClientRect", {
+    value() {
+      const { left, top, width, height } = box(this);
+      return { x: left, y: top, left, top, right: left + width, bottom: top + height, width, height, toJSON() { return { ...this }; } };
+    },
+    writable: true,
+  });
   define("focus", { value() { if (globalThis.document) globalThis.document.activeElement = this; }, writable: true });
   define("blur", {
     value() {
