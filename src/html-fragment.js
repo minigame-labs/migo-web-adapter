@@ -132,3 +132,34 @@ export function parseHtmlFragment(html, document, appendChildTo = (parent, child
   }
   return roots;
 }
+
+const escapeText = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\u00a0/g, "&nbsp;");
+const escapeAttribute = (text) => String(text).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/\u00a0/g, "&nbsp;");
+
+function attributesOf(element) {
+  const pairs = element._attrs instanceof Map ? [...element._attrs] : [];
+  const named = new Set(pairs.map(([name]) => name));
+  // Set as properties rather than through setAttribute: what a script most often does with these two.
+  if (!named.has("id") && element.id) pairs.unshift(["id", String(element.id)]);
+  if (!named.has("class") && element.className && typeof element.className === "string") pairs.push(["class", element.className]);
+  return pairs.map(([name, value]) => ` ${name}="${escapeAttribute(value)}"`).join("");
+}
+
+// The markup of `node`'s children (the HTML fragment serialization algorithm, for the nodes the adapter makes): elements
+// with their attributes, text escaped -- except inside the raw-text elements, whose text is written as it is.
+export function serializeChildren(node) {
+  const children = Array.isArray(node.children) ? node.children : [];
+  const raw = RAW_TEXT.has(tagOf(node));
+  let out = "";
+  for (const child of children) {
+    if (!child) continue;
+    if (child.nodeType === 3) out += raw ? String(child.textContent ?? "") : escapeText(child.textContent ?? "");
+    else if (child.nodeType === 1 && typeof child.tagName === "string") {
+      const tag = child.tagName.toLowerCase();
+      out += `<${tag}${attributesOf(child)}>`;
+      if (!VOID.has(tag)) out += `${serializeChildren(child)}</${tag}>`;
+    }
+  }
+  return out;
+}
+

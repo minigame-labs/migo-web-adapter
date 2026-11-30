@@ -86,4 +86,26 @@ audio.src = "other.wav";
 assert.equal(audio.error, null, "a new source clears the error");
 assert.equal(audio.readyState, 0);
 
+// Content attributes: setAttribute sets what the element reflects (Pac-Man loads each sound this way), booleans by their
+// presence; anything else is kept as written.
+{
+  const made = globalThis.document.createElement("audio");
+  const madeCtx = contexts.at(-1);
+  made.setAttribute("preload", "true");
+  made.setAttribute("autobuffer", "true");
+  made.setAttribute("src", "audio/eatpill.ogg");
+  assert.equal(madeCtx.src, "audio/eatpill.ogg");
+  assert.equal(made.getAttribute("src"), "audio/eatpill.ogg");
+  assert.equal(made.preload, "true");
+  assert.equal(made.getAttribute("autobuffer"), "true");
+  assert.equal(made.hasAttribute("loop"), false);
+  made.setAttribute("loop", "");
+  assert.equal(madeCtx.loop, true);
+  made.removeAttribute("loop");
+  assert.equal(madeCtx.loop, false);
+  assert.equal(made.getAttribute("loop"), null);
+  made.setAttribute("MUTED", "");
+  assert.equal(made.muted, true);
+}
+
 console.log("audio-element tests: all passed");

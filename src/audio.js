@@ -64,6 +64,9 @@ const HANDLER_EVENTS = [
 
 const MEDIA_ERR_SRC_NOT_SUPPORTED = 4;
 
+// The boolean content attributes of a media element and the property each sets.
+const MEDIA_BOOLEAN_ATTRIBUTES = new Map([["loop", "loop"], ["autoplay", "autoplay"], ["muted", "muted"]]);
+
 export default class Audio extends EventTarget {
   constructor(src) {
     super();
@@ -142,6 +145,34 @@ export default class Audio extends EventTarget {
 
   set loop(v) { this._ctx.loop = v; }
   get loop() { return this._ctx.loop; }
+
+  // Attributes (HTML 4.8.11): the content attributes a media element reflects set its properties -- `src`, `preload`,
+  // `crossorigin`, and the booleans `loop`, `autoplay`, `muted` (whose presence is true) -- and any other is kept as
+  // written. Pac-Man (daleharvey/pacman) loads each sound with setAttribute("src", ...) on an <audio> it makes, and the
+  // element had no setAttribute.
+  setAttribute(name, value) {
+    const key = String(name).toLowerCase();
+    const text = String(value);
+    (this._attrs || (this._attrs = new Map())).set(key, text);
+    if (key === "src") this.src = text;
+    else if (key === "preload") this.preload = text;
+    else if (key === "crossorigin") this.crossOrigin = text;
+    else if (MEDIA_BOOLEAN_ATTRIBUTES.has(key)) this[MEDIA_BOOLEAN_ATTRIBUTES.get(key)] = true;
+  }
+
+  getAttribute(name) {
+    const key = String(name).toLowerCase();
+    return this._attrs && this._attrs.has(key) ? this._attrs.get(key) : null;
+  }
+
+  hasAttribute(name) { return this.getAttribute(name) !== null; }
+
+  removeAttribute(name) {
+    const key = String(name).toLowerCase();
+    if (!this._attrs || !this._attrs.delete(key)) return;
+    if (MEDIA_BOOLEAN_ATTRIBUTES.has(key)) this[MEDIA_BOOLEAN_ATTRIBUTES.get(key)] = false;
+    else if (key === "crossorigin") this.crossOrigin = null;
+  }
 
   // The runtime has no mute: a muted element plays at volume 0 and remembers the volume it had.
   set volume(v) {
