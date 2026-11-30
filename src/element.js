@@ -11,7 +11,7 @@ import EventTarget from "./event-target.js";
 import DOMException from "./dom-exception.js";
 import { hostImages } from "./image-registry.js";
 import { withinPackage } from "./origin.js";
-import { parseHtmlFragment } from "./html-fragment.js";
+import { parseHtmlFragment, serializeChildren } from "./html-fragment.js";
 import { reportException } from "./report.js";
 
 // Browser boot pages commonly load the engine/game via a `<script src>` that
@@ -109,6 +109,11 @@ export class Node extends EventTarget {
 
   appendChild(node) {
     if (!node) return null;
+    // A DocumentFragment is not itself inserted: its children are, in order, and it is left empty.
+    if (node.nodeType === 11) {
+      for (const child of node.children.slice()) this.appendChild(child);
+      return node;
+    }
     if (node.parentNode) node.parentNode.removeChild(node);
     this.children.push(node);
     node.parentNode = this;
@@ -129,6 +134,10 @@ export class Node extends EventTarget {
     if (!refNode) return this.appendChild(newNode);
     const i = this.children.indexOf(refNode);
     if (i === -1) return this.appendChild(newNode);
+    if (newNode && newNode.nodeType === 11) {
+      for (const child of newNode.children.slice()) this.insertBefore(child, refNode);
+      return newNode;
+    }
     if (newNode.parentNode) newNode.parentNode.removeChild(newNode);
     this.children.splice(i, 0, newNode);
     newNode.parentNode = this;
@@ -252,12 +261,33 @@ export class Element extends Node {
   get nodeType() { return 1; }
 }
 
+// DocumentFragment (DOM 4.7): a node with no parent that holds others until it is inserted, when its children are moved
+// into place and it is left empty. `document.createDocumentFragment()` makes one; jQuery builds markup in one, and
+// Modernizr 1.5's HTML5 shiv asked for one before anything else and threw when the document had no such method.
+export class DocumentFragment extends Node {
+  get nodeType() { return 11; }
+  get nodeName() { return "#document-fragment"; }
+  get firstChild() { return this.children[0] || null; }
+  get lastChild() { return this.children[this.children.length - 1] || null; }
+}
+
 export default class HTMLElement extends Element {
   constructor(tagName = "") {
     super();
     this.tagName = String(tagName).toUpperCase();
     this.nodeName = this.tagName;
-    this.innerHTML = "";
+  }
+
+  // innerHTML (DOM Parsing 2.4): setting it replaces the children with the nodes the markup describes; reading it
+  // writes them back out. It was a plain string, so markup a script wrote made no elements: Modernizr 1.5 sets
+  // `<elem></elem>` into a div and counts the children to tell an old Internet Explorer, counted none, and took the page
+  // for one -- whose shiv then threw.
+  get innerHTML() { return serializeChildren(this); }
+
+  set innerHTML(markup) {
+    for (const child of this.children.slice()) this.removeChild(child);
+    const html = markup === null || markup === undefined ? "" : String(markup);
+    if (html) for (const node of parseHtmlFragment(html, globalThis.document, appendChildTo)) this.appendChild(node);
   }
 
   get clientWidth() { return globalThis.innerWidth || 0; }

@@ -4,7 +4,7 @@
 // null unless asking for the global canvas (engines do `getElementById('GameCanvas')`).
 
 import { CSSStyleDeclaration } from "./css-style.js";
-import HTMLElement, { HTMLVideoElement, Node } from "./element.js";
+import HTMLElement, { DocumentFragment, HTMLVideoElement, Node } from "./element.js";
 import Image from "./image.js";
 import Canvas from "./canvas.js";
 import { SVG_NAMESPACE, createSVGElement } from "./svg.js";
@@ -208,6 +208,8 @@ const document = {
   },
 
   createTextNode(text) { return { nodeType: 3, textContent: String(text), nodeValue: String(text) }; },
+
+  createDocumentFragment() { return new DocumentFragment(); },
 
   getElementById(id) {
     // Engines often request the on-screen canvas by id. The global canvas is
