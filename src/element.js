@@ -81,7 +81,16 @@ export class Node extends EventTarget {
     this.children = [];
     this.childNodes = this.children;
     this.parentNode = null;
-    this.ownerDocument = null;
+  }
+
+  // The document an element was made by: the page's, unless a DOMParser's document took it (dom-parser.js sets it).
+  // Konva builds its stage's content with `container.ownerDocument.createElement('div')`, and threw on a null.
+  get ownerDocument() {
+    return this._ownerDocument !== undefined ? this._ownerDocument : (globalThis.document || null);
+  }
+
+  set ownerDocument(document) {
+    this._ownerDocument = document;
   }
 
   // The parent, when it is an element (Defold's loader removes its progress bar through it).
