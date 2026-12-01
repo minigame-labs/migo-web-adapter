@@ -13,6 +13,7 @@ import { hostImages } from "./image-registry.js";
 import { withinPackage } from "./origin.js";
 import { parseHtmlFragment, serializeChildren } from "./html-fragment.js";
 import { reportException } from "./report.js";
+import { noteAttribute, noteChildList } from "./mutation-observer.js";
 
 // Browser boot pages commonly load the engine/game via a `<script src>` that
 // webpack/rollup emit (e.g. Phaser/Egret HTML output: an index.html whose only
@@ -140,8 +141,10 @@ export class Node extends EventTarget {
       return node;
     }
     if (node.parentNode) node.parentNode.removeChild(node);
+    const previous = this.children.length ? this.children[this.children.length - 1] : null;
     this.children.push(node);
     node.parentNode = this;
+    noteChildList(this, [node], [], previous, null);
     maybeLoadScript(node);
     return node;
   }
@@ -149,8 +152,11 @@ export class Node extends EventTarget {
   removeChild(node) {
     const i = this.children.indexOf(node);
     if (i !== -1) {
+      const previous = i > 0 ? this.children[i - 1] : null;
+      const next = i + 1 < this.children.length ? this.children[i + 1] : null;
       this.children.splice(i, 1);
       node.parentNode = null;
+      noteChildList(this, [], [node], previous, next);
     }
     return node;
   }
@@ -164,8 +170,10 @@ export class Node extends EventTarget {
       return newNode;
     }
     if (newNode.parentNode) newNode.parentNode.removeChild(newNode);
-    this.children.splice(i, 0, newNode);
+    const at = this.children.indexOf(refNode);
+    this.children.splice(at, 0, newNode);
     newNode.parentNode = this;
+    noteChildList(this, [newNode], [], at > 0 ? this.children[at - 1] : null, refNode);
     maybeLoadScript(newNode);
     return newNode;
   }
@@ -325,7 +333,9 @@ export default class HTMLElement extends Element {
   setAttribute(name, value) {
     const key = String(name).toLowerCase();
     const text = String(value);
+    const old = this.getAttribute(key);
     (this._attrs || (this._attrs = new Map())).set(key, text);
+    noteAttribute(this, key, old);
     if (key === "class") this.className = text;
     else if (key === "id") this.id = text;
     else if (key === "style") this.style.cssText = text;
@@ -341,7 +351,9 @@ export default class HTMLElement extends Element {
   }
   removeAttribute(name) {
     const key = String(name).toLowerCase();
+    const old = this.getAttribute(key);
     if (this._attrs) this._attrs.delete(key);
+    if (old !== null) noteAttribute(this, key, old);
     if (key === "class") this.className = "";
     else if (key === "id") this.id = "";
     else if (key.startsWith("data-")) delete this.dataset[key.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())];
