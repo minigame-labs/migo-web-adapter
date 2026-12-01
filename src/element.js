@@ -36,11 +36,12 @@ function maybeLoadScript(node) {
   Promise.resolve().then(() => {
     const src = withinPackage(String(node.src));
     let code;
+    let path;
     try {
       if (/^(https?:)?\/\//i.test(src) || /^data:/i.test(src)) {
         throw new Error("non-local script blocked");
       }
-      const path = src.replace(/^\.?\//, "").split("?")[0].split("#")[0];
+      path = src.replace(/^\.?\//, "").split("?")[0].split("#")[0];
       const fs = typeof migo !== "undefined" && migo.getFileSystemManager && migo.getFileSystemManager();
       if (!fs || typeof fs.readFileSync !== "function") {
         throw new Error("no filesystem manager to read local script");
@@ -49,6 +50,22 @@ function maybeLoadScript(node) {
     } catch (e) {
       console.warn("[migo-web-adapter] the script " + src + " could not be loaded:", e);
       fireScriptEvent(node, "error", e);
+      return;
+    }
+    if (isModuleScript(node)) {
+      // A module script (`type="module"`, how a Vite build loads its game): the runtime's module loader evaluates it --
+      // its imports, import.meta, top-level await -- relative to the package root, where the entry this adapter runs in
+      // is. As HTML has it, `load` fires once the module ran, whether or not it threw, and what it threw is reported.
+      // A specifier the bundler cannot read: given `"./" + path` itself, esbuild bundles every file under src/ as the
+      // modules that could match, and the import looks there instead of asking the runtime.
+      const specifier = "./" + path;
+      import(specifier).then(
+        () => fireScriptEvent(node, "load"),
+        (e) => {
+          reportException(e);
+          fireScriptEvent(node, "load");
+        },
+      );
       return;
     }
     try {
@@ -60,6 +77,14 @@ function maybeLoadScript(node) {
     }
     fireScriptEvent(node, "load");
   });
+}
+
+// `type` as the element's property or its attribute: a page's markup sets the attribute, a loader the property.
+function isModuleScript(node) {
+  const type = node.type !== undefined && node.type !== null && node.type !== ""
+    ? node.type
+    : typeof node.getAttribute === "function" ? node.getAttribute("type") : null;
+  return String(type || "").trim().toLowerCase() === "module";
 }
 
 // The element's `on<type>` handler, then its listeners; whatever either throws is reported, and the rest still run.
