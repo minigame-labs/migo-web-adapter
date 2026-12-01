@@ -13,6 +13,7 @@ import { hostImages } from "./image-registry.js";
 import { withinPackage } from "./origin.js";
 import { parseHtmlFragment, serializeChildren } from "./html-fragment.js";
 import { reportException } from "./report.js";
+import { noteAttribute, noteChildList } from "./mutation-observer.js";
 
 // Browser boot pages commonly load the engine/game via a `<script src>` that
 // webpack/rollup emit (e.g. Phaser/Egret HTML output: an index.html whose only
@@ -36,11 +37,12 @@ function maybeLoadScript(node) {
   Promise.resolve().then(() => {
     const src = withinPackage(String(node.src));
     let code;
+    let path;
     try {
       if (/^(https?:)?\/\//i.test(src) || /^data:/i.test(src)) {
         throw new Error("non-local script blocked");
       }
-      const path = src.replace(/^\.?\//, "").split("?")[0].split("#")[0];
+      path = src.replace(/^\.?\//, "").split("?")[0].split("#")[0];
       const fs = typeof migo !== "undefined" && migo.getFileSystemManager && migo.getFileSystemManager();
       if (!fs || typeof fs.readFileSync !== "function") {
         throw new Error("no filesystem manager to read local script");
@@ -49,6 +51,22 @@ function maybeLoadScript(node) {
     } catch (e) {
       console.warn("[migo-web-adapter] the script " + src + " could not be loaded:", e);
       fireScriptEvent(node, "error", e);
+      return;
+    }
+    if (isModuleScript(node)) {
+      // A module script (`type="module"`, how a Vite build loads its game): the runtime's module loader evaluates it --
+      // its imports, import.meta, top-level await -- relative to the package root, where the entry this adapter runs in
+      // is. As HTML has it, `load` fires once the module ran, whether or not it threw, and what it threw is reported.
+      // A specifier the bundler cannot read: given `"./" + path` itself, esbuild bundles every file under src/ as the
+      // modules that could match, and the import looks there instead of asking the runtime.
+      const specifier = "./" + path;
+      import(specifier).then(
+        () => fireScriptEvent(node, "load"),
+        (e) => {
+          reportException(e);
+          fireScriptEvent(node, "load");
+        },
+      );
       return;
     }
     try {
@@ -60,6 +78,14 @@ function maybeLoadScript(node) {
     }
     fireScriptEvent(node, "load");
   });
+}
+
+// `type` as the element's property or its attribute: a page's markup sets the attribute, a loader the property.
+function isModuleScript(node) {
+  const type = node.type !== undefined && node.type !== null && node.type !== ""
+    ? node.type
+    : typeof node.getAttribute === "function" ? node.getAttribute("type") : null;
+  return String(type || "").trim().toLowerCase() === "module";
 }
 
 // The element's `on<type>` handler, then its listeners; whatever either throws is reported, and the rest still run.
@@ -115,8 +141,10 @@ export class Node extends EventTarget {
       return node;
     }
     if (node.parentNode) node.parentNode.removeChild(node);
+    const previous = this.children.length ? this.children[this.children.length - 1] : null;
     this.children.push(node);
     node.parentNode = this;
+    noteChildList(this, [node], [], previous, null);
     maybeLoadScript(node);
     return node;
   }
@@ -124,8 +152,11 @@ export class Node extends EventTarget {
   removeChild(node) {
     const i = this.children.indexOf(node);
     if (i !== -1) {
+      const previous = i > 0 ? this.children[i - 1] : null;
+      const next = i + 1 < this.children.length ? this.children[i + 1] : null;
       this.children.splice(i, 1);
       node.parentNode = null;
+      noteChildList(this, [], [node], previous, next);
     }
     return node;
   }
@@ -139,8 +170,10 @@ export class Node extends EventTarget {
       return newNode;
     }
     if (newNode.parentNode) newNode.parentNode.removeChild(newNode);
-    this.children.splice(i, 0, newNode);
+    const at = this.children.indexOf(refNode);
+    this.children.splice(at, 0, newNode);
     newNode.parentNode = this;
+    noteChildList(this, [newNode], [], at > 0 ? this.children[at - 1] : null, refNode);
     maybeLoadScript(newNode);
     return newNode;
   }
@@ -300,7 +333,9 @@ export default class HTMLElement extends Element {
   setAttribute(name, value) {
     const key = String(name).toLowerCase();
     const text = String(value);
+    const old = this.getAttribute(key);
     (this._attrs || (this._attrs = new Map())).set(key, text);
+    noteAttribute(this, key, old);
     if (key === "class") this.className = text;
     else if (key === "id") this.id = text;
     else if (key === "style") this.style.cssText = text;
@@ -316,7 +351,9 @@ export default class HTMLElement extends Element {
   }
   removeAttribute(name) {
     const key = String(name).toLowerCase();
+    const old = this.getAttribute(key);
     if (this._attrs) this._attrs.delete(key);
+    if (old !== null) noteAttribute(this, key, old);
     if (key === "class") this.className = "";
     else if (key === "id") this.id = "";
     else if (key.startsWith("data-")) delete this.dataset[key.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())];
