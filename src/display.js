@@ -23,8 +23,13 @@ import { boxOf, isCanvas } from "./layout.js";
 // browser composites. This module therefore runs a page's frame callbacks itself: one host frame request per frame,
 // every callback registered for that frame called with its timestamp, in order, a callback registered during the
 // frame running in the next one (as the HTML specification's "run the animation frame callbacks" takes the list at
-// the start), then the composite. A game that draws from a timer and never asks for a frame is not composited until
-// something does.
+// the start), then the composite.
+//
+// A frame is also asked for after a timer's callback, when the document has canvases the screen shows by compositing:
+// a timer's callback is a task, and the HTML event loop gives the page a rendering update after its tasks. Games that
+// run their loop on setInterval and never ask for a frame -- jakesgordon's Breakout and Pong, and their era -- drew
+// into a document canvas that was never composited, and the screen stayed black. A page whose screen is its own canvas,
+// or that has none in its document, asks for nothing more.
 
 export { boxOf };
 
@@ -74,12 +79,18 @@ export function installDisplay(win, document) {
   let nextId = 1;
   let pending = null;
   let screenContext = null;
+  // Whether the document's canvases are what the screen shows -- learnt by each composite, and rechecked at most every
+  // quarter second while it is not (a canvas appended later is found), so a timer does not walk the tree each time.
+  let compositing = null;
+  let checkedAt = 0;
 
   const composite = () => {
     const screen = win.canvas;
     if (!screen || !document.documentElement) return;
     const shown = shownCanvases(document.documentElement);
-    if (shown.length === 0 || shown.includes(screen)) return;
+    compositing = shown.length > 0 && !shown.includes(screen);
+    checkedAt = Date.now();
+    if (!compositing) return;
     if (!screenContext) {
       // The screen is the page's only if nothing claimed it; one an engine draws into with WebGL is its own.
       if (screen._context && screen._contextKind !== "2d") return;
@@ -142,6 +153,33 @@ export function installDisplay(win, document) {
   };
   setRenderingUpdate(requestRenderingUpdate);
   setIntersectionRenderingUpdate(requestRenderingUpdate);
+
+  const composited = () => {
+    if (compositing === null || (!compositing && Date.now() - checkedAt >= 250)) {
+      const screen = win.canvas;
+      const shown = screen && document.documentElement ? shownCanvases(document.documentElement) : [];
+      compositing = shown.length > 0 && !shown.includes(screen);
+      checkedAt = Date.now();
+    }
+    return compositing;
+  };
+  // A timer's callback, then the rendering update the task gives the page when it has canvases to composite.
+  const afterTask = (callback) => function timerTask(...args) {
+    try {
+      return callback.apply(this, args);
+    } finally {
+      if (composited()) requestRenderingUpdate();
+    }
+  };
+  for (const name of ["setTimeout", "setInterval"]) {
+    const host = win[name];
+    if (typeof host !== "function") continue;
+    win[name] = {
+      [name](handler, ...rest) {
+        return host.call(win, typeof handler === "function" ? afterTask(handler) : handler, ...rest);
+      },
+    }[name];
+  }
 
   win.requestAnimationFrame = function requestAnimationFrame(callback) {
     if (typeof callback !== "function") {
