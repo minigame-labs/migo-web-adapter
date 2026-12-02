@@ -8,9 +8,15 @@
 //    ONLY IF the touch was not preventDefault()ed -- and always AFTER touch.
 //  - A pure mouse interaction (no concurrent touch) always fires mouse.
 //  - Robust to host send order: touch-before-mouse and mouse-before-touch both
-//    behave identically (the embedded layer delivers mouse synchronously and
-//    touch on a microtask; the adapter must not depend on which was enqueued
-//    first).
+//    behave identically -- in one turn (a host that reports a whole tap at
+//    once) and in a turn each, the way the runtime delivers a desktop host's
+//    click: the mouse press and its finger are separate host commands. The
+//    press and its touch are paired by point, not by arrival.
+//  - Once a mousedown is dispatched, its mouseup and click are too (Unity,
+//    which cancels touchstart and listens for mouseup on the window, was left
+//    with its button held when the mousedown beat the touchstart).
+//  - A host whose clicks come without a touch has them dispatched as mouse
+//    after the pairing wait, and every later press at once.
 
 import assert from "node:assert/strict";
 
@@ -82,15 +88,6 @@ await check("touch dispatches and preventDefault is observable", async () => {
   assert.equal(prevented, true, "touch event must support preventDefault -> defaultPrevented");
 });
 
-// ---- 2. Pure mouse (no touch) always forwards to DOM ------------------------
-await check("mouse-only forwards mousedown/mouseup to DOM", async () => {
-  const log = recordOn();
-  _mouseDown(mouseArgs());
-  _mouseUp(mouseArgs());
-  await flush();
-  assert.deepEqual(log, ["mousedown", "mouseup", "click"], "mouse-only must reach DOM (with click after mouseup, per DOM)");
-});
-
 // ---- 3. Tap = touch + mouse, no preventDefault: both, touch BEFORE mouse ----
 async function tap({ prevent, order }) {
   const log = recordOn();
@@ -118,12 +115,71 @@ for (const order of ["touch-first", "mouse-first"]) {
   });
 }
 
+// ---- 4b. One host command per turn, as the runtime delivers a desktop click ----
+const turn = () => new Promise((r) => setTimeout(r, 1));
+async function separateTurns({ prevent, order }) {
+  const log = recordOn();
+  if (prevent) on("touchstart", (e) => e.preventDefault());
+  const steps = order === "mouse-first"
+    ? [() => _mouseDown(mouseArgs()), () => _touchStart(touchStartEvt()), () => _mouseUp(mouseArgs()), () => _touchEnd(touchEndEvt())]
+    : [() => _touchStart(touchStartEvt()), () => _mouseDown(mouseArgs()), () => _touchEnd(touchEndEvt()), () => _mouseUp(mouseArgs())];
+  for (const step of steps) { step(); await turn(); }
+  await flush();
+  return log;
+}
+for (const order of ["mouse-first", "touch-first"]) {
+  await check(`a turn each: a cancelled touchstart drops the whole mouse press (${order})`, async () => {
+    const log = await separateTurns({ prevent: true, order });
+    assert.deepEqual(log, ["touchstart", "touchend"], "no mousedown without its mouseup, and none at all here");
+  });
+  await check(`a turn each: an uncancelled tap gets its whole mouse press, after the touchstart (${order})`, async () => {
+    const log = await separateTurns({ prevent: false, order });
+    const mouse = log.filter((t) => t.startsWith("mouse") || t === "click");
+    assert.deepEqual(mouse, ["mousedown", "mouseup", "click"], `the press, whole: ${log.join(", ")}`);
+    assert.ok(log.indexOf("touchstart") < log.indexOf("mousedown"), `touch before mouse: ${log.join(", ")}`);
+  });
+}
+
+await check("a press that waited keeps the moves made meanwhile in order", async () => {
+  const seen = [];
+  for (const t of ["mousedown", "mouseup", "click"]) on(t, (e) => seen.push(t));
+  _mouseDown(mouseArgs());
+  _mouseUp(mouseArgs());
+  _mouseDown(mouseArgs());
+  await turn();
+  _touchStart(touchStartEvt());
+  await turn();
+  _mouseUp(mouseArgs());
+  _touchEnd(touchEndEvt());
+  await flush();
+  // The first press had no touch before the second began: a mouse press. The second paired with the touch.
+  assert.deepEqual(seen, ["mousedown", "mouseup", "click", "mousedown", "mouseup", "click"]);
+});
+
 // ---- 5. Wheel forwards to DOM ----------------------------------------------
 await check("wheel forwards to DOM wheel", async () => {
   const log = recordOn();
   _wheel({ deltaX: 0, deltaY: 10, deltaZ: 0, deltaMode: 0, timeStamp: 1 });
   await flush();
   assert.ok(log.includes("wheel"), "wheel must reach DOM");
+});
+
+// ---- 6. Last, since it teaches the adapter its host does not pair: pure mouse ----
+await check("a host whose clicks come without a touch gets them as mouse, then at once", async () => {
+  const log = recordOn();
+  _mouseDown(mouseArgs());
+  _mouseUp(mouseArgs());
+  await flush();
+  assert.deepEqual(log, [], "the first press waits for a touch that might come");
+  await new Promise((r) => setTimeout(r, 150));
+  assert.deepEqual(log, ["mousedown", "mouseup", "click"], "with none, it goes as a mouse press (click after mouseup, per DOM)");
+  log.length = 0;
+  _mouseDown(mouseArgs());
+  await flush();
+  assert.deepEqual(log, ["mousedown"], "a later press goes at once");
+  _mouseUp(mouseArgs());
+  await flush();
+  assert.deepEqual(log, ["mousedown", "mouseup", "click"]);
 });
 
 if (failures > 0) { console.error(`\n${failures} failing`); process.exit(1); }
