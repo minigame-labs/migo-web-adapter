@@ -198,6 +198,32 @@ export class CompositionEvent extends Event {
   }
 }
 
+// CustomEvent: an event carrying `detail`, what a page dispatches between its own parts (three.js's examples, any
+// game's event bus); ErrorEvent: an error as a window or worker reports it (Pixi 8 makes one for a failed asset).
+export class CustomEvent extends Event {
+  constructor(type, init = {}) {
+    super(type, init);
+    this.detail = init.detail === undefined ? null : init.detail;
+  }
+  initCustomEvent(type, bubbles, cancelable, detail) {
+    this.type = String(type);
+    this.bubbles = !!bubbles;
+    this.cancelable = !!cancelable;
+    this.detail = detail === undefined ? null : detail;
+  }
+}
+
+export class ErrorEvent extends Event {
+  constructor(type, init = {}) {
+    super(type, init);
+    this.message = init.message === undefined ? "" : String(init.message);
+    this.filename = init.filename === undefined ? "" : String(init.filename);
+    this.lineno = init.lineno >>> 0;
+    this.colno = init.colno >>> 0;
+    this.error = init.error === undefined ? null : init.error;
+  }
+}
+
 export class DeviceMotionEvent extends Event {
   constructor(type, init = {}) {
     super(type, init);
