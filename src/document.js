@@ -146,6 +146,8 @@ const document = {
   body,
   // The element with focus; `canvas.focus()` sets it.
   activeElement: body,
+  // The classic script being executed (element.js sets it while one runs), else null.
+  currentScript: null,
 
   // Set true by index.js when the document becomes ready (just before DOMContentLoaded is dispatched); gates
   // display-canvas routing below so it only applies to canvases created while an engine boots, not to the

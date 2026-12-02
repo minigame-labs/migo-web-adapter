@@ -80,12 +80,20 @@ function maybeLoadScript(node) {
       );
       return;
     }
+    // While it runs, `document.currentScript` is this element (HTML: the classic script being executed; null for a
+    // module and between scripts). Emscripten finds its .wasm beside `document.currentScript.src`: without it,
+    // LittleJS's Box2D asked for box2d.wasm.wasm beside the page instead of in dist/, and got a 404.
+    const doc = globalThis.document;
+    const previous = doc ? doc.currentScript : null;
+    if (doc) doc.currentScript = node;
     try {
       // Indirect eval → global scope: webpack/engine bundles are top-level
       // IIFEs that install globals; they must not run in a nested lexical scope.
       (0, eval)(code);
     } catch (e) {
       reportException(e);
+    } finally {
+      if (doc) doc.currentScript = previous == null ? null : previous;
     }
     fireScriptEvent(node, "load");
   });

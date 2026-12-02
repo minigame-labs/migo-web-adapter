@@ -80,5 +80,20 @@ await check("a <script src> written relative to the base is read from its direct
   assert.equal(globalThis.__ran, 1);
 });
 
+await check("document.currentScript is the classic script while it runs, and null otherwise", async () => {
+  assert.equal(document.currentScript, null);
+  globalThis.__seen = undefined;
+  const fsm = migo.getFileSystemManager;
+  migo.getFileSystemManager = () => ({ readFileSync: () => "globalThis.__seen = document.currentScript;" });
+  const script = document.createElement("script");
+  script.src = "../../dist/box2d.wasm.js";
+  const loaded = new Promise((resolve) => { script.onload = resolve; });
+  document.body.appendChild(script);
+  await loaded;
+  migo.getFileSystemManager = fsm;
+  assert.equal(globalThis.__seen, script, "the element itself, as Emscripten reads its src");
+  assert.equal(document.currentScript, null, "reset after");
+});
+
 if (failures) { console.error(`${failures} failure(s)`); process.exit(1); }
 console.log("all document-base checks passed");
