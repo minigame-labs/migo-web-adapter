@@ -19,7 +19,9 @@ import HTMLElement, { Node, Element, DocumentFragment, HTMLImageElement, HTMLCan
                        HTMLAudioElement, HTMLMediaElement, HTMLVideoElement } from "./element.js";
 import { SVGElement, SVGTextContentElement } from "./svg.js";
 import EventTarget from "./event-target.js";
-import { Event, TouchEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, CompositionEvent, DeviceMotionEvent, ProgressEvent, keyCharCode } from "./events.js";
+import { Event, TouchEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, CompositionEvent, DeviceMotionEvent, ProgressEvent, CustomEvent, ErrorEvent, keyCharCode } from "./events.js";
+import { MessageChannel, MessagePort, MessageEvent } from "./message-channel.js";
+import { OffscreenCanvas } from "./offscreen-canvas.js";
 import { GamepadEvent, connectGamepadEvents } from "./gamepad.js";
 import Image from "./image.js";
 import Canvas from "./canvas.js";
@@ -446,7 +448,9 @@ if (!globalThis.__migoWebAdapterInjected) {
   // Worker: PixiJS v8 loads textures through one; three.js's and Babylon's decoders run in one (worker.js).
   // FontFace: PixiJS's web-font loader, and any game that loads a font the way a page does (font-face.js).
   // ReadableStream: a body read as it arrives, and a body made of one (Godot's loader, three.js's FileLoader; streams.js).
-  const standard = { CSSStyleDeclaration, TextEncoder, TextDecoder, Blob, File, AbortController, AbortSignal, Headers, Request, Response, fetch, DOMParser, XMLSerializer, Worker, FontFace, FontFaceSet, FontFaceSetLoadEvent, ReadableStream, ReadableStreamDefaultReader, ProgressEvent, ScreenOrientation, ResizeObserver, ResizeObserverEntry, ResizeObserverSize, IntersectionObserver, IntersectionObserverEntry, MutationObserver, MutationRecord };
+  // CustomEvent and ErrorEvent (events.js); MessageChannel, MessagePort, MessageEvent: a scheduler's task source and a
+  // conversation's two ends (message-channel.js); OffscreenCanvas: a host canvas in no document (offscreen-canvas.js).
+  const standard = { CSSStyleDeclaration, TextEncoder, TextDecoder, Blob, File, AbortController, AbortSignal, Headers, Request, Response, fetch, DOMParser, XMLSerializer, Worker, FontFace, FontFaceSet, FontFaceSetLoadEvent, ReadableStream, ReadableStreamDefaultReader, ProgressEvent, ScreenOrientation, ResizeObserver, ResizeObserverEntry, ResizeObserverSize, IntersectionObserver, IntersectionObserverEntry, MutationObserver, MutationRecord, CustomEvent, ErrorEvent, MessageChannel, MessagePort, MessageEvent, OffscreenCanvas };
   for (const name of Object.keys(standard)) {
     if (typeof globalThis[name] === "undefined") surface[name] = standard[name];
   }
