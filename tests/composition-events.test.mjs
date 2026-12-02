@@ -68,5 +68,19 @@ check("composition event is a real Event (preventDefault available)", () => {
   assert.equal(ok, true);
 });
 
+check("composition goes to the focused element and bubbles to document", () => {
+  const input = document.createElement("input");
+  document.body.appendChild(input);
+  input.focus();
+  const heard = [];
+  const onInput = (e) => heard.push(`input:${e.target === input}`);
+  input.addEventListener("compositionstart", onInput);
+  on("compositionstart", (e) => heard.push(`document:${e.target === input}`));
+  _start({ type: "compositionstart", data: "" });
+  input.removeEventListener("compositionstart", onInput);
+  input.blur();
+  assert.deepEqual(heard, ["input:true", "document:true"]);
+});
+
 if (failures > 0) { console.error(`\n${failures} failing`); process.exit(1); }
 console.log("\nall composition-events checks passed");
