@@ -138,11 +138,67 @@ if (!globalThis.__migoWebAdapterInjected) {
   };
   const _pointers = createPointerBridge((ev) => _emit(ev, _pointerTarget(ev)), canvas);
 
-  // ---- Touch -> DOM touch events, tracking W3C compat-mouse suppression. ----
-  // `_touchCompat` is null when no touch interaction is concurrent; otherwise it
-  // is the current interaction's touchstart `defaultPrevented`, which decides
-  // whether the paired compatibility mouse events are dropped.
-  let _touchCompat = null;
+  // ---- Touch -> DOM touch events, and the mouse events that go with them. ----
+  // A desktop host reports a click twice: as the mouse it is and as one finger (the mini-game platforms' rule, so
+  // content written for touch can be played with a mouse). A page is shown what a touch-screen browser shows it: the
+  // touch events, then the compatibility mouse events of the same contact -- none of them when the touchstart was
+  // cancelled, which is how a game that handles the touch says it must not get the mouse as well. The two reports are
+  // separate host commands, each run in a turn of its own and in the host's order, so the order they arrive in decides
+  // nothing; they are paired by contact instead -- a mouse press and a touchstart at the same point:
+  //
+  //  - A first mouse press waits for its touch. The touch decides: cancelled, the press's mousedown, moves, mouseup and
+  //    click are dropped; not, they are dispatched after it. A host that does not report clicks as touches (no touch
+  //    within PAIRING_WAIT_MS) has the press dispatched as it is, and its later presses at once.
+  //  - A mouse press made while its touch is already down (a host that reports the finger first) follows that touch.
+  //  - Once a press's mousedown has been dispatched, its mouseup and click are too: a page never sees a button go down
+  //    that does not come up. (With the decision taken from the touchstart alone, a mousedown that arrived before its
+  //    touchstart went out undecided and the mouseup after it was dropped: Unity, which cancels the touchstart and
+  //    listens for mouseup on the window, was left with its button held.)
+  //
+  // A pointerdown that is cancelled stops its press's mousedown, moves and mouseup too, but not its click (UI Events,
+  // "Mouse events and pointer events").
+  const PAIRING_WAIT_MS = 100;
+  const SAME_POINT = 1; // CSS px: the two reports of one click carry the same point
+  const _near = (a, x, y) => Math.abs(a.x - x) <= SAME_POINT && Math.abs(a.y - y) <= SAME_POINT;
+  let _hostPairs = null; // null: not yet known; true: this host's clicks come with a touch; false: they do not
+  let _press = null; // the mouse press whose buttons are down
+  let _undecided = null; // the latest press still waiting for its touch (it may already have been released)
+  let _touchDown = null; // the latest touch contact still down: { x, y, cancelled, paired }
+
+  const _decide = (press, decision) => {
+    if (press.decision !== undefined) return;
+    press.decision = decision;
+    clearTimeout(press.timer);
+    if (_undecided === press) _undecided = null;
+    // After the touch events of this turn: a host that reports a whole tap at once has its touchend here too.
+    queueMicrotask(() => { for (const item of press.held.splice(0)) _deliverMouse(item); });
+  };
+  const _deliverMouse = (item) => {
+    const { type, src, extra, press } = item;
+    if (press && press.decision === "suppressed") return;
+    if (!(press && press.pointerPrevented && type !== "click")) {
+      const ev = new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        clientX: src.x,
+        clientY: src.y,
+        button: src.button,
+        buttons: press && press.buttons.size > 0 && type !== "mouseup" ? 1 : 0,
+        ...extra,
+      });
+      ev.timeStamp = src.timeStamp;
+      _emit(ev, _elementAt(src.x, src.y));
+    }
+    if (type === "mouseup") {
+      // DOM fires `click` after `mouseup`, as part of the same press.
+      const click = new MouseEvent("click", {
+        bubbles: true, cancelable: true, clientX: src.x, clientY: src.y, button: src.button,
+      });
+      click.timeStamp = src.timeStamp;
+      _emit(click, _elementAt(src.x, src.y));
+    }
+  };
+
   const _forwardTouch = (type) => (e) => {
     const sources = e.changedTouches || e.touches;
     if (type === "touchstart" && sources) {
@@ -167,13 +223,21 @@ if (!globalThis.__migoWebAdapterInjected) {
     const prevented = _emit(ev, changed.length > 0 ? changed[0].target : canvas);
     if (type === "touchend" || type === "touchcancel") {
       for (let i = 0; i < changed.length; i++) _contactTargets.delete("t" + changed[i].identifier);
+      if (!e.touches || e.touches.length === 0) _touchDown = null;
     }
-    if (type === "touchstart") {
-      _touchCompat = prevented || pointerPrevented;
-    } else if (type === "touchend" || type === "touchcancel") {
-      // Keep the flag through the (microtask-deferred) compat-mouse burst, then
-      // clear on a macrotask so a later standalone mouse click is not gated.
-      setTimeout(() => { _touchCompat = null; }, 0);
+    if (type === "touchstart" && changed.length > 0) {
+      const point = { x: changed[0].clientX, y: changed[0].clientY };
+      _touchDown = { ...point, cancelled: !!(prevented || pointerPrevented), paired: false };
+      const press = _undecided;
+      if (press && _near(press, point.x, point.y)) {
+        _touchDown.paired = true;
+        _hostPairs = true;
+        _decide(press, _touchDown.cancelled ? "suppressed" : "compat");
+      } else if (_press && _press.decision === "mouse" && _near(_press, point.x, point.y)) {
+        // The touch came after the press had gone out as a mouse: this host does pair. The press stays a mouse press.
+        _touchDown.paired = true;
+        _hostPairs = true;
+      }
     }
   };
   if (typeof migo.onTouchStart === "function") migo.onTouchStart(_forwardTouch("touchstart"));
@@ -181,49 +245,46 @@ if (!globalThis.__migoWebAdapterInjected) {
   if (typeof migo.onTouchEnd === "function") migo.onTouchEnd(_forwardTouch("touchend"));
   if (typeof migo.onTouchCancel === "function") migo.onTouchCancel(_forwardTouch("touchcancel"));
 
-  // ---- Mouse -> DOM as W3C compatibility mouse events. ----------------------
-  // The embedded layer delivers mouse synchronously but touch on a microtask,
-  // so the adapter sees mouse before touch regardless of host send order.
-  // Deferring the mouse dispatch by TWO microtasks guarantees it runs after the
-  // single-microtask touch drain, so the touchstart's preventDefault is known
-  // before we decide whether this compat mouse event is suppressed.
-  // `mouseSuppressed`: the contact's pointerdown was cancelled, which stops its mousedown / mousemove / mouseup (the
-  // `click` that follows a mouseup is not affected: UI Events, "Mouse events and pointer events").
-  const _emitCompatMouse = (type, src, extra, mouseSuppressed) => {
-    Promise.resolve().then().then(() => {
-      if (_touchCompat === true) return; // paired touch was preventDefault()ed
-      if (!mouseSuppressed) {
-        const ev = new MouseEvent(type, {
-          bubbles: true,
-          cancelable: true,
-          clientX: src.x,
-          clientY: src.y,
-          button: src.button,
-          buttons: type === "mouseup" ? 0 : 1,
-          ...extra,
-        });
-        ev.timeStamp = src.timeStamp;
-        _emit(ev, _elementAt(src.x, src.y));
-      }
-      if (type === "mouseup") {
-        // DOM fires `click` after `mouseup`; it is part of the same suppressible
-        // compat burst, so it only reaches content when the mouse was not dropped.
-        const click = new MouseEvent("click", {
-          bubbles: true, cancelable: true, clientX: src.x, clientY: src.y, button: src.button,
-        });
-        click.timeStamp = src.timeStamp;
-        _emit(click, _elementAt(src.x, src.y));
-      }
-    });
-  };
-  // The pointer event goes first, synchronously; the compatibility mouse event follows two microtasks later.
-  let _mousePointerPrevented = false;
+  // ---- Mouse -> DOM mouse events (pointer events first, synchronously; pointer.js). ----
   const _forwardMouse = (type, extra) => (e) => {
-    const prevented = _pointers.mouse(type, e);
-    if (type === "mousedown") _mousePointerPrevented = prevented;
-    const suppressed = _mousePointerPrevented;
-    if (type === "mouseup") _mousePointerPrevented = false;
-    _emitCompatMouse(type, e, extra && extra(e), suppressed);
+    const pointerPrevented = _pointers.mouse(type, e);
+    if (type === "mousedown" && !_press) {
+      // A press that never got its touch had none: it goes as a mouse before this one.
+      if (_undecided) _decide(_undecided, "mouse");
+      const press = { x: e.x, y: e.y, buttons: new Set(), pointerPrevented, decision: undefined, held: [], timer: 0 };
+      _press = press;
+      if (_touchDown && !_touchDown.paired && _near(_touchDown, e.x, e.y)) {
+        // The finger came first.
+        _touchDown.paired = true;
+        _hostPairs = true;
+        press.decision = _touchDown.cancelled ? "suppressed" : "compat";
+      } else if (_hostPairs === false) {
+        press.decision = "mouse";
+      } else {
+        _undecided = press;
+        // The latest observation wins: a press with no touch says this host does not pair, a touch that comes for a
+        // press already sent as a mouse says it does.
+        press.timer = setTimeout(() => {
+          _hostPairs = false;
+          _decide(press, "mouse");
+        }, PAIRING_WAIT_MS);
+      }
+    }
+    const press = _press;
+    if (press && type === "mousedown") press.buttons.add(e.button);
+    if (press && type === "mouseup") {
+      press.buttons.delete(e.button);
+      if (press.buttons.size === 0) _press = null;
+    }
+    const item = { type, src: e, extra: extra && extra(e), press };
+    // A move with no button down belongs to no press, but keeps its place behind a press still waiting.
+    const waiting = press ? press.decision === undefined ? press : null : _undecided;
+    if (waiting) {
+      waiting.held.push(press ? item : { ...item, press: null });
+      return;
+    }
+    // After the touch events of this turn (the touch of a host that reports both at once is drained on a microtask).
+    Promise.resolve().then().then(() => _deliverMouse(item));
   };
   if (typeof migo.onMouseDown === "function") migo.onMouseDown(_forwardMouse("mousedown"));
   if (typeof migo.onMouseMove === "function") migo.onMouseMove(_forwardMouse("mousemove", (e) => ({ movementX: e.movementX, movementY: e.movementY })));

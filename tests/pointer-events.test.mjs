@@ -122,7 +122,9 @@ assert.equal(down.pointerId, 1);
 assert.equal(down.isPrimary, true);
 assert.equal(down.button, 0);
 assert.equal(down.buttons, 1);
-await flush();
+// A host's first press waits for the touch a desktop host reports with it (index.js, "the mouse events that go with
+// them"); this host sends none, so the mousedown follows once the wait is over, and later presses at once.
+await new Promise((resolve) => setTimeout(resolve, 150));
 assert.deepEqual(names(), ["pointerover", "pointerenter", "pointerdown", "mousedown"]);
 reset();
 
