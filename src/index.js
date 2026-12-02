@@ -164,6 +164,11 @@ if (!globalThis.__migoWebAdapterInjected) {
   let _press = null; // the mouse press whose buttons are down
   let _undecided = null; // the latest press still waiting for its touch (it may already have been released)
   let _touchDown = null; // the latest touch contact still down: { x, y, cancelled, paired }
+  // One click is one pointer, as a browser makes it: the stream that reports it first gives its pointer events and the
+  // other's are not made. The touch contacts whose mouse press already made pointer events (a host that reports the
+  // mouse first -- the desktop hosts), by identifier; a press whose touch already made them carries `touchPointers`.
+  // Pixi and Babylon, which listen to pointer events only, saw two pointerdowns for every click on such a host.
+  const _mousePointered = new Set();
 
   const _decide = (press, decision) => {
     if (press.decision !== undefined) return;
@@ -208,8 +213,15 @@ if (!globalThis.__migoWebAdapterInjected) {
     }
     const targetOf = (source) => _contactTargets.get("t" + source.identifier) || canvas;
     const changed = touchList(targetOf, sources);
+    if (type === "touchstart" && changed.length > 0) {
+      // The mouse press this finger reports again, if it already made its pointer events.
+      const first = changed[0];
+      const press = _undecided || _press;
+      if (press && !press.touchPointers && _near(press, first.clientX, first.clientY)) _mousePointered.add(first.identifier);
+    }
     // A cancelled pointerdown stops this contact's compatibility mouse events, like a cancelled touchstart.
-    const pointerPrevented = _pointers.touch(type, changed, e.timeStamp);
+    const own = Array.prototype.filter.call(changed, (t) => !_mousePointered.has(t.identifier));
+    const pointerPrevented = _pointers.touch(type, own, e.timeStamp);
     const touches = touchList(targetOf, e.touches);
     const ev = new TouchEvent(type, {
       bubbles: true,
@@ -222,7 +234,10 @@ if (!globalThis.__migoWebAdapterInjected) {
     ev.timeStamp = e.timeStamp;
     const prevented = _emit(ev, changed.length > 0 ? changed[0].target : canvas);
     if (type === "touchend" || type === "touchcancel") {
-      for (let i = 0; i < changed.length; i++) _contactTargets.delete("t" + changed[i].identifier);
+      for (let i = 0; i < changed.length; i++) {
+        _contactTargets.delete("t" + changed[i].identifier);
+        _mousePointered.delete(changed[i].identifier);
+      }
       if (!e.touches || e.touches.length === 0) _touchDown = null;
     }
     if (type === "touchstart" && changed.length > 0) {
@@ -247,11 +262,14 @@ if (!globalThis.__migoWebAdapterInjected) {
 
   // ---- Mouse -> DOM mouse events (pointer events first, synchronously; pointer.js). ----
   const _forwardMouse = (type, extra) => (e) => {
-    const pointerPrevented = _pointers.mouse(type, e);
+    // A press its finger reported first has that finger's pointer events already; it makes none of its own.
+    const pairedFirst = type === "mousedown" && !_press && _touchDown && !_touchDown.paired && _near(_touchDown, e.x, e.y);
+    const skipPointers = pairedFirst || (_press && _press.touchPointers && type !== "mousedown");
+    const pointerPrevented = skipPointers ? false : _pointers.mouse(type, e);
     if (type === "mousedown" && !_press) {
       // A press that never got its touch had none: it goes as a mouse before this one.
       if (_undecided) _decide(_undecided, "mouse");
-      const press = { x: e.x, y: e.y, buttons: new Set(), pointerPrevented, decision: undefined, held: [], timer: 0 };
+      const press = { x: e.x, y: e.y, buttons: new Set(), pointerPrevented, touchPointers: pairedFirst, decision: undefined, held: [], timer: 0 };
       _press = press;
       if (_touchDown && !_touchDown.paired && _near(_touchDown, e.x, e.y)) {
         // The finger came first.
