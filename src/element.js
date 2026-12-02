@@ -10,7 +10,7 @@ import { byTagName, byClassName, byId, queryAll, queryFirst, matches, closest } 
 import EventTarget from "./event-target.js";
 import DOMException from "./dom-exception.js";
 import { hostImages } from "./image-registry.js";
-import { withinPackage } from "./origin.js";
+import { setDocumentBase, withinPackage } from "./origin.js";
 import { parseHtmlFragment, serializeChildren } from "./html-fragment.js";
 import { reportException } from "./report.js";
 import { noteAttribute, noteChildList } from "./mutation-observer.js";
@@ -31,6 +31,16 @@ import { noteAttribute, noteChildList } from "./mutation-observer.js";
 // says); an `onload` or `load` listener that throws is reported too. All three were one failure: a loader whose own
 // `onload` threw (a Unity build's, on a URL it could not make) was logged as a script that failed to load, its `error`
 // fired, and nothing that watches for errors heard of it.
+// The first `<base href>` in the document sets its base URL (origin.js), as in HTML.
+let baseSet = false;
+function maybeSetBase(node) {
+  if (baseSet || !node || node.tagName !== "BASE") return;
+  const href = typeof node.getAttribute === "function" ? node.getAttribute("href") : null;
+  if (href == null && node.href == null) return;
+  baseSet = true;
+  setDocumentBase(String(href != null ? href : node.href));
+}
+
 function maybeLoadScript(node) {
   if (!node || node.tagName !== "SCRIPT" || !node.src || node._migoLoaded) return;
   node._migoLoaded = true;
@@ -146,6 +156,7 @@ export class Node extends EventTarget {
     node.parentNode = this;
     noteChildList(this, [node], [], previous, null);
     maybeLoadScript(node);
+    maybeSetBase(node);
     return node;
   }
 
@@ -175,6 +186,7 @@ export class Node extends EventTarget {
     newNode.parentNode = this;
     noteChildList(this, [newNode], [], at > 0 ? this.children[at - 1] : null, refNode);
     maybeLoadScript(newNode);
+    maybeSetBase(newNode);
     return newNode;
   }
 

@@ -10,7 +10,7 @@ import Canvas from "./canvas.js";
 import { SVG_NAMESPACE, createSVGElement } from "./svg.js";
 import Audio from "./audio.js";
 import location from "./location.js";
-import { BASE_URI } from "./origin.js";
+import { documentBaseURI } from "./origin.js";
 import EventTarget from "./event-target.js";
 import { FontFaceSet } from "./font-face.js";
 import { byTagName, byClassName, byId, queryAll, queryFirst } from "./query.js";
@@ -130,7 +130,7 @@ const document = {
   documentElement,
   location,
   // The game's origin root (origin.js): what a relative asset path is resolved against.
-  baseURI: BASE_URI,
+  get baseURI() { return documentBaseURI(); },
   // The document's address: its location's (location.js), absolute, as a browser's is.
   get URL() { return location.href; },
   get documentURI() { return location.href; },
