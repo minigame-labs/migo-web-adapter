@@ -10,7 +10,7 @@ import { byTagName, byClassName, byId, queryAll, queryFirst, matches, closest } 
 import EventTarget from "./event-target.js";
 import DOMException from "./dom-exception.js";
 import { hostImages } from "./image-registry.js";
-import { withinPackage } from "./origin.js";
+import { setDocumentBase, withinPackage } from "./origin.js";
 import { parseHtmlFragment, serializeChildren } from "./html-fragment.js";
 import { reportException } from "./report.js";
 import { noteAttribute, noteChildList } from "./mutation-observer.js";
@@ -31,6 +31,17 @@ import { noteAttribute, noteChildList } from "./mutation-observer.js";
 // says); an `onload` or `load` listener that throws is reported too. All three were one failure: a loader whose own
 // `onload` threw (a Unity build's, on a URL it could not make) was logged as a script that failed to load, its `error`
 // fired, and nothing that watches for errors heard of it.
+// The first `<base href>` in the document sets its base URL (origin.js), as in HTML -- when it enters the document with
+// its href, or when the href is given to it there.
+let baseElement = null;
+function maybeSetBase(node) {
+  if (!node || node.tagName !== "BASE" || (baseElement && baseElement !== node)) return;
+  const href = typeof node.getAttribute === "function" ? node.getAttribute("href") : null;
+  if (href == null) return;
+  baseElement = node;
+  setDocumentBase(String(href));
+}
+
 function maybeLoadScript(node) {
   if (!node || node.tagName !== "SCRIPT" || !node.src || node._migoLoaded) return;
   node._migoLoaded = true;
@@ -69,12 +80,20 @@ function maybeLoadScript(node) {
       );
       return;
     }
+    // While it runs, `document.currentScript` is this element (HTML: the classic script being executed; null for a
+    // module and between scripts). Emscripten finds its .wasm beside `document.currentScript.src`: without it,
+    // LittleJS's Box2D asked for box2d.wasm.wasm beside the page instead of in dist/, and got a 404.
+    const doc = globalThis.document;
+    const previous = doc ? doc.currentScript : null;
+    if (doc) doc.currentScript = node;
     try {
       // Indirect eval → global scope: webpack/engine bundles are top-level
       // IIFEs that install globals; they must not run in a nested lexical scope.
       (0, eval)(code);
     } catch (e) {
       reportException(e);
+    } finally {
+      if (doc) doc.currentScript = previous == null ? null : previous;
     }
     fireScriptEvent(node, "load");
   });
@@ -146,6 +165,7 @@ export class Node extends EventTarget {
     node.parentNode = this;
     noteChildList(this, [node], [], previous, null);
     maybeLoadScript(node);
+    maybeSetBase(node);
     return node;
   }
 
@@ -175,6 +195,7 @@ export class Node extends EventTarget {
     newNode.parentNode = this;
     noteChildList(this, [newNode], [], at > 0 ? this.children[at - 1] : null, refNode);
     maybeLoadScript(newNode);
+    maybeSetBase(newNode);
     return newNode;
   }
 
@@ -341,6 +362,7 @@ export default class HTMLElement extends Element {
     else if (key === "style") this.style.cssText = text;
     else if (key.startsWith("data-")) this.dataset[key.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = text;
     else if (/^[a-z_$][a-z0-9_$]*$/.test(key)) this[key] = text;
+    if (key === "href" && this.tagName === "BASE" && this.parentNode) maybeSetBase(this);
   }
   getAttribute(name) {
     const key = String(name).toLowerCase();
