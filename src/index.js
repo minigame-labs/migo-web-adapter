@@ -302,17 +302,6 @@ if (!globalThis.__migoWebAdapterInjected) {
     });
   }
 
-  // Dispatch to document + window + `on<type>` sinks, NOT the canvas: keyboard
-  // and IME composition target the document/window, not the drawing surface.
-  const _emitDocWin = (ev) => {
-    ev.target = document;
-    document.dispatchEvent(ev);
-    _winTarget.dispatchEvent(ev);
-    const sink = document["on" + ev.type];
-    if (typeof sink === "function") try { sink(ev); } catch {}
-    const wsink = globalThis["on" + ev.type];
-    if (typeof wsink === "function") try { wsink(ev); } catch {}
-  };
 
   // ---- Physical keyboard -> DOM keydown/keyup. ------------------------------
   // HTML5 games listen via `window`/`document` addEventListener (WASD, arrows).
@@ -351,7 +340,8 @@ if (!globalThis.__migoWebAdapterInjected) {
   // CJK text input reads `event.data` (the running preedit) on these events.
   // migo publishes onComposition* with `{type, data}`.
   const _forwardComposition = (type) => (e) => {
-    _emitDocWin(new CompositionEvent(type, { bubbles: true, cancelable: true, data: e.data }));
+    // Like keys: to the focused element (an <input> a game focused for text entry), bubbling to document and window.
+    _emit(new CompositionEvent(type, { bubbles: true, cancelable: true, data: e.data }), _keyTarget());
   };
   if (typeof migo.onCompositionStart === "function") migo.onCompositionStart(_forwardComposition("compositionstart"));
   if (typeof migo.onCompositionUpdate === "function") migo.onCompositionUpdate(_forwardComposition("compositionupdate"));
