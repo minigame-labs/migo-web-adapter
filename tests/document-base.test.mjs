@@ -7,7 +7,7 @@
 //
 // Contract:
 //  - With no <base>, document.baseURI is https://game/ and a relative URL is left as it is (package-relative).
-//  - The first <base href> entering the document sets the base: document.baseURI follows it, and a relative reference
+//  - The first <base href> in the document sets the base -- inserted with its href or given it there: document.baseURI follows it, and a relative reference
 //    resolves against it -- `tiles.png`, `./a/b.png`, `../../dist/x.js` (clamped at the root), keeping ?query and #hash;
 //    an origin-relative path, the game's own https URLs, data: and other schemes are unchanged.
 //  - A later <base> changes nothing (HTML: the first one with an href).
@@ -41,10 +41,15 @@ await check("with no <base>, the base is the origin's root and a relative URL st
   assert.equal(withinPackage("https://game/a/b.png"), "/a/b.png");
 });
 
-await check("the first <base href> sets the base, and relative references resolve against it", () => {
+await check("a <base> takes effect when its href is given to it in the document, too", () => {
   const base = document.createElement("base");
-  base.setAttribute("href", "examples/breakout/");
   document.head.appendChild(base);
+  assert.equal(document.baseURI, "https://game/", "no href, no base");
+  base.setAttribute("href", "examples/breakout/");
+  assert.equal(document.baseURI, "https://game/examples/breakout/");
+});
+
+await check("the first <base href> sets the base, and relative references resolve against it", () => {
   assert.equal(document.baseURI, "https://game/examples/breakout/");
   assert.equal(withinPackage("tiles.png"), "/examples/breakout/tiles.png");
   assert.equal(withinPackage("./sounds/hit.wav"), "/examples/breakout/sounds/hit.wav");

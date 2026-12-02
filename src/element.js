@@ -31,14 +31,15 @@ import { noteAttribute, noteChildList } from "./mutation-observer.js";
 // says); an `onload` or `load` listener that throws is reported too. All three were one failure: a loader whose own
 // `onload` threw (a Unity build's, on a URL it could not make) was logged as a script that failed to load, its `error`
 // fired, and nothing that watches for errors heard of it.
-// The first `<base href>` in the document sets its base URL (origin.js), as in HTML.
-let baseSet = false;
+// The first `<base href>` in the document sets its base URL (origin.js), as in HTML -- when it enters the document with
+// its href, or when the href is given to it there.
+let baseElement = null;
 function maybeSetBase(node) {
-  if (baseSet || !node || node.tagName !== "BASE") return;
+  if (!node || node.tagName !== "BASE" || (baseElement && baseElement !== node)) return;
   const href = typeof node.getAttribute === "function" ? node.getAttribute("href") : null;
-  if (href == null && node.href == null) return;
-  baseSet = true;
-  setDocumentBase(String(href != null ? href : node.href));
+  if (href == null) return;
+  baseElement = node;
+  setDocumentBase(String(href));
 }
 
 function maybeLoadScript(node) {
@@ -353,6 +354,7 @@ export default class HTMLElement extends Element {
     else if (key === "style") this.style.cssText = text;
     else if (key.startsWith("data-")) this.dataset[key.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = text;
     else if (/^[a-z_$][a-z0-9_$]*$/.test(key)) this[key] = text;
+    if (key === "href" && this.tagName === "BASE" && this.parentNode) maybeSetBase(this);
   }
   getAttribute(name) {
     const key = String(name).toLowerCase();
