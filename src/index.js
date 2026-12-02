@@ -320,6 +320,15 @@ if (!globalThis.__migoWebAdapterInjected) {
   // A keydown that produces a character, and that no listener cancelled, is followed by a keypress, as a browser
   // fires one (Ctrl and Meta chords produce none): the event text input reads in engines older than `beforeinput` --
   // Emscripten's SDL2 and GLFW take their text-input events from it.
+  // A key event goes where a browser sends it: to the focused element (`document.activeElement`, which an element's
+  // focus() sets -- Ebitengine and Godot focus their canvas and listen for keys on it), else <body>, bubbling through
+  // its ancestors to document and window. Sent to document and window alone, a canvas's own listeners never heard a
+  // key: Ebitengine's 2048 did not move a tile.
+  const _keyTarget = () => {
+    const focused = document.activeElement;
+    if (focused && focused !== document && typeof focused.dispatchEvent === "function") return focused;
+    return document.body || canvas;
+  };
   const _forwardKey = (type) => (e) => {
     const init = {
       bubbles: true, cancelable: true,
@@ -329,11 +338,11 @@ if (!globalThis.__migoWebAdapterInjected) {
     };
     const ev = new KeyboardEvent(type, init);
     ev.timeStamp = e.timeStamp;
-    _emitDocWin(ev);
+    _emit(ev, _keyTarget());
     if (type !== "keydown" || ev.defaultPrevented || e.ctrlKey || e.metaKey || !keyCharCode(e.key)) return;
     const press = new KeyboardEvent("keypress", init);
     press.timeStamp = e.timeStamp;
-    _emitDocWin(press);
+    _emit(press, _keyTarget());
   };
   if (typeof migo.onKeyDown === "function") migo.onKeyDown(_forwardKey("keydown"));
   if (typeof migo.onKeyUp === "function") migo.onKeyUp(_forwardKey("keyup"));

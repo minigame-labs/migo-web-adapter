@@ -367,8 +367,12 @@ export default class HTMLElement extends Element {
     return { top: 0, left: 0, right: w, bottom: h, width: w, height: h, x: 0, y: 0 };
   }
 
-  focus() {}
-  blur() {}
+  // Focus decides where key events go (index.js, "Physical keyboard"): the element focused, else <body>.
+  focus() { if (globalThis.document) globalThis.document.activeElement = this; }
+  blur() {
+    const doc = globalThis.document;
+    if (doc && doc.activeElement === this) doc.activeElement = doc.body;
+  }
   click() {}
 }
 for (const [name, value] of Object.entries(insertAdjacentMembers)) {
