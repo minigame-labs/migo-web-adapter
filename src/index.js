@@ -19,7 +19,7 @@ import HTMLElement, { Node, Element, DocumentFragment, HTMLImageElement, HTMLCan
                        HTMLAudioElement, HTMLMediaElement, HTMLVideoElement } from "./element.js";
 import { SVGElement, SVGTextContentElement } from "./svg.js";
 import EventTarget from "./event-target.js";
-import { Event, TouchEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, CompositionEvent, DeviceMotionEvent, ProgressEvent } from "./events.js";
+import { Event, TouchEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, CompositionEvent, DeviceMotionEvent, ProgressEvent, keyCharCode } from "./events.js";
 import { GamepadEvent, connectGamepadEvents } from "./gamepad.js";
 import Image from "./image.js";
 import Canvas from "./canvas.js";
@@ -256,15 +256,23 @@ if (!globalThis.__migoWebAdapterInjected) {
   // ---- Physical keyboard -> DOM keydown/keyup. ------------------------------
   // HTML5 games listen via `window`/`document` addEventListener (WASD, arrows).
   // migo.onKeyDown/onKeyUp already carry DOM `key`/`code`/modifiers.
+  // A keydown that produces a character, and that no listener cancelled, is followed by a keypress, as a browser
+  // fires one (Ctrl and Meta chords produce none): the event text input reads in engines older than `beforeinput` --
+  // Emscripten's SDL2 and GLFW take their text-input events from it.
   const _forwardKey = (type) => (e) => {
-    const ev = new KeyboardEvent(type, {
+    const init = {
       bubbles: true, cancelable: true,
       key: e.key, code: e.code,
       ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey,
       repeat: e.repeat,
-    });
+    };
+    const ev = new KeyboardEvent(type, init);
     ev.timeStamp = e.timeStamp;
     _emitDocWin(ev);
+    if (type !== "keydown" || ev.defaultPrevented || e.ctrlKey || e.metaKey || !keyCharCode(e.key)) return;
+    const press = new KeyboardEvent("keypress", init);
+    press.timeStamp = e.timeStamp;
+    _emitDocWin(press);
   };
   if (typeof migo.onKeyDown === "function") migo.onKeyDown(_forwardKey("keydown"));
   if (typeof migo.onKeyUp === "function") migo.onKeyUp(_forwardKey("keyup"));
