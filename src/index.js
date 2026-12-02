@@ -49,7 +49,7 @@ import Worker from "./worker.js";
 import { FontFace, FontFaceSet, FontFaceSetLoadEvent } from "./font-face.js";
 import { ReadableStream, ReadableStreamDefaultReader } from "./streams.js";
 import { MediaQueryList, createMatchMedia } from "./match-media.js";
-import { installDisplay } from "./display.js";
+import { installDisplay, shownCanvases, boxOf } from "./display.js";
 import { installObjectURLs } from "./blob-url.js";
 import { installAudioWorklet } from "./audio-worklet.js";
 import { installCrypto } from "./crypto.js";
@@ -78,13 +78,40 @@ if (!globalThis.__migoWebAdapterInjected) {
   // called preventDefault() -- real Event objects are required so that call
   // works at all (the previous plain-object spread had no preventDefault, so a
   // touchstart handler calling it threw and was swallowed).
-  const _emit = (ev) => {
-    ev.target = canvas;
-    canvas.dispatchEvent && canvas.dispatchEvent(ev);
-    // Bubbling, as a browser does: the canvas's ancestors -- or, for a canvas
+  // What the window shows at (x, y), in CSS pixels, which is where a browser sends an event: the screen when it is the
+  // page's own canvas or the page has none; otherwise -- the screen showing the document's canvases by compositing them
+  // (display.js) -- the topmost of those canvases whose box holds the point, in the boxes the composite draws them in,
+  // and <body> where none does. Godot listens on its own <canvas id="canvas"> and nowhere else: sent to the screen,
+  // every tap missed it and its Start button never started anything.
+  const _elementAt = (x, y) => {
+    const root = document.documentElement;
+    if (!root) return canvas;
+    const shown = shownCanvases(root);
+    if (shown.length === 0 || shown.includes(canvas)) return canvas;
+    if (typeof x === "number" && typeof y === "number") {
+      const innerWidth = globalThis.innerWidth || canvas.width;
+      const innerHeight = globalThis.innerHeight || canvas.height;
+      for (let i = shown.length - 1; i >= 0; i--) {
+        const candidate = shown[i];
+        if (!(candidate.width > 0 && candidate.height > 0)) continue;
+        const box = boxOf(candidate, innerWidth, innerHeight);
+        if (x >= box.left && x < box.left + box.width && y >= box.top && y < box.top + box.height) return candidate;
+      }
+    }
+    return document.body || canvas;
+  };
+  // A touch's events go to the element it began on, as do a touch pointer's (it is captured implicitly); each mouse
+  // event goes to the element under it. Keyed "t<identifier>" for touches, "p<pointerId>" for touch pointers.
+  const _contactTargets = new Map();
+
+  const _emit = (ev, target = canvas) => {
+    ev.target = target;
+    target.dispatchEvent && target.dispatchEvent(ev);
+    // Bubbling, as a browser does: the target's ancestors -- or, for a screen
     // no one attached, <body> and <html>, where the page's hit test lands --
     // then document and window.
-    for (let node = canvas.parentNode || document.body; node; node = node.parentNode) {
+    const first = target === canvas ? canvas.parentNode || document.body : target.parentNode;
+    for (let node = first; node; node = node.parentNode) {
       node.dispatchEvent(ev);
     }
     document.dispatchEvent(ev);
@@ -98,7 +125,18 @@ if (!globalThis.__migoWebAdapterInjected) {
 
   // Pointer events for every contact, ahead of the touch or mouse events of the same contact (pointer.js).
   installPointerCapture(canvas);
-  const _pointers = createPointerBridge(_emit, canvas);
+  const _pointerTarget = (ev) => {
+    if (ev.pointerType !== "touch") return _elementAt(ev.clientX, ev.clientY);
+    const key = "p" + ev.pointerId;
+    let target = _contactTargets.get(key);
+    if (target === undefined) {
+      target = _elementAt(ev.clientX, ev.clientY);
+      _contactTargets.set(key, target);
+    }
+    if (ev.type === "pointerleave" || ev.type === "pointercancel") _contactTargets.delete(key);
+    return target;
+  };
+  const _pointers = createPointerBridge((ev) => _emit(ev, _pointerTarget(ev)), canvas);
 
   // ---- Touch -> DOM touch events, tracking W3C compat-mouse suppression. ----
   // `_touchCompat` is null when no touch interaction is concurrent; otherwise it
@@ -106,10 +144,17 @@ if (!globalThis.__migoWebAdapterInjected) {
   // whether the paired compatibility mouse events are dropped.
   let _touchCompat = null;
   const _forwardTouch = (type) => (e) => {
-    const changed = touchList(canvas, e.changedTouches || e.touches);
+    const sources = e.changedTouches || e.touches;
+    if (type === "touchstart" && sources) {
+      for (let i = 0; i < sources.length; i++) {
+        _contactTargets.set("t" + sources[i].identifier, _elementAt(sources[i].clientX, sources[i].clientY));
+      }
+    }
+    const targetOf = (source) => _contactTargets.get("t" + source.identifier) || canvas;
+    const changed = touchList(targetOf, sources);
     // A cancelled pointerdown stops this contact's compatibility mouse events, like a cancelled touchstart.
     const pointerPrevented = _pointers.touch(type, changed, e.timeStamp);
-    const touches = touchList(canvas, e.touches);
+    const touches = touchList(targetOf, e.touches);
     const ev = new TouchEvent(type, {
       bubbles: true,
       cancelable: true,
@@ -119,7 +164,10 @@ if (!globalThis.__migoWebAdapterInjected) {
       changedTouches: changed,
     });
     ev.timeStamp = e.timeStamp;
-    const prevented = _emit(ev);
+    const prevented = _emit(ev, changed.length > 0 ? changed[0].target : canvas);
+    if (type === "touchend" || type === "touchcancel") {
+      for (let i = 0; i < changed.length; i++) _contactTargets.delete("t" + changed[i].identifier);
+    }
     if (type === "touchstart") {
       _touchCompat = prevented || pointerPrevented;
     } else if (type === "touchend" || type === "touchcancel") {
@@ -155,7 +203,7 @@ if (!globalThis.__migoWebAdapterInjected) {
           ...extra,
         });
         ev.timeStamp = src.timeStamp;
-        _emit(ev);
+        _emit(ev, _elementAt(src.x, src.y));
       }
       if (type === "mouseup") {
         // DOM fires `click` after `mouseup`; it is part of the same suppressible
@@ -164,7 +212,7 @@ if (!globalThis.__migoWebAdapterInjected) {
           bubbles: true, cancelable: true, clientX: src.x, clientY: src.y, button: src.button,
         });
         click.timeStamp = src.timeStamp;
-        _emit(click);
+        _emit(click, _elementAt(src.x, src.y));
       }
     });
   };
@@ -189,7 +237,7 @@ if (!globalThis.__migoWebAdapterInjected) {
         deltaX: e.deltaX, deltaY: e.deltaY, deltaZ: e.deltaZ, deltaMode: e.deltaMode,
       });
       ev.timeStamp = e.timeStamp;
-      _emit(ev);
+      _emit(ev, _elementAt(e.x, e.y));
     });
   }
 

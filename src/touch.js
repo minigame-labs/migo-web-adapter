@@ -24,11 +24,14 @@ export class Touch {
   }
 }
 
-/// A `TouchList` for `sources` (array-like, may be absent): an array with the DOM's `item(i)`.
+/// A `TouchList` for `sources` (array-like, may be absent): an array with the DOM's `item(i)`. `target` is the element
+/// every touch began on, or a function answering it for each source.
 export function touchList(target, sources) {
   const list = [];
   if (sources) {
-    for (let i = 0; i < sources.length; i++) list.push(new Touch(target, sources[i]));
+    for (let i = 0; i < sources.length; i++) {
+      list.push(new Touch(typeof target === "function" ? target(sources[i]) : target, sources[i]));
+    }
   }
   Object.defineProperty(list, "item", { value: (i) => list[i] || null });
   return list;
