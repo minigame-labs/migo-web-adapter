@@ -1,8 +1,9 @@
 // `Blob` and `File`: immutable bytes with a MIME type. Loaders produce them from a response (`response.blob()`,
-// `xhr.responseType = "blob"`) and read them back (`blob.arrayBuffer()`, FileReader); there is no streaming and no object
-// URL registry here, only the bytes.
+// `xhr.responseType = "blob"`) and read them back (`blob.arrayBuffer()`, `blob.stream()`, FileReader); object URLs are
+// blob-url.js's.
 
 import { TextEncoder, TextDecoder } from "./text-codec.js";
+import { streamOfBytes } from "./streams.js";
 
 const encoder = new TextEncoder();
 
@@ -49,6 +50,8 @@ export class Blob {
   arrayBuffer() { return Promise.resolve(this._bytes.slice().buffer); }
   bytes() { return Promise.resolve(this._bytes.slice()); }
   text() { return Promise.resolve(new TextDecoder().decode(this._bytes)); }
+  /// A ReadableStream of the bytes, as Uint8Array chunks: what a page pipes through a DecompressionStream.
+  stream() { return streamOfBytes(this._bytes.slice()); }
 }
 Object.defineProperty(Blob.prototype, Symbol.toStringTag, { value: "Blob", configurable: true });
 
