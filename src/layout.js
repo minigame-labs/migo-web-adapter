@@ -1,5 +1,8 @@
 // Where things are laid out, in CSS pixels of the window: what the composite (display.js) draws a canvas into, and what the
 // observers (resize-observer.js, intersection-observer.js) measure. Its own module so the three need not import each other.
+// A canvas's style is what the cascade gives it (style-sheets.js): its style attribute over the page's style sheets.
+
+import { cascadedValue } from "./style-sheets.js";
 
 const CSS_LENGTH = /^\s*(-?\d+(?:\.\d+)?|-?\.\d+)\s*(px|%|vw|vh)?\s*$/i;
 
@@ -24,9 +27,14 @@ function cssLength(value, basis, innerWidth, innerHeight) {
 /// canvas's intrinsic size is its backing size in CSS pixels), at its `left` / `top` plus its margins, moved by the
 /// translations of its `transform` (a percentage is of its own box: `translate(-50%, -50%)` centres it on its
 /// left / top, how LittleJS and many pages centre a canvas). The positioned, block-level box an engine gives its game
-/// canvas; nothing of a stylesheet, which the adapter does not read.
+/// canvas, from the cascade of its style attribute and the page's style sheets.
 export function boxOf(canvas, innerWidth, innerHeight) {
-  const style = canvas.style || {};
+  const style = {
+    width: cascadedValue(canvas, "width"), height: cascadedValue(canvas, "height"),
+    left: cascadedValue(canvas, "left"), top: cascadedValue(canvas, "top"),
+    marginLeft: cascadedValue(canvas, "marginLeft"), marginTop: cascadedValue(canvas, "marginTop"),
+    transform: cascadedValue(canvas, "transform"),
+  };
   const length = (value, basis) => cssLength(value, basis, innerWidth, innerHeight);
   const shape = canvas.width > 0 && canvas.height > 0 ? canvas.width / canvas.height : 0;
   let width = length(style.width, innerWidth);

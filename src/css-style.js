@@ -10,7 +10,7 @@
 //   getPropertyValue(name) / removeProperty(name) / getPropertyPriority(name)
 //   cssText (read: the declarations; write: replaces them), length, item(i), [Symbol.iterator]
 //
-// There is no cascade: a style says what was set on it, which is all the adapter's one layout reads.
+// A style says what was set on it; the cascade of the page's style sheets over it is style-sheets.js's.
 
 const priorities = new WeakMap();
 
@@ -18,7 +18,7 @@ const camel = (name) => name.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
 const kebab = (name) => name.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
 
 /// The own property a CSS name is kept under: a custom property as written, any other camel-cased (`float` is `cssFloat`).
-function keyOf(name) {
+export function keyOf(name) {
   const text = String(name).trim();
   if (text.startsWith("--")) return text;
   const lower = text.toLowerCase();
@@ -26,7 +26,7 @@ function keyOf(name) {
 }
 
 /// The CSS name of an own property.
-function nameOf(key) {
+export function nameOf(key) {
   if (key.startsWith("--")) return key;
   return key === "cssFloat" ? "float" : kebab(key);
 }
@@ -36,7 +36,7 @@ function declared(style) {
 }
 
 /// `a: b; c: d !important` -> [[name, value, priority]]; semicolons inside parentheses or quotes are not separators.
-function parseDeclarations(text) {
+export function parseDeclarations(text) {
   const out = [];
   let depth = 0;
   let quote = "";

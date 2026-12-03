@@ -10,6 +10,7 @@ import { childNodeMembers, insertAdjacentMembers, parentNodeMembers, treeAccesso
 import { boxOf } from "./layout.js";
 import { datasetOf } from "./dataset.js";
 import { theScreen } from "./screen.js";
+import { cascadedValue, styleSheetsChanged } from "./style-sheets.js";
 
 export default function Canvas() {
   if (typeof migo.createCanvas !== "function") {
@@ -40,6 +41,55 @@ export default function Canvas() {
 // without feature detection because a DOM element always has them: Babylon.js's pointer-down handler ends with
 // `canvas.focus()`, and the TypeError it threw there stopped every pointer observable of a Babylon scene. Things Migo
 // cannot do (pointer lock, fullscreen) are left absent so `'requestPointerLock' in canvas` stays honest.
+// The id, class and style attributes are the canvas's `id`, `className` and `style`, as an element's are. The runtime's
+// canvas sizes itself by width and height and keeps any other attribute as a string of its own, so a canvas made from
+// markup -- `<canvas id="game" class="full">` through innerHTML or insertAdjacentHTML -- had no id to be found by and no
+// class for a selector or a style sheet to match. What the runtime keeps is kept too, for getAttribute.
+function reflectAttributes(c) {
+  const set = c.setAttribute;
+  const get = c.getAttribute;
+  const remove = c.removeAttribute;
+  if (typeof set !== "function" || typeof get !== "function") return;
+  Object.defineProperty(c, "setAttribute", {
+    configurable: true,
+    writable: true,
+    value(name, value) {
+      const key = String(name).toLowerCase();
+      const text = String(value);
+      if (key === "id") this.id = text;
+      else if (key === "class") this.className = text;
+      else if (key === "style" && this.style && "cssText" in this.style) this.style.cssText = text;
+      set.call(this, name, value);
+      styleSheetsChanged();
+    },
+  });
+  Object.defineProperty(c, "getAttribute", {
+    configurable: true,
+    writable: true,
+    value(name) {
+      const key = String(name).toLowerCase();
+      if (key === "id" && this.id) return String(this.id);
+      if (key === "class" && this.className) return String(this.className);
+      if (key === "style" && this.style && this.style.cssText) return this.style.cssText;
+      return get.call(this, name);
+    },
+  });
+  if (typeof remove === "function") {
+    Object.defineProperty(c, "removeAttribute", {
+      configurable: true,
+      writable: true,
+      value(name) {
+        const key = String(name).toLowerCase();
+        if (key === "id") this.id = "";
+        else if (key === "class") this.className = "";
+        else if (key === "style" && this.style && "cssText" in this.style) this.style.cssText = "";
+        remove.call(this, name);
+        styleSheetsChanged();
+      },
+    });
+  }
+}
+
 function installElementMembers(c) {
   const define = (name, descriptor) => {
     if (!(name in c)) Object.defineProperty(c, name, { configurable: true, ...descriptor });
@@ -82,6 +132,7 @@ function installElementMembers(c) {
   }
   for (const [name, descriptor] of Object.entries(treeAccessors)) define(name, descriptor);
   define("hasAttribute", { value(name) { return typeof this.getAttribute === "function" && this.getAttribute(name) != null; }, writable: true });
+  reflectAttributes(c);
   // Its layout: the CSS box a browser lays it out in, not its drawing buffer. The runtime's getters answered the buffer's
   // size, which a page that sizes its buffer from its box then multiplies by devicePixelRatio -- a Unity WebGL build
   // does each frame (its canvas's getBoundingClientRect() times the ratio), and on a phone at a ratio of 3 the buffer
@@ -93,8 +144,7 @@ function installElementMembers(c) {
   const box = (canvas) => {
     const innerWidth = +globalThis.innerWidth || canvas.width;
     const innerHeight = +globalThis.innerHeight || canvas.height;
-    const style = canvas.style || {};
-    const styled = (style.width !== undefined && style.width !== "") || (style.height !== undefined && style.height !== "");
+    const styled = cascadedValue(canvas, "width") !== "" || cascadedValue(canvas, "height") !== "";
     if (!styled && canvas === theScreen()) return { left: 0, top: 0, width: innerWidth, height: innerHeight };
     return boxOf(canvas, innerWidth, innerHeight);
   };

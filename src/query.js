@@ -3,9 +3,10 @@
 // and Babylon, Phaser and PlayCanvas look their canvas up by id or selector.
 //
 // The selector grammar is the part of CSS those lookups use: a comma list of complex selectors; each a chain of compound
-// selectors joined by descendant (space) or child (`>`) combinators; each compound a type (or `*`), `#id`, `.class` and
-// `[attr]`, `[attr=v]`, `[attr~=v]`, `[attr|=v]`, `[attr^=v]`, `[attr$=v]`, `[attr*=v]`. Anything else (pseudo-classes, `+`
-// and `~`) is a SyntaxError that says so, not a silent miss.
+// selectors joined by descendant (space) or child (`>`) combinators; each compound a type (or `*`), `#id`, `.class`,
+// `[attr]`, `[attr=v]`, `[attr~=v]`, `[attr|=v]`, `[attr^=v]`, `[attr$=v]`, `[attr*=v]`, and `:root` (the document's root
+// element, which style sheets name for the page's background and its custom properties). Anything else (other
+// pseudo-classes, `+` and `~`) is a SyntaxError that says so, not a silent miss.
 
 const exception = (message, name) => new (globalThis.DOMException || Error)(message, name);
 const unsupported = (what, selector) => exception(`'${selector}' is not a selector this adapter supports (${what}).`, "SyntaxError");
@@ -13,7 +14,7 @@ const unsupported = (what, selector) => exception(`'${selector}' is not a select
 const IDENT = /^-?[_a-zA-Z -￿][-_a-zA-Z0-9 -￿]*/;
 
 function parseCompound(text, selector) {
-  const compound = { tag: null, id: null, classes: [], attrs: [] };
+  const compound = { tag: null, id: null, classes: [], attrs: [], root: false };
   let i = 0;
   if (text[0] === "*") i = 1;
   else {
@@ -35,6 +36,9 @@ function parseCompound(text, selector) {
       if (!m) throw exception(`'${selector}' is not a valid selector.`, "SyntaxError");
       compound.attrs.push({ name: m[1].toLowerCase(), op: m[2] || null, value: m[3] !== undefined ? m[3] : m[4] !== undefined ? m[4] : m[5] });
       i = end + 1;
+    } else if (c === ":" && /^:root(?![-_a-zA-Z0-9])/i.test(text.slice(i))) {
+      compound.root = true;
+      i += 5;
     } else if (c === ":") {
       throw unsupported("pseudo-classes", selector);
     } else {
@@ -99,6 +103,7 @@ const attr = (el, name) => {
 
 function matchesCompound(el, c) {
   if (!el || el.nodeType === 3) return false;
+  if (c.root && !(globalThis.document && globalThis.document.documentElement === el)) return false;
   if (c.tag !== null && String(el.tagName || el.nodeName || "").toLowerCase() !== c.tag) return false;
   if (c.id !== null && String(el.id || "") !== c.id) return false;
   if (c.classes.length) {
@@ -128,6 +133,23 @@ function matchesChain(el, chain, index) {
     if (matchesChain(ancestor, chain, index - 1)) return true;
   }
   return false;
+}
+
+/// Whether `el` is what one parsed chain (an element of what `parse` returns) selects.
+export function matchesSelectorChain(el, chain) {
+  return matchesChain(el, chain, chain.length - 1);
+}
+
+/// A parsed chain's specificity as one comparable number: its ids, then its classes, attributes and pseudo-classes, then
+/// its types (Selectors 4, section 17), each counted in base 1000.
+export function specificityOf(chain) {
+  let ids = 0, classes = 0, types = 0;
+  for (const { compound } of chain) {
+    if (compound.id !== null) ids++;
+    classes += compound.classes.length + compound.attrs.length + (compound.root ? 1 : 0);
+    if (compound.tag !== null) types++;
+  }
+  return ids * 1e6 + classes * 1e3 + types;
 }
 
 export function matches(el, selector) {

@@ -4,7 +4,7 @@
 // null unless asking for the global canvas (engines do `getElementById('GameCanvas')`).
 
 import { CSSStyleDeclaration } from "./css-style.js";
-import HTMLElement, { DocumentFragment, HTMLVideoElement, Node } from "./element.js";
+import HTMLElement, { DocumentFragment, HTMLLinkElement, HTMLStyleElement, HTMLVideoElement, Node } from "./element.js";
 import Image from "./image.js";
 import Canvas from "./canvas.js";
 import { SVG_NAMESPACE, createSVGElement } from "./svg.js";
@@ -193,6 +193,8 @@ const document = {
     if (t === "img" || t === "image") return new Image();
     if (t === "audio") return new Audio();
     if (t === "video") return new HTMLVideoElement();
+    if (t === "style") return new HTMLStyleElement();
+    if (t === "link") return new HTMLLinkElement();
     return new HTMLElement(tag);
   },
 

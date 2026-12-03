@@ -15,6 +15,7 @@ import { parseHtmlFragment, serializeChildren } from "./html-fragment.js";
 import { reportException } from "./report.js";
 import { datasetOf } from "./dataset.js";
 import { noteAttribute, noteChildList } from "./mutation-observer.js";
+import { isStyleSheetLink, styleSheetsChanged, styleText } from "./style-sheets.js";
 
 // Browser boot pages commonly load the engine/game via a `<script src>` that
 // webpack/rollup emit (e.g. Phaser/Egret HTML output: an index.html whose only
@@ -41,6 +42,44 @@ function maybeSetBase(node) {
   if (href == null) return;
   baseElement = node;
   setDocumentBase(String(href));
+}
+
+// A style sheet <link> entering the document: its file read from the package now, so the rules apply before the
+// scripts after it run -- in the page it came from, a style sheet in the markup holds back the scripts that follow it --
+// and `load` (or `error`, for a file that cannot be had) fired after, as a browser fires it. style-sheets.js cascades
+// what it read. The file is read again when the link's href changes while it is in the document.
+function maybeLoadStyleSheet(node) {
+  if (!node || node.tagName !== "LINK" || !isStyleSheetLink(node)) return;
+  const href = node.getAttribute("href") ?? (typeof node.href === "string" ? node.href : null);
+  if (href === null || href === "" || node._styleSheetHref === href) return;
+  node._styleSheetHref = href;
+  let failure = null;
+  try {
+    const src = withinPackage(String(href));
+    if (/^(https?:)?\/\//i.test(src) || /^data:/i.test(src)) throw new Error("non-local style sheet blocked");
+    const path = src.replace(/^\.?\//, "").split("?")[0].split("#")[0];
+    const fs = typeof migo !== "undefined" && migo.getFileSystemManager && migo.getFileSystemManager();
+    if (!fs || typeof fs.readFileSync !== "function") throw new Error("no filesystem manager to read a local style sheet");
+    node._styleSheetText = String(fs.readFileSync(path, "utf8"));
+  } catch (e) {
+    console.warn("[migo-web-adapter] the style sheet " + href + " could not be loaded:", e);
+    node._styleSheetText = null;
+    failure = e;
+  }
+  styleSheetsChanged();
+  Promise.resolve().then(() => fireScriptEvent(node, failure ? "error" : "load", failure));
+}
+
+/// What an inserted node brings into the tree: its scripts run, a <base> sets the base URL, style sheets are read.
+function inserted(node) {
+  styleSheetsChanged();
+  maybeLoadScript(node);
+  maybeSetBase(node);
+  const visit = (n, depth) => {
+    maybeLoadStyleSheet(n);
+    if (depth < 64 && n && n.children) for (const child of n.children) if (child && child.nodeType !== 3) visit(child, depth + 1);
+  };
+  visit(node, 0);
 }
 
 function maybeLoadScript(node) {
@@ -174,8 +213,7 @@ export class Node extends EventTarget {
     this.children.push(node);
     node.parentNode = this;
     noteChildList(this, [node], [], previous, null);
-    maybeLoadScript(node);
-    maybeSetBase(node);
+    inserted(node);
     return node;
   }
 
@@ -187,6 +225,7 @@ export class Node extends EventTarget {
       this.children.splice(i, 1);
       node.parentNode = null;
       noteChildList(this, [], [node], previous, next);
+      styleSheetsChanged();
     }
     return node;
   }
@@ -204,8 +243,7 @@ export class Node extends EventTarget {
     this.children.splice(at, 0, newNode);
     newNode.parentNode = this;
     noteChildList(this, [newNode], [], at > 0 ? this.children[at - 1] : null, refNode);
-    maybeLoadScript(newNode);
-    maybeSetBase(newNode);
+    inserted(newNode);
     return newNode;
   }
 
@@ -392,6 +430,11 @@ export const childNodeMembers = {
     if (this.parentNode === parent) replaceIn(parent, this, node);
     else insertInSlot({ parent, before: next }, node);
   },
+  // Out of its parent, if it has one. The runtime's canvas, which is not a Node, has it from here: a page that took its
+  // canvas out of the document with `canvas.remove()` threw.
+  remove() {
+    if (this.parentNode) this.parentNode.removeChild(this);
+  },
 };
 
 export const insertAdjacentMembers = {
@@ -481,11 +524,13 @@ export default class HTMLElement extends Element {
     const old = this.getAttribute(key);
     (this._attrs || (this._attrs = new Map())).set(key, text);
     noteAttribute(this, key, old);
+    styleSheetsChanged();
     if (key === "class") this.className = text;
     else if (key === "id") this.id = text;
     else if (key === "style") this.style.cssText = text;
     else if (/^[a-z_$][a-z0-9_$]*$/.test(key)) this[key] = text;
     if (key === "href" && this.tagName === "BASE" && this.parentNode) maybeSetBase(this);
+    if ((key === "href" || key === "rel") && this.tagName === "LINK" && this.parentNode) maybeLoadStyleSheet(this);
   }
   getAttribute(name) {
     const key = String(name).toLowerCase();
@@ -499,6 +544,7 @@ export default class HTMLElement extends Element {
     const old = this.getAttribute(key);
     if (this._attrs) this._attrs.delete(key);
     if (old !== null) noteAttribute(this, key, old);
+    styleSheetsChanged();
     if (key === "class") this.className = "";
     else if (key === "id") this.id = "";
     else if (/^[a-z_$][a-z0-9_$]*$/.test(key)) delete this[key];
@@ -524,6 +570,29 @@ for (const [name, value] of Object.entries({ ...insertAdjacentMembers, ...parent
 }
 for (const [name, value] of Object.entries(parentNodeMembers)) {
   Object.defineProperty(DocumentFragment.prototype, name, { value, writable: true, configurable: true });
+}
+
+// <style>: its text is its text children's, and setting `textContent` or `innerHTML` replaces them with one -- its content
+// is CSS, not markup. style-sheets.js reads it while the element is in the document.
+export class HTMLStyleElement extends HTMLElement {
+  constructor() { super("style"); }
+
+  get textContent() { return styleText(this); }
+
+  set textContent(value) {
+    for (const child of this.children.slice()) this.removeChild(child);
+    const text = value === null || value === undefined ? "" : String(value);
+    if (text !== "") this.appendChild(globalThis.document.createTextNode(text));
+  }
+
+  get innerHTML() { return this.textContent; }
+
+  set innerHTML(value) { this.textContent = value; }
+}
+
+// <link>: a style sheet one (`rel="stylesheet"`) is read from the package when it enters the document.
+export class HTMLLinkElement extends HTMLElement {
+  constructor() { super("link"); }
 }
 
 export class HTMLImageElement extends HTMLElement {

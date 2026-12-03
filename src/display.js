@@ -3,6 +3,7 @@ import { updateIntersectionObservations, setIntersectionRenderingUpdate } from "
 import { reportException } from "./report.js";
 import { boxOf, isCanvas } from "./layout.js";
 import { theScreen } from "./screen.js";
+import { cascadedValue } from "./style-sheets.js";
 
 // What the window shows: the canvases in the document.
 //
@@ -35,10 +36,12 @@ import { theScreen } from "./screen.js";
 export { boxOf };
 
 
+// Each from the cascade of the element's style attribute and the page's style sheets (style-sheets.js).
 function hidden(node) {
-  const style = node.style;
-  if (!style) return false;
-  return style.display === "none" || style.visibility === "hidden" || style.opacity === "0" || style.opacity === 0;
+  if (!node || typeof node !== "object" || node.nodeType === 3) return false;
+  const opacity = cascadedValue(node, "opacity");
+  return cascadedValue(node, "display") === "none" || cascadedValue(node, "visibility") === "hidden"
+    || opacity === "0" || opacity === 0;
 }
 
 /// The canvases `root` shows, in document order: every canvas under it, leaving out a subtree that is not displayed
@@ -76,12 +79,12 @@ function paintable(ctx, value) {
 /// What CSS paints behind everything (Backgrounds 3, "the canvas background"): the root element's background, or --
 /// when it has none -- the body's, propagated to the viewport.
 function rootBackground(ctx, document) {
-  const colour = (element) => element && element.style ? paintable(ctx, element.style.backgroundColor) : null;
+  const colour = (element) => element ? paintable(ctx, cascadedValue(element, "backgroundColor")) : null;
   return colour(document.documentElement) || colour(document.body);
 }
 
 function opacityOf(canvas) {
-  const value = canvas.style && canvas.style.opacity;
+  const value = cascadedValue(canvas, "opacity");
   if (value === undefined || value === null || value === "") return 1;
   const n = Number(value);
   return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 1;
