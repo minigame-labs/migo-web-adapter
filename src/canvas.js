@@ -10,6 +10,7 @@ import { childNodeMembers, insertAdjacentMembers, parentNodeMembers, treeAccesso
 import { boxOf } from "./layout.js";
 import { datasetOf } from "./dataset.js";
 import { theScreen } from "./screen.js";
+import { cascadedValue } from "./style-sheets.js";
 
 export default function Canvas() {
   if (typeof migo.createCanvas !== "function") {
@@ -93,8 +94,7 @@ function installElementMembers(c) {
   const box = (canvas) => {
     const innerWidth = +globalThis.innerWidth || canvas.width;
     const innerHeight = +globalThis.innerHeight || canvas.height;
-    const style = canvas.style || {};
-    const styled = (style.width !== undefined && style.width !== "") || (style.height !== undefined && style.height !== "");
+    const styled = cascadedValue(canvas, "width") !== "" || cascadedValue(canvas, "height") !== "";
     if (!styled && canvas === theScreen()) return { left: 0, top: 0, width: innerWidth, height: innerHeight };
     return boxOf(canvas, innerWidth, innerHeight);
   };
