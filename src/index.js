@@ -19,8 +19,9 @@ import HTMLElement, { Node, Element, DocumentFragment, HTMLImageElement, HTMLCan
                        HTMLAudioElement, HTMLMediaElement, HTMLVideoElement, HTMLStyleElement, HTMLLinkElement } from "./element.js";
 import { SVGElement, SVGTextContentElement } from "./svg.js";
 import { CharacterData, Comment, Text } from "./character-data.js";
+import { HTMLFormElement, HTMLInputElement, HTMLTextAreaElement } from "./text-control.js";
 import EventTarget from "./event-target.js";
-import { Event, TouchEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, CompositionEvent, DeviceMotionEvent, ProgressEvent, CustomEvent, ErrorEvent, keyCharCode } from "./events.js";
+import { Event, TouchEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, CompositionEvent, DeviceMotionEvent, ProgressEvent, CustomEvent, ErrorEvent, FocusEvent, InputEvent, SubmitEvent, keyCharCode } from "./events.js";
 import { MessageChannel, MessagePort, MessageEvent } from "./message-channel.js";
 import { OffscreenCanvas } from "./offscreen-canvas.js";
 import { GamepadEvent, connectGamepadEvents } from "./gamepad.js";
@@ -427,9 +428,10 @@ if (!globalThis.__migoWebAdapterInjected) {
     // Constructors / classes
     HTMLElement, Element, Node, DocumentFragment, Document, HTMLDocument, CharacterData, Text, Comment,
     HTMLImageElement, HTMLCanvasElement, HTMLAudioElement,
-    HTMLMediaElement, HTMLVideoElement, HTMLStyleElement, HTMLLinkElement,
+    HTMLMediaElement, HTMLVideoElement, HTMLStyleElement, HTMLLinkElement, HTMLInputElement, HTMLTextAreaElement, HTMLFormElement,
     SVGElement, SVGTextContentElement,
     EventTarget, Event, Touch, TouchEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, CompositionEvent, DeviceMotionEvent, GamepadEvent,
+    FocusEvent, InputEvent, SubmitEvent,
     Image, Audio,
     XMLHttpRequest, WebSocket, FileReader,
     localStorage,

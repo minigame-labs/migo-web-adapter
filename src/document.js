@@ -16,6 +16,7 @@ import EventTarget from "./event-target.js";
 import { FontFaceSet } from "./font-face.js";
 import { byTagName, byClassName, byId, queryAll, queryFirst } from "./query.js";
 import { theScreen } from "./screen.js";
+import { HTMLFormElement, HTMLInputElement, HTMLTextAreaElement } from "./text-control.js";
 
 const _docTarget = new EventTarget();
 
@@ -195,6 +196,9 @@ const document = {
     if (t === "audio") return new Audio();
     if (t === "video") return new HTMLVideoElement();
     if (t === "style") return new HTMLStyleElement();
+    if (t === "input") return new HTMLInputElement();
+    if (t === "textarea") return new HTMLTextAreaElement();
+    if (t === "form") return new HTMLFormElement();
     if (t === "link") return new HTMLLinkElement();
     return new HTMLElement(tag);
   },
