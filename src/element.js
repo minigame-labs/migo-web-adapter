@@ -208,6 +208,16 @@ export class Node extends EventTarget {
     return newNode;
   }
 
+  // Node.replaceChild (DOM 4.4): `node` where `child` was, `child` returned out of the tree. When `node` is the
+  // sibling after `child` it goes where `child` was, not before itself.
+  replaceChild(node, child) {
+    if (!child || child.parentNode !== this) {
+      throw new DOMException("Failed to execute 'replaceChild' on 'Node': The node to be replaced is not a child of this node.", "NotFoundError");
+    }
+    replaceIn(this, child, node);
+    return child;
+  }
+
   cloneNode() { return null; }
 
   // ChildNode.remove(): out of its parent, if it has one. PixiJS v8 removes the elements it created this way (a
@@ -279,6 +289,80 @@ function adjacentSlot(target, position) {
 const insertInSlot = (slot, node) => (slot.before
   ? Node.prototype.insertBefore.call(slot.parent, node, slot.before)
   : Node.prototype.appendChild.call(slot.parent, node));
+
+// ParentNode's and ChildNode's methods (DOM 4.2.6, 4.2.8): prepend, append and replaceChildren on a node that holds
+// others; before, after and replaceWith on one that has a parent. Each takes nodes and strings -- a string is a Text
+// node of it -- and more than one go in as one DocumentFragment, in order. LittleJS's particle editor builds its panels
+// with them (`label.prepend(checkbox, ' ')`, `row.after(picker, buttons)`), and stopped at the first.
+function convertNodes(nodes) {
+  const made = nodes.map((node) => (node !== null && typeof node === "object" && typeof node.nodeType === "number"
+    ? node
+    : globalThis.document.createTextNode(String(node))));
+  if (made.length === 1) return made[0];
+  const fragment = new DocumentFragment();
+  for (const node of made) Node.prototype.appendChild.call(fragment, node);
+  return fragment;
+}
+
+// DOM's "replace": `node` (a fragment's children, in order) where `child` is in `parent`, and `child` out of it.
+function replaceIn(parent, child, node) {
+  if (node === child) return;
+  const siblings = withChildren(parent).children;
+  let reference = siblings[siblings.indexOf(child) + 1] || null;
+  if (reference === node) reference = siblings[siblings.indexOf(node) + 1] || null;
+  Node.prototype.removeChild.call(parent, child);
+  insertInSlot({ parent, before: reference }, node);
+}
+
+// The first sibling of `child`, going `step` (-1 earlier, 1 later) from it, that is not one of `nodes`: what a method
+// inserting `nodes` beside `child` is placed against, since `nodes` are moved out of the way first.
+function viableSibling(child, nodes, step) {
+  const siblings = withChildren(child.parentNode).children;
+  for (let i = siblings.indexOf(child) + step; i >= 0 && i < siblings.length; i += step) {
+    if (!nodes.includes(siblings[i])) return siblings[i];
+  }
+  return null;
+}
+
+export const parentNodeMembers = {
+  prepend(...nodes) {
+    const node = convertNodes(nodes);
+    insertInSlot({ parent: withChildren(this), before: withChildren(this).children[0] || null }, node);
+  },
+  append(...nodes) {
+    insertInSlot({ parent: withChildren(this), before: null }, convertNodes(nodes));
+  },
+  replaceChildren(...nodes) {
+    const node = convertNodes(nodes);
+    for (const child of withChildren(this).children.slice()) Node.prototype.removeChild.call(this, child);
+    insertInSlot({ parent: this, before: null }, node);
+  },
+};
+
+export const childNodeMembers = {
+  before(...nodes) {
+    const parent = this.parentNode;
+    if (!parent) return;
+    const previous = viableSibling(this, nodes, -1);
+    const node = convertNodes(nodes);
+    const siblings = withChildren(parent).children;
+    insertInSlot({ parent, before: (previous ? siblings[siblings.indexOf(previous) + 1] : siblings[0]) || null }, node);
+  },
+  after(...nodes) {
+    const parent = this.parentNode;
+    if (!parent) return;
+    const next = viableSibling(this, nodes, 1);
+    insertInSlot({ parent, before: next }, convertNodes(nodes));
+  },
+  replaceWith(...nodes) {
+    const parent = this.parentNode;
+    if (!parent) return;
+    const next = viableSibling(this, nodes, 1);
+    const node = convertNodes(nodes);
+    if (this.parentNode === parent) replaceIn(parent, this, node);
+    else insertInSlot({ parent, before: next }, node);
+  },
+};
 
 export const insertAdjacentMembers = {
   insertAdjacentHTML(position, text) {
@@ -406,8 +490,11 @@ export default class HTMLElement extends Element {
   }
   click() {}
 }
-for (const [name, value] of Object.entries(insertAdjacentMembers)) {
+for (const [name, value] of Object.entries({ ...insertAdjacentMembers, ...parentNodeMembers, ...childNodeMembers })) {
   Object.defineProperty(HTMLElement.prototype, name, { value, writable: true, configurable: true });
+}
+for (const [name, value] of Object.entries(parentNodeMembers)) {
+  Object.defineProperty(DocumentFragment.prototype, name, { value, writable: true, configurable: true });
 }
 
 export class HTMLImageElement extends HTMLElement {

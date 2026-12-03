@@ -6,7 +6,7 @@
 import { installPointerCapture } from "./pointer.js";
 import { ClassList } from "./class-list.js";
 import { styleDeclaration } from "./css-style.js";
-import { insertAdjacentMembers } from "./element.js";
+import { childNodeMembers, insertAdjacentMembers, parentNodeMembers } from "./element.js";
 import { boxOf } from "./layout.js";
 
 export default function Canvas() {
@@ -75,7 +75,9 @@ function installElementMembers(c) {
   define("className", { value: "", writable: true });
   define("classList", { get() { return this._classList || (this._classList = new ClassList(this)); } });
   define("contains", { value(other) { return other === this; }, writable: true });
-  for (const [name, value] of Object.entries(insertAdjacentMembers)) define(name, { value, writable: true });
+  for (const [name, value] of Object.entries({ ...insertAdjacentMembers, ...parentNodeMembers, ...childNodeMembers })) {
+    define(name, { value, writable: true });
+  }
   define("hasAttribute", { value(name) { return typeof this.getAttribute === "function" && this.getAttribute(name) != null; }, writable: true });
   // Its layout: the CSS box a browser lays it out in, not its drawing buffer. The runtime's getters answered the buffer's
   // size, which a page that sizes its buffer from its box then multiplies by devicePixelRatio -- a Unity WebGL build
