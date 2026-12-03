@@ -15,6 +15,7 @@ import { parseHtmlFragment, serializeChildren } from "./html-fragment.js";
 import { reportException } from "./report.js";
 import { datasetOf } from "./dataset.js";
 import { noteAttribute, noteChildList } from "./mutation-observer.js";
+import { blurElement, moveFocus } from "./focus.js";
 import { isStyleSheetLink, styleSheetsChanged, styleText } from "./style-sheets.js";
 
 // Browser boot pages commonly load the engine/game via a `<script src>` that
@@ -509,6 +510,15 @@ export class DocumentFragment extends Node {
   get nodeName() { return "#document-fragment"; }
 }
 
+// Whether `element`'s kind reads attribute `name` itself, through an accessor of its own that reflects it -- an
+// <input>'s `type`, `value`, `disabled` (text-control.js lists them as `reflectedAttributes`): then setAttribute writes
+// no property of that name. Written, `value` would have become the input's current value, which the attribute is not:
+// the attribute is its default value. Other accessors still hear setAttribute, as an image's `src` starts its load.
+const reflectedByAccessor = (element, name) => {
+  const names = element.constructor && element.constructor.reflectedAttributes;
+  return !!names && names.has(name);
+};
+
 export default class HTMLElement extends Element {
   constructor(tagName = "") {
     super();
@@ -546,7 +556,7 @@ export default class HTMLElement extends Element {
     if (key === "class") this.className = text;
     else if (key === "id") this.id = text;
     else if (key === "style") this.style.cssText = text;
-    else if (/^[a-z_$][a-z0-9_$]*$/.test(key)) this[key] = text;
+    else if (/^[a-z_$][a-z0-9_$]*$/.test(key) && !reflectedByAccessor(this, key)) this[key] = text;
     if (key === "href" && this.tagName === "BASE" && this.parentNode) maybeSetBase(this);
     if ((key === "href" || key === "rel") && this.tagName === "LINK" && this.parentNode) maybeLoadStyleSheet(this);
   }
@@ -565,7 +575,7 @@ export default class HTMLElement extends Element {
     styleSheetsChanged();
     if (key === "class") this.className = "";
     else if (key === "id") this.id = "";
-    else if (/^[a-z_$][a-z0-9_$]*$/.test(key)) delete this[key];
+    else if (/^[a-z_$][a-z0-9_$]*$/.test(key) && !reflectedByAccessor(this, key)) delete this[key];
   }
   hasAttribute(name) { return this.getAttribute(name) !== null; }
   getAttributeNames() { return this._attrs ? [...this._attrs.keys()] : []; }
@@ -575,12 +585,9 @@ export default class HTMLElement extends Element {
     return { top: 0, left: 0, right: w, bottom: h, width: w, height: h, x: 0, y: 0 };
   }
 
-  // Focus decides where key events go (index.js, "Physical keyboard"): the element focused, else <body>.
-  focus() { if (globalThis.document) globalThis.document.activeElement = this; }
-  blur() {
-    const doc = globalThis.document;
-    if (doc && doc.activeElement === this) doc.activeElement = doc.body;
-  }
+  // Focus decides where key events go (index.js, "Physical keyboard"): the element focused, else <body> (focus.js).
+  focus() { moveFocus(this); }
+  blur() { blurElement(this); }
   click() {}
 }
 for (const [name, value] of Object.entries({ ...insertAdjacentMembers, ...parentNodeMembers, ...childNodeMembers })) {

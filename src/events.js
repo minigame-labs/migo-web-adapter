@@ -198,6 +198,32 @@ export class CompositionEvent extends Event {
   }
 }
 
+// FocusEvent, InputEvent and SubmitEvent: what a page's form controls fire (text-control.js, focus.js) -- focus moving
+// (`relatedTarget`, the element it came from or went to), a text control's value edited (`data`, the text inserted, and
+// `inputType`), a form submitted (`submitter`, the button that did it, or null).
+export class FocusEvent extends Event {
+  constructor(type, init = {}) {
+    super(type, init);
+    this.relatedTarget = init.relatedTarget === undefined ? null : init.relatedTarget;
+  }
+}
+
+export class InputEvent extends Event {
+  constructor(type, init = {}) {
+    super(type, init);
+    this.data = init.data === undefined ? null : init.data;
+    this.inputType = init.inputType === undefined ? "" : String(init.inputType);
+    this.isComposing = !!init.isComposing;
+  }
+}
+
+export class SubmitEvent extends Event {
+  constructor(type, init = {}) {
+    super(type, init);
+    this.submitter = init.submitter === undefined ? null : init.submitter;
+  }
+}
+
 // CustomEvent: an event carrying `detail`, what a page dispatches between its own parts (three.js's examples, any
 // game's event bus); ErrorEvent: an error as a window or worker reports it (Pixi 8 makes one for a failed asset).
 export class CustomEvent extends Event {
