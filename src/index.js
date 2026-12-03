@@ -18,6 +18,7 @@ import document, { Document, HTMLDocument, setDocumentVisibility } from "./docum
 import HTMLElement, { Node, Element, DocumentFragment, HTMLImageElement, HTMLCanvasElement,
                        HTMLAudioElement, HTMLMediaElement, HTMLVideoElement, HTMLStyleElement, HTMLLinkElement } from "./element.js";
 import { SVGElement, SVGTextContentElement } from "./svg.js";
+import { CharacterData, Comment, Text } from "./character-data.js";
 import EventTarget from "./event-target.js";
 import { Event, TouchEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, CompositionEvent, DeviceMotionEvent, ProgressEvent, CustomEvent, ErrorEvent, keyCharCode } from "./events.js";
 import { MessageChannel, MessagePort, MessageEvent } from "./message-channel.js";
@@ -424,7 +425,7 @@ if (!globalThis.__migoWebAdapterInjected) {
     // DOM
     document,
     // Constructors / classes
-    HTMLElement, Element, Node, DocumentFragment, Document, HTMLDocument,
+    HTMLElement, Element, Node, DocumentFragment, Document, HTMLDocument, CharacterData, Text, Comment,
     HTMLImageElement, HTMLCanvasElement, HTMLAudioElement,
     HTMLMediaElement, HTMLVideoElement, HTMLStyleElement, HTMLLinkElement,
     SVGElement, SVGTextContentElement,
