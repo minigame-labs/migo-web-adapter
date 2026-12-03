@@ -32,9 +32,15 @@ function hostCanvas() {
   return canvas;
 }
 
+// A colour as a 2D context keeps it: #rrggbb and a few names as #rrggbb, transparent as rgba(0, 0, 0, 0), anything
+// else left as the colour before it -- what a context does with a colour it cannot parse.
+const COLOURS = { black: "#000000", white: "#ffffff", navy: "#000080", "#123456": "#123456", "#654321": "#654321", transparent: "rgba(0, 0, 0, 0)" };
 function recordingContext(canvas) {
+  let fill = "#000000";
   return {
     canvas,
+    get fillStyle() { return fill; },
+    set fillStyle(value) { const parsed = COLOURS[String(value).toLowerCase()]; if (parsed) fill = parsed; },
     globalAlpha: 1,
     setTransform() {},
     clearRect(x, y, w, h) { draws.push(["clear", x, y, w, h]); },
@@ -147,6 +153,21 @@ assert.equal(draws[2][1], view.n, "document order: the game canvas first");
 assert.deepEqual(draws[3], ["draw", hud.n, 0, 0, 100, 50, 30, 0.05 * 844 * 3, 300, 150, 0.5],
   "a canvas without a CSS size is its own size in CSS pixels, at its margin and top");
 document.body.style.backgroundColor = "";
+
+// ---- the canvas background: the root's, else the body's (CSS propagates a root background to the viewport) ----------
+const fills = () => draws.filter((d) => d[0] === "fill").map((d) => d[1]);
+const frameFills = (time) => { draws.length = 0; requestAnimationFrame(() => {}); runHostFrame(time); return fills(); };
+document.body.style.backgroundColor = "black";
+assert.deepEqual(frameFills(97), ["#000000"], "the body's background when the root has none");
+document.documentElement.style.backgroundColor = "navy";
+assert.deepEqual(frameFills(98), ["#000080"], "the root's, which the body's does not override");
+document.documentElement.style.backgroundColor = "transparent";
+assert.deepEqual(frameFills(99), ["#000000"], "a transparent root is no background: the body's again");
+document.body.style.backgroundColor = "not-a-colour";
+assert.deepEqual(frameFills(100), [], "a colour the context does not parse paints nothing");
+document.documentElement.style.backgroundColor = "";
+document.body.style.backgroundColor = "";
+assert.deepEqual(frameFills(101), [], "and with neither, only the clear");
 
 // ---- removed: nothing more to show ----------------------------------------------------------------------------------
 draws.length = 0;

@@ -59,6 +59,26 @@ export function shownCanvases(root) {
   return shown;
 }
 
+// A colour as the screen's context reads it, or null for one it does not parse or one with no alpha: the colour is
+// assigned over two different colours, and an unparsed one leaves each as it was.
+function paintable(ctx, value) {
+  if (value === undefined || value === null || String(value).trim() === "") return null;
+  ctx.fillStyle = "#000000";
+  ctx.fillStyle = value;
+  const first = ctx.fillStyle;
+  ctx.fillStyle = "#ffffff";
+  ctx.fillStyle = value;
+  if (ctx.fillStyle !== first) return null;
+  return /^rgba\(.*,\s*0(?:\.0*)?\)$/.test(first) ? null : first;
+}
+
+/// What CSS paints behind everything (Backgrounds 3, "the canvas background"): the root element's background, or --
+/// when it has none -- the body's, propagated to the viewport.
+function rootBackground(ctx, document) {
+  const colour = (element) => element && element.style ? paintable(ctx, element.style.backgroundColor) : null;
+  return colour(document.documentElement) || colour(document.body);
+}
+
 function opacityOf(canvas) {
   const value = canvas.style && canvas.style.opacity;
   if (value === undefined || value === null || value === "") return 1;
@@ -108,7 +128,7 @@ export function installDisplay(win, document) {
     ctx.globalAlpha = 1;
     ctx.imageSmoothingEnabled = true;
     ctx.clearRect(0, 0, screen.width, screen.height);
-    const background = document.body && document.body.style && document.body.style.backgroundColor;
+    const background = rootBackground(ctx, document);
     if (background) {
       ctx.fillStyle = background;
       ctx.fillRect(0, 0, screen.width, screen.height);
