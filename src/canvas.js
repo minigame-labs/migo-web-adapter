@@ -8,6 +8,7 @@ import { ClassList } from "./class-list.js";
 import { styleDeclaration } from "./css-style.js";
 import { childNodeMembers, insertAdjacentMembers, parentNodeMembers } from "./element.js";
 import { boxOf } from "./layout.js";
+import { datasetOf } from "./dataset.js";
 
 export default function Canvas() {
   if (typeof migo.createCanvas !== "function") {
@@ -71,7 +72,7 @@ function installElementMembers(c) {
     },
     writable: true,
   });
-  define("dataset", { get() { return this._dataset || (this._dataset = {}); } });
+  define("dataset", { get() { return this._dataset || (this._dataset = datasetOf(this)); } });
   define("className", { value: "", writable: true });
   define("classList", { get() { return this._classList || (this._classList = new ClassList(this)); } });
   define("contains", { value(other) { return other === this; }, writable: true });

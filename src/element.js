@@ -13,6 +13,7 @@ import { hostImages } from "./image-registry.js";
 import { setDocumentBase, withinPackage } from "./origin.js";
 import { parseHtmlFragment, serializeChildren } from "./html-fragment.js";
 import { reportException } from "./report.js";
+import { datasetOf } from "./dataset.js";
 import { noteAttribute, noteChildList } from "./mutation-observer.js";
 
 // Browser boot pages commonly load the engine/game via a `<script src>` that
@@ -397,7 +398,6 @@ export class Element extends Node {
     this.classList = new ClassList(this);
     this.className = "";
     this.id = "";
-    this.dataset = {};
     this.clientLeft = 0;
     this.clientTop = 0;
     this.scrollLeft = 0;
@@ -406,6 +406,9 @@ export class Element extends Node {
 
   // ELEMENT_NODE, as Node.prototype.nodeType answers for an element (a host canvas carries the same, canvas.js).
   get nodeType() { return 1; }
+
+  // Its data-* attributes (dataset.js).
+  get dataset() { return this._dataset || (this._dataset = datasetOf(this)); }
 }
 
 // DocumentFragment (DOM 4.7): a node with no parent that holds others until it is inserted, when its children are moved
@@ -443,7 +446,8 @@ export default class HTMLElement extends Element {
   get offsetHeight() { return this.clientHeight; }
 
   // Attributes are strings in a map of their own; the ones engines also read as properties are mirrored (class -> className,
-  // id, data-* -> dataset, and any name that is a plain identifier -- `width`, `src`, `type` -- as a property).
+  // id, and any name that is a plain identifier -- `width`, `src`, `type` -- as a property). data-* are `dataset`, which
+  // reads them here (dataset.js).
   setAttribute(name, value) {
     const key = String(name).toLowerCase();
     const text = String(value);
@@ -453,7 +457,6 @@ export default class HTMLElement extends Element {
     if (key === "class") this.className = text;
     else if (key === "id") this.id = text;
     else if (key === "style") this.style.cssText = text;
-    else if (key.startsWith("data-")) this.dataset[key.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = text;
     else if (/^[a-z_$][a-z0-9_$]*$/.test(key)) this[key] = text;
     if (key === "href" && this.tagName === "BASE" && this.parentNode) maybeSetBase(this);
   }
@@ -471,7 +474,6 @@ export default class HTMLElement extends Element {
     if (old !== null) noteAttribute(this, key, old);
     if (key === "class") this.className = "";
     else if (key === "id") this.id = "";
-    else if (key.startsWith("data-")) delete this.dataset[key.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())];
     else if (/^[a-z_$][a-z0-9_$]*$/.test(key)) delete this[key];
   }
   hasAttribute(name) { return this.getAttribute(name) !== null; }
