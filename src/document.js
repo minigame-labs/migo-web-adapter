@@ -14,6 +14,7 @@ import { documentBaseURI } from "./origin.js";
 import EventTarget from "./event-target.js";
 import { FontFaceSet } from "./font-face.js";
 import { byTagName, byClassName, byId, queryAll, queryFirst } from "./query.js";
+import { theScreen } from "./screen.js";
 
 const _docTarget = new EventTarget();
 
@@ -179,12 +180,13 @@ const document = {
       // already: Kaplay, handed it as its `canvas`, sizes it and then makes its
       // font cache's canvas before it asks for a context -- handed the screen,
       // that 2D canvas left the engine none (`getContext('webgl')` was null).
+      const screen = theScreen();
       if (this._domReady && !this._mainCanvasRouted
-          && globalThis.canvas && !globalThis.canvas._context && !globalThis.canvas._sizedByContent
+          && screen && !screen._context && !screen._sizedByContent
           && this.getElementsByTagName("canvas").length === 0) {
         this._mainCanvasRouted = true;
-        releaseScreenFromProbes(globalThis.canvas, this);
-        return globalThis.canvas;
+        releaseScreenFromProbes(screen, this);
+        return screen;
       }
       return new Canvas();
     }
@@ -217,8 +219,9 @@ const document = {
     // Engines often request the on-screen canvas by id. The global canvas is
     // exposed by index.js as both `globalThis.canvas` and bound to a
     // well-known id on first creation.
-    if (globalThis.canvas && (globalThis.canvas.id === id || id === "GameCanvas")) {
-      return globalThis.canvas;
+    const screen = theScreen();
+    if (screen && (screen.id === id || id === "GameCanvas")) {
+      return screen;
     }
     return byId(documentElement, id);
   },

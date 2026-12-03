@@ -2,11 +2,12 @@ import { deliverResizeObservations, setRenderingUpdate } from "./resize-observer
 import { updateIntersectionObservations, setIntersectionRenderingUpdate } from "./intersection-observer.js";
 import { reportException } from "./report.js";
 import { boxOf, isCanvas } from "./layout.js";
+import { theScreen } from "./screen.js";
 
 // What the window shows: the canvases in the document.
 //
 // A page shows every canvas it put in its document, laid out by CSS. Migo shows one canvas, the screen -- the first
-// `migo.createCanvas()`, published as `globalThis.canvas`. document.js hands the screen to the first canvas an engine
+// `migo.createCanvas()`, published as `globalThis.canvas` (and held by screen.js, since the page may replace the global). document.js hands the screen to the first canvas an engine
 // makes once the document is ready, and that canvas then draws straight into what the window shows (Phaser makes its
 // canvas at DOMContentLoaded). An engine that makes its canvas earlier cannot be handed the screen: PixiJS v8 makes
 // and initialises its renderer's canvas while its script loads -- WebGL context and all, before DOMContentLoaded --
@@ -105,7 +106,7 @@ export function installDisplay(win, document) {
   let checkedAt = 0;
 
   const composite = () => {
-    const screen = win.canvas;
+    const screen = theScreen();
     if (!screen || !document.documentElement) return;
     const shown = shownCanvases(document.documentElement);
     compositing = shown.length > 0 && !shown.includes(screen);
@@ -176,7 +177,7 @@ export function installDisplay(win, document) {
 
   const composited = () => {
     if (compositing === null || (!compositing && Date.now() - checkedAt >= 250)) {
-      const screen = win.canvas;
+      const screen = theScreen();
       const shown = screen && document.documentElement ? shownCanvases(document.documentElement) : [];
       compositing = shown.length > 0 && !shown.includes(screen);
       checkedAt = Date.now();

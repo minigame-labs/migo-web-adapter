@@ -169,6 +169,20 @@ document.documentElement.style.backgroundColor = "";
 document.body.style.backgroundColor = "";
 assert.deepEqual(frameFills(101), [], "and with neither, only the clear");
 
+// ---- the page's own `canvas` global: Unity's default template, `var canvas = document.querySelector(...)` ------------
+// A classic script's top-level `var` is a property of the global object, so the page replaces window.canvas with its
+// own canvas. The screen is still the screen: the composite draws the page's canvas into it, not nothing into nothing.
+{
+  draws.length = 0;
+  globalThis.canvas = view;
+  requestAnimationFrame(() => {});
+  runHostFrame(102);
+  assert.equal(draws.filter((d) => d[0] === "draw" && d[1] === view.n).length, 1,
+    "the page's canvas, named `canvas` by the page, is still drawn onto the screen");
+  assert.equal(document.getElementById("GameCanvas"), screen, "and the screen keeps its id");
+  globalThis.canvas = screen;
+}
+
 // ---- removed: nothing more to show ----------------------------------------------------------------------------------
 draws.length = 0;
 view.parentNode.removeChild(view);

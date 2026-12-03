@@ -61,14 +61,17 @@ import { CSSStyleDeclaration } from "./css-style.js";
 import { wrapCreateImageBitmap } from "./image.js";
 import { Touch, touchList } from "./touch.js";
 import { createPointerBridge, installPointerCapture, pointerCaptureMethods } from "./pointer.js";
+import { setScreen } from "./screen.js";
 
 if (!globalThis.__migoWebAdapterInjected) {
   globalThis.__migoWebAdapterInjected = true;
 
   // 1. Global on-screen canvas. Engines do `document.getElementById('GameCanvas')`
-  //    or grab `window.canvas`. Create once, reuse.
+  //    or grab `window.canvas`. Create once, reuse. The adapter itself reaches it through screen.js: the global is
+  //    the page's to replace.
   const canvas = new Canvas();
   canvas.id = "GameCanvas";
+  setScreen(canvas);
   globalThis.canvas = canvas;
 
   // 2. Forward host touch events to the canvas + document + window.

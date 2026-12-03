@@ -9,6 +9,7 @@ import { styleDeclaration } from "./css-style.js";
 import { childNodeMembers, insertAdjacentMembers, parentNodeMembers } from "./element.js";
 import { boxOf } from "./layout.js";
 import { datasetOf } from "./dataset.js";
+import { theScreen } from "./screen.js";
 
 export default function Canvas() {
   if (typeof migo.createCanvas !== "function") {
@@ -93,7 +94,7 @@ function installElementMembers(c) {
     const innerHeight = +globalThis.innerHeight || canvas.height;
     const style = canvas.style || {};
     const styled = (style.width !== undefined && style.width !== "") || (style.height !== undefined && style.height !== "");
-    if (!styled && canvas === globalThis.canvas) return { left: 0, top: 0, width: innerWidth, height: innerHeight };
+    if (!styled && canvas === theScreen()) return { left: 0, top: 0, width: innerWidth, height: innerHeight };
     return boxOf(canvas, innerWidth, innerHeight);
   };
   const layout = (name, descriptor) => Object.defineProperty(c, name, { configurable: true, ...descriptor });
