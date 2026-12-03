@@ -25,6 +25,8 @@ import { Event, TouchEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent,
 import { MessageChannel, MessagePort, MessageEvent } from "./message-channel.js";
 import { OffscreenCanvas } from "./offscreen-canvas.js";
 import { GamepadEvent, connectGamepadEvents } from "./gamepad.js";
+import { PromiseRejectionEvent, connectUnhandledRejections } from "./promise-rejection.js";
+import { reportException } from "./report.js";
 import Image from "./image.js";
 import Canvas from "./canvas.js";
 import Audio from "./audio.js";
@@ -398,6 +400,21 @@ if (!globalThis.__migoWebAdapterInjected) {
     if (typeof sink === "function") try { sink(event); } catch {}
   });
 
+  // 2c. A promise rejected with no handler: `unhandledrejection` at the window, then its handler attribute
+  //     (promise-rejection.js). What a handler throws is reported, as any listener's is.
+  connectUnhandledRejections((event) => {
+    event.target = globalThis;
+    _winTarget.dispatchEvent(event);
+    const handler = globalThis.onunhandledrejection;
+    if (typeof handler === "function") {
+      try {
+        if (handler.call(globalThis, event) === false) event.preventDefault();
+      } catch (error) {
+        reportException(error);
+      }
+    }
+  });
+
   // 3. Publish the BOM/DOM surface on globalThis. Properties go through
   //    Object.defineProperty so that subsequent assignment by engine code
   //    (e.g. `window.innerWidth = ...`) works (writable: true).
@@ -421,6 +438,7 @@ if (!globalThis.__migoWebAdapterInjected) {
     // A touch host's window has the touch handlers, as `document` already does here (navigator.maxTouchPoints is 5):
     // `'ontouchstart' in window` is how engines tell a touch screen from a mouse.
     ontouchstart: null, ontouchmove: null, ontouchend: null, ontouchcancel: null,
+    onunhandledrejection: null,
     // BOM stubs
     navigator, location,
     // DOM
@@ -460,7 +478,7 @@ if (!globalThis.__migoWebAdapterInjected) {
   // (PlayCanvas, melonJS), a save compressed (compression.js).
   // CustomEvent and ErrorEvent (events.js); MessageChannel, MessagePort, MessageEvent: a scheduler's task source and a
   // conversation's two ends (message-channel.js); OffscreenCanvas: a host canvas in no document (offscreen-canvas.js).
-  const standard = { CSSStyleDeclaration, TextEncoder, TextDecoder, Blob, File, FormData, AbortController, AbortSignal, Headers, Request, Response, fetch, DOMParser, XMLSerializer, Worker, FontFace, FontFaceSet, FontFaceSetLoadEvent, ReadableStream, ReadableStreamDefaultReader, WritableStream, WritableStreamDefaultWriter, TransformStream, CompressionStream, DecompressionStream, ProgressEvent, ScreenOrientation, ResizeObserver, ResizeObserverEntry, ResizeObserverSize, IntersectionObserver, IntersectionObserverEntry, MutationObserver, MutationRecord, CustomEvent, ErrorEvent, MessageChannel, MessagePort, MessageEvent, OffscreenCanvas };
+  const standard = { CSSStyleDeclaration, TextEncoder, TextDecoder, Blob, File, FormData, AbortController, AbortSignal, Headers, Request, Response, fetch, DOMParser, XMLSerializer, Worker, FontFace, FontFaceSet, FontFaceSetLoadEvent, ReadableStream, ReadableStreamDefaultReader, WritableStream, WritableStreamDefaultWriter, TransformStream, CompressionStream, DecompressionStream, ProgressEvent, ScreenOrientation, ResizeObserver, ResizeObserverEntry, ResizeObserverSize, IntersectionObserver, IntersectionObserverEntry, MutationObserver, MutationRecord, CustomEvent, ErrorEvent, PromiseRejectionEvent, MessageChannel, MessagePort, MessageEvent, OffscreenCanvas };
   for (const name of Object.keys(standard)) {
     if (typeof globalThis[name] === "undefined") surface[name] = standard[name];
   }
