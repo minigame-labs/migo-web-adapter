@@ -513,10 +513,17 @@ export class DocumentFragment extends Node {
 // Whether `element`'s kind reads attribute `name` itself, through an accessor of its own that reflects it -- an
 // <input>'s `type`, `value`, `disabled` (text-control.js lists them as `reflectedAttributes`): then setAttribute writes
 // no property of that name. Written, `value` would have become the input's current value, which the attribute is not:
-// the attribute is its default value. Other accessors still hear setAttribute, as an image's `src` starts its load.
+// the attribute is its default value. Nor is a property written that has a getter and no setter (a <textarea>'s
+// `type`): in a class's strict code the write threw, and GDevelop sets every text input's `type` attribute. Other
+// accessors still hear setAttribute, as an image's `src` starts its load.
 const reflectedByAccessor = (element, name) => {
   const names = element.constructor && element.constructor.reflectedAttributes;
-  return !!names && names.has(name);
+  if (names && names.has(name)) return true;
+  for (let proto = Object.getPrototypeOf(element); proto; proto = Object.getPrototypeOf(proto)) {
+    const descriptor = Object.getOwnPropertyDescriptor(proto, name);
+    if (descriptor) return typeof descriptor.get === "function" && typeof descriptor.set !== "function";
+  }
+  return false;
 };
 
 export default class HTMLElement extends Element {

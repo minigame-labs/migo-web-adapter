@@ -44,6 +44,10 @@ const record = (target, ...types) => { for (const type of types) target.addEvent
   const area = document.createElement("textarea");
   assert.ok(area instanceof HTMLTextAreaElement);
   assert.equal(area.type, "textarea");
+  // GDevelop sets the type attribute of every text input, a textarea's too: an attribute, and the type stays.
+  area.setAttribute("type", "text");
+  assert.equal(area.type, "textarea");
+  assert.equal(area.getAttribute("type"), "text");
   assert.ok(document.createElement("form") instanceof HTMLFormElement);
 
   // GDevelop's: maxLength as a property, removed as an attribute named in camel case.

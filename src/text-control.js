@@ -382,7 +382,7 @@ export class HTMLInputElement extends TextControl {
 }
 
 export class HTMLTextAreaElement extends TextControl {
-  static reflectedAttributes = new Set([...CONTROL_ATTRIBUTES, "rows", "cols", "wrap"]);
+  static reflectedAttributes = new Set([...CONTROL_ATTRIBUTES, "type", "rows", "cols", "wrap"]);
 
   constructor() { super("textarea"); }
 
