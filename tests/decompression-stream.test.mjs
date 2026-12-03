@@ -115,6 +115,30 @@ await test("malformed data, an early end and data after the end are TypeErrors",
   await assert.rejects(inflate("deflate-raw", [new Uint8Array([0x03, 0x02, 0x00])]), /before the start/);
 });
 
+await test("corrupted or arbitrary input is a TypeError or some output, never another exception", async () => {
+  const { Inflater } = await import("../src/inflate.js");
+  let seed = 12345;
+  const random = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296;
+  for (const [format, encode] of Object.entries(encoders)) {
+    const good = encode(text);
+    for (let k = 0; k < 300; k++) {
+      const bad = Buffer.from(good);
+      for (let f = 1 + Math.floor(random() * 3); f > 0; f--) bad[Math.floor(random() * bad.length)] ^= 1 << Math.floor(random() * 8);
+      const junk = new Uint8Array(1 + Math.floor(random() * 200)).map(() => random() * 256);
+      for (const input of [bad, junk]) {
+        try {
+          const inflater = new Inflater(format);
+          const step = 1 + Math.floor(random() * 200);
+          for (let i = 0; i < input.length; i += step) inflater.push(new Uint8Array(input.subarray(i, i + step)));
+          inflater.finish();
+        } catch (error) {
+          assert.ok(error instanceof TypeError, `${format}: ${error && error.stack}`);
+        }
+      }
+    }
+  }
+});
+
 await test("the format is checked, and the stream is what it says", () => {
   assert.throws(() => new DecompressionStream("br"), TypeError);
   assert.throws(() => new DecompressionStream(), TypeError);
