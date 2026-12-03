@@ -184,7 +184,7 @@ Games that need live metrics should call `migo.getWindowInfo()` directly (e.g. o
 
 ## What this adapter is NOT
 
-- **A full DOM**. We provide a base `Node`/`Element`/`HTMLElement` tree deep enough for what engines and their pages do with one -- `appendChild`, `parentNode` / `parentElement`, `setAttribute`, the lookups by tag, class, id and selector, HTML fragments through `insertAdjacentHTML` -- with no layout engine behind it and no parser for a whole HTML document.
+- **A full DOM**. We provide a base `Node`/`Element`/`HTMLElement` tree deep enough for what engines and their pages do with one -- `appendChild`, `parentNode` / `parentElement`, `firstChild` / `nextSibling` and their element-only kin (`firstElementChild`, `nextElementSibling`, `childElementCount`, ...), `setAttribute`, the lookups by tag, class, id and selector, HTML fragments through `insertAdjacentHTML` -- with no layout engine behind it and no parser for a whole HTML document.
 - **A full browser networking stack**. `XMLHttpRequest`, `fetch` and `WebSocket` cover the common engine code paths but skip CORS and cookies, and a response arrives whole: its `body` stream is of bytes already received, not read off the network as they come.
 - **A full WebAudio**. `new Audio(src)` is bridged to `migo.createInnerAudioContext`. The `AudioContext` graph (oscillators, filters, etc.) is provided by the migo runtime directly under `globalThis.AudioContext`, not by this adapter.
 - **A real `FileReader`**. We support `readAsText`/`readAsArrayBuffer`/`readAsDataURL` of a `Blob`, an `ArrayBuffer` or a view. No `Blob` streaming, no `readAsBinaryString`.

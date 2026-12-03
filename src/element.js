@@ -248,6 +248,35 @@ export class Node extends EventTarget {
   }
 }
 
+// Walking the tree (DOM 4.4, and ParentNode / NonDocumentTypeChildNode's element-only ones): an element had none of them
+// -- only a DocumentFragment had firstChild -- so `div.firstChild` after `div.innerHTML = markup`, how a page turns
+// markup into an element, was undefined. A node's `children` here are all its child nodes, text included; the
+// element-only members skip what is not an element. The runtime's canvas, which is not a Node, gets them too (canvas.js).
+const isElementNode = (node) => !!node && node.nodeType === 1;
+const siblingsOf = (node) => {
+  const parent = node.parentNode;
+  return parent && Array.isArray(parent.children) ? parent.children : null;
+};
+export const treeAccessors = {
+  firstChild: { get() { return (this.children && this.children[0]) || null; } },
+  lastChild: { get() { const c = this.children || []; return c[c.length - 1] || null; } },
+  nextSibling: { get() { const s = siblingsOf(this); const i = s ? s.indexOf(this) : -1; return i === -1 ? null : s[i + 1] || null; } },
+  previousSibling: { get() { const s = siblingsOf(this); const i = s ? s.indexOf(this) : -1; return i <= 0 ? null : s[i - 1]; } },
+  firstElementChild: { get() { return (this.children || []).find(isElementNode) || null; } },
+  lastElementChild: { get() { return (this.children || []).findLast(isElementNode) || null; } },
+  childElementCount: { get() { return (this.children || []).filter(isElementNode).length; } },
+  nextElementSibling: {
+    get() { const s = siblingsOf(this); const i = s ? s.indexOf(this) : -1; return i === -1 ? null : s.slice(i + 1).find(isElementNode) || null; },
+  },
+  previousElementSibling: {
+    get() { const s = siblingsOf(this); const i = s ? s.indexOf(this) : -1; return i <= 0 ? null : s.slice(0, i).findLast(isElementNode) || null; },
+  },
+  hasChildNodes: { value() { return !!this.children && this.children.length > 0; }, writable: true },
+};
+for (const [name, descriptor] of Object.entries(treeAccessors)) {
+  Object.defineProperty(Node.prototype, name, { configurable: true, ...descriptor });
+}
+
 // Element.insertAdjacentHTML, insertAdjacentElement and insertAdjacentText (DOM Parsing and Serialization 2.4, DOM 4.9),
 // for the adapter's elements and the host's canvases alike. Defold's loader puts its progress bar after the canvas with
 // `canvas.insertAdjacentHTML("afterend", ...)`; without it the start-up script threw and the engine was never fetched.
@@ -417,8 +446,6 @@ export class Element extends Node {
 export class DocumentFragment extends Node {
   get nodeType() { return 11; }
   get nodeName() { return "#document-fragment"; }
-  get firstChild() { return this.children[0] || null; }
-  get lastChild() { return this.children[this.children.length - 1] || null; }
 }
 
 export default class HTMLElement extends Element {

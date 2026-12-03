@@ -6,7 +6,7 @@
 import { installPointerCapture } from "./pointer.js";
 import { ClassList } from "./class-list.js";
 import { styleDeclaration } from "./css-style.js";
-import { childNodeMembers, insertAdjacentMembers, parentNodeMembers } from "./element.js";
+import { childNodeMembers, insertAdjacentMembers, parentNodeMembers, treeAccessors } from "./element.js";
 import { boxOf } from "./layout.js";
 import { datasetOf } from "./dataset.js";
 import { theScreen } from "./screen.js";
@@ -80,6 +80,7 @@ function installElementMembers(c) {
   for (const [name, value] of Object.entries({ ...insertAdjacentMembers, ...parentNodeMembers, ...childNodeMembers })) {
     define(name, { value, writable: true });
   }
+  for (const [name, descriptor] of Object.entries(treeAccessors)) define(name, descriptor);
   define("hasAttribute", { value(name) { return typeof this.getAttribute === "function" && this.getAttribute(name) != null; }, writable: true });
   // Its layout: the CSS box a browser lays it out in, not its drawing buffer. The runtime's getters answered the buffer's
   // size, which a page that sizes its buffer from its box then multiplies by devicePixelRatio -- a Unity WebGL build
