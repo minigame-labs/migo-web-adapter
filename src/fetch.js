@@ -13,6 +13,7 @@ import { TextDecoder } from "./text-codec.js";
 import DOMException from "./dom-exception.js";
 import { loadResource, statusText } from "./resource.js";
 import { ReadableStream, readAllBytes, streamOfBytes } from "./streams.js";
+import { FormData, encodeFormData, decodeFormData } from "./form-data.js";
 
 const exception = (message, name) => new (globalThis.DOMException || DOMException)(message, name);
 
@@ -83,6 +84,16 @@ class Body {
       this._bytes = bytes;
       return contentType || (body instanceof Blob && body.type ? body.type : null);
     }
+    // Fetch's "extract a body": a FormData is its multipart encoding, URLSearchParams its urlencoded text.
+    if (body instanceof FormData) {
+      const encoded = encodeFormData(body);
+      this._bytes = encoded.bytes;
+      return contentType || encoded.type;
+    }
+    if (typeof URLSearchParams === "function" && body instanceof URLSearchParams) {
+      this._bytes = new Blob([body.toString()])._bytes;
+      return contentType || "application/x-www-form-urlencoded;charset=UTF-8";
+    }
     const text = String(body);
     const encoded = new Blob([text])._bytes;
     this._bytes = encoded;
@@ -119,6 +130,10 @@ class Body {
   blob() {
     const type = this.headers.get("content-type") || "";
     return this._consume().then((bytes) => new Blob([bytes], { type: type.split(";")[0].trim() }));
+  }
+  formData() {
+    const type = this.headers.get("content-type") || "";
+    return this._consume().then((bytes) => decodeFormData(bytes, type));
   }
 }
 

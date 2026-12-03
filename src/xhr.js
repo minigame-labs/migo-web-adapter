@@ -10,6 +10,7 @@ import DOMException from "./dom-exception.js";
 import { TextDecoder } from "./text-codec.js";
 import { Blob } from "./blob.js";
 import { loadResource, statusText } from "./resource.js";
+import { FormData, encodeFormData } from "./form-data.js";
 
 const UNSENT = 0, OPENED = 1, HEADERS_RECEIVED = 2, LOADING = 3, DONE = 4;
 
@@ -128,9 +129,26 @@ export default class XMLHttpRequest extends EventTarget {
     if (this.readyState !== OPENED || this._sent) throw exception("The object's state must be OPENED.", "InvalidStateError");
     this._sent = true;
     const method = this._method;
-    const sendBody = method === "GET" || method === "HEAD" ? undefined : body;
+    let sendBody = method === "GET" || method === "HEAD" ? undefined : body;
+    // XMLHttpRequest's send(): the body extracted as Fetch extracts one, and its type the Content-Type unless the page
+    // set one -- a FormData's multipart boundary is only known here.
+    const headers = { ...this._requestHeaders };
+    let type = null;
+    if (sendBody instanceof FormData) {
+      const encoded = encodeFormData(sendBody);
+      sendBody = encoded.bytes;
+      type = encoded.type;
+    } else if (typeof URLSearchParams === "function" && sendBody instanceof URLSearchParams) {
+      sendBody = sendBody.toString();
+      type = "application/x-www-form-urlencoded;charset=UTF-8";
+    } else if (sendBody instanceof Blob) {
+      type = sendBody.type || null;
+    } else if (typeof sendBody === "string") {
+      type = "text/plain;charset=UTF-8";
+    }
+    if (type !== null && !Object.keys(headers).some((key) => key.toLowerCase() === "content-type")) headers["Content-Type"] = type;
     this._fire("loadstart");
-    const load = loadResource({ url: this._url, method, headers: this._requestHeaders, body: sendBody, timeout: this.timeout });
+    const load = loadResource({ url: this._url, method, headers, body: sendBody, timeout: this.timeout });
     this._load = load;
     load.promise.then(
       (res) => { if (this._load === load) this._complete(res); },
