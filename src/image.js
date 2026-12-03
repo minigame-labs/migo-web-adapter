@@ -6,6 +6,7 @@
 import { resolveBlobURL, blobToDataURL } from "./blob-url.js";
 import { withinPackage } from "./origin.js";
 import { hostImages } from "./image-registry.js";
+import { datasetOf } from "./dataset.js";
 
 function interceptBlobSources(image) {
   const proto = Object.getPrototypeOf(image);
@@ -46,7 +47,6 @@ function installElementMembers(image) {
     if (!(name in image)) Object.defineProperty(image, name, { configurable: true, ...descriptor });
   };
   const attributes = new Map();
-  const dataKey = (key) => key.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
   define("nodeType", { value: 1, writable: true });
   // "[object HTMLImageElement]", as Two.js and others ask before they take an image.
   define(Symbol.toStringTag, { value: "HTMLImageElement" });
@@ -54,7 +54,7 @@ function installElementMembers(image) {
   define("nodeName", { value: "IMG", writable: true });
   define("ownerDocument", { get() { return globalThis.document; } });
   define("parentElement", { get() { return this.parentNode || null; } });
-  define("dataset", { get() { return this._dataset || (this._dataset = {}); } });
+  define("dataset", { get() { return this._dataset || (this._dataset = datasetOf(this)); } });
   define("className", { value: "", writable: true });
   define("setAttribute", {
     value(name, value) {
@@ -65,7 +65,6 @@ function installElementMembers(image) {
       else if (key === "id") this.id = text;
       else if (key === "class") this.className = text;
       else if (key === "crossorigin") this.crossOrigin = text;
-      else if (key.startsWith("data-")) this.dataset[dataKey(key)] = text;
     },
     writable: true,
   });
@@ -86,7 +85,6 @@ function installElementMembers(image) {
       attributes.delete(key);
       if (key === "id") this.id = "";
       else if (key === "class") this.className = "";
-      else if (key.startsWith("data-")) delete this.dataset[dataKey(key)];
     },
     writable: true,
   });
