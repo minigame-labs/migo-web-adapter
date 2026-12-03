@@ -5,6 +5,7 @@
 
 import { CSSStyleDeclaration } from "./css-style.js";
 import HTMLElement, { DocumentFragment, HTMLLinkElement, HTMLStyleElement, HTMLVideoElement, Node } from "./element.js";
+import { Comment, Text } from "./character-data.js";
 import Image from "./image.js";
 import Canvas from "./canvas.js";
 import { SVG_NAMESPACE, createSVGElement } from "./svg.js";
@@ -213,7 +214,8 @@ const document = {
     return node === this || documentElement === node || documentElement.contains(node);
   },
 
-  createTextNode(text) { return { nodeType: 3, textContent: String(text), nodeValue: String(text) }; },
+  createTextNode(text) { return new Text(text); },
+  createComment(data) { return new Comment(data); },
 
   createDocumentFragment() { return new DocumentFragment(); },
 

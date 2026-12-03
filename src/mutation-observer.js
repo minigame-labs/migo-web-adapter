@@ -1,6 +1,7 @@
 // MutationObserver (DOM Standard 4.3): an observer is told the changes to the nodes it observes -- children added or
-// removed, attributes set or removed -- as records, delivered in a microtask after the change, observers in the order
-// they were first given a record (the specification's pending mutation observers). Every Vite build's entry carries the
+// removed, attributes set or removed, a text or comment node's data changed (character-data.js) -- as records, delivered
+// in a microtask after the change, observers in the order they were first given a record (the specification's pending
+// mutation observers). Every Vite build's entry carries the
 // modulepreload polyfill, which observes the document for <link> elements before anything else runs, and PixiJS's
 // accessibility system watches the body for its canvas to arrive; with no MutationObserver, a Vite game
 // (pixijs/open-games' Kuzushi) threw on its first line.
@@ -86,7 +87,7 @@ export class MutationObserver {
     if (characterDataOldValue && !characterData) {
       throw new TypeError("Failed to execute 'observe' on 'MutationObserver': The options object may only set 'characterDataOldValue' to true when 'characterData' is true or not present.");
     }
-    this.#observed.set(target, { childList, attributes, characterData, subtree: !!o.subtree, attributeOldValue, attributeFilter });
+    this.#observed.set(target, { childList, attributes, characterData, subtree: !!o.subtree, attributeOldValue, attributeFilter, characterDataOldValue });
     live.add(this);
   }
 
@@ -108,11 +109,14 @@ export class MutationObserver {
     for (const [observed, options] of this.#observed) {
       if (observed !== node && !(options.subtree && isInclusiveAncestor(observed, node))) continue;
       if (type === "childList" && !options.childList) continue;
+      if (type === "characterData" && !options.characterData) continue;
       if (type === "attributes") {
         if (!options.attributes) continue;
         if (options.attributeFilter && !options.attributeFilter.includes(attributeName)) continue;
       }
-      if (wanted === null || (type === "attributes" && options.attributeOldValue)) wanted = options;
+      // The old value goes to an observer when any registration that sees the change asks for it.
+      if (wanted === null || (type === "attributes" && options.attributeOldValue)
+        || (type === "characterData" && options.characterDataOldValue)) wanted = options;
     }
     return wanted;
   }
@@ -164,4 +168,14 @@ export function noteAttribute(element, name, oldValue) {
     attributeName: name,
     oldValue: options.attributeOldValue ? oldValue : null,
   }), name);
+}
+
+// `node`'s data changed (character-data.js's "replace data"); it was `oldValue`.
+export function noteCharacterData(node, oldValue) {
+  if (live.size === 0) return;
+  notify(node, "characterData", (options) => new MutationRecord({
+    type: "characterData",
+    target: node,
+    oldValue: options.characterDataOldValue ? oldValue : null,
+  }));
 }
