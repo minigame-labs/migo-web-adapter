@@ -40,6 +40,36 @@ const heard = new Promise((resolve) => listened.addEventListener("message", (eve
 listened.postMessage(5);
 assert.equal(await heard, 5);
 
+// `self` is the worker's global object: the game's names read through it too, as three.js's DRACO decoder takes its
+// typed arrays by name (`self[ attributeType ]`); what a script gives `self` stays the worker's.
+const named = new Worker("data:text/javascript," + encodeURIComponent(
+  "onmessage = (e) => { const T = self[e.data]; self.mine = 1; postMessage([typeof T, T === Float32Array, new T(2).length, typeof self.setTimeout, self.mine, typeof mine]); };"));
+const namedReply = new Promise((resolve, reject) => {
+  named.onmessage = resolve;
+  named.onerror = (event) => reject(new Error("the worker threw: " + event.message));
+});
+named.postMessage("Float32Array");
+assert.deepEqual((await namedReply).data, ["function", true, 2, "function", 1, "number"]);
+assert.equal(typeof globalThis.mine, "undefined", "what the worker gives self is not the game's");
+
+// An exception in a message handler is uncaught in the worker: the Worker's error event, unless the worker's own onerror
+// handles it by returning true.
+const failing = new Worker("data:text/javascript," + encodeURIComponent("onmessage = (e) => { throw new Error('in the handler ' + e.data); };"));
+const failingError = new Promise((resolve) => { failing.onerror = resolve; });
+failing.postMessage(1);
+assert.match((await failingError).message, /in the handler 1/);
+const handled = new Worker("data:text/javascript," + encodeURIComponent(
+  "let seen = ''; onerror = (message) => { seen = message; return true; }; onmessage = (e) => { if (e.data === 'ask') { postMessage(seen); return; } throw new Error('kept'); };"));
+let leaked = 0;
+handled.onerror = () => { leaked += 1; };
+handled.postMessage("throw");
+await tick();
+const seenReply = nextMessage(handled);
+handled.postMessage("ask");
+assert.match((await seenReply).data, /kept/);
+await tick();
+assert.equal(leaked, 0, "the worker's onerror handled it");
+
 // An exception in the script is the worker's error event, not the caller's.
 const thrower = new Worker("data:text/javascript," + encodeURIComponent("throw new Error('boom');"));
 const failed = await new Promise((resolve) => { thrower.onerror = resolve; });

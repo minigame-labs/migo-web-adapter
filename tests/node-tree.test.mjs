@@ -49,4 +49,17 @@ fragment.appendChild(document.createElement("p"));
 assert.equal(fragment.firstChild.tagName, "P", "a fragment still has them");
 assert.equal(fragment.firstElementChild.tagName, "P");
 
+// toggleAttribute is every element's (DOM 4.9): lil-gui disables a controller's widget with it.
+{
+  const button = document.createElement("button");
+  assert.equal(button.toggleAttribute("disabled"), true);
+  assert.equal(button.getAttribute("disabled"), "");
+  assert.equal(button.toggleAttribute("disabled"), false);
+  assert.equal(button.hasAttribute("disabled"), false);
+  assert.equal(button.toggleAttribute("disabled", false), false, "force false keeps it absent");
+  assert.equal(button.toggleAttribute("disabled", true), true);
+  assert.equal(button.toggleAttribute("disabled", true), true, "force true keeps it present");
+  assert.equal(button.getAttribute("disabled"), "");
+}
+
 console.log("node-tree tests: all passed");

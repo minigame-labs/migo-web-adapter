@@ -585,6 +585,14 @@ export default class HTMLElement extends Element {
     else if (/^[a-z_$][a-z0-9_$]*$/.test(key) && !reflectedByAccessor(this, key)) delete this[key];
   }
   hasAttribute(name) { return this.getAttribute(name) !== null; }
+  // DOM 4.9: present unless `force` says otherwise -- added empty, or removed -- and whether it is present now. Every
+  // element has it: lil-gui disables a controller with it, and three.js's examples build their panels with lil-gui.
+  toggleAttribute(name, force) {
+    const on = force === undefined ? !this.hasAttribute(name) : !!force;
+    if (on && !this.hasAttribute(name)) this.setAttribute(name, "");
+    else if (!on && this.hasAttribute(name)) this.removeAttribute(name);
+    return on;
+  }
   getAttributeNames() { return this._attrs ? [...this._attrs.keys()] : []; }
 
   getBoundingClientRect() {
