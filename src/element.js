@@ -87,9 +87,7 @@ function maybeLoadScript(node) {
     const previous = doc ? doc.currentScript : null;
     if (doc) doc.currentScript = node;
     try {
-      // Indirect eval → global scope: webpack/engine bundles are top-level
-      // IIFEs that install globals; they must not run in a nested lexical scope.
-      (0, eval)(code);
+      runClassicScript(code, path);
     } catch (e) {
       reportException(e);
     } finally {
@@ -97,6 +95,17 @@ function maybeLoadScript(node) {
     }
     fireScriptEvent(node, "load");
   });
+}
+
+// A classic script in the global scope. HTML runs each one as a Script, so a top-level let, const or class of one is a
+// binding every later script reads -- LittleJS's examples declare their settings as top-level consts in one script and
+// read them in the next. The runtime's `Symbol.for("migo.evaluateScript")` compiles it so (migo-engine #997); where
+// it has none, an indirect eval still runs it in the global scope (webpack and engine bundles are top-level IIFEs that
+// install globals), its own lexical declarations kept to itself.
+const evaluateScript = globalThis[Symbol.for("migo.evaluateScript")];
+function runClassicScript(code, path) {
+  if (typeof evaluateScript === "function") return evaluateScript(code, "https://game/" + path);
+  return (0, eval)(code);
 }
 
 // `type` as the element's property or its attribute: a page's markup sets the attribute, a loader the property.
