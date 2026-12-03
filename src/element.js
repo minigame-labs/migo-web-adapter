@@ -82,6 +82,23 @@ function inserted(node) {
   visit(node, 0);
 }
 
+// The page's scripts run in a browser's global scope. The runtime's global object also has the platform's module
+// functions, `require` and `define`, for a package's own modules. A browser has neither, and a page tests for them:
+// GDevelop's runtime asks `typeof require == "function" ? require("electron") : null` to know whether it runs in
+// Electron, and the runtime's require threw on a module that is not in the package, so every GDevelop game with a
+// leaderboard or player login stopped there. The entry this adapter runs in may still use them before the page starts
+// (a package's `require("./js/main.js")`). They are taken away when the page's first script runs. Only the platform's
+// are taken: own, configurable and not enumerable, as the runtime defines them.
+let inPageScope = false;
+function enterPageScope() {
+  if (inPageScope) return;
+  inPageScope = true;
+  for (const name of ["require", "define"]) {
+    const own = Object.getOwnPropertyDescriptor(globalThis, name);
+    if (own && own.configurable && !own.enumerable) delete globalThis[name];
+  }
+}
+
 function maybeLoadScript(node) {
   if (!node || node.tagName !== "SCRIPT" || !node.src || node._migoLoaded) return;
   node._migoLoaded = true;
@@ -104,6 +121,7 @@ function maybeLoadScript(node) {
       fireScriptEvent(node, "error", e);
       return;
     }
+    enterPageScope();
     if (isModuleScript(node)) {
       // A module script (`type="module"`, how a Vite build loads its game): the runtime's module loader evaluates it --
       // its imports, import.meta, top-level await -- relative to the package root, where the entry this adapter runs in
