@@ -9,6 +9,7 @@
 // callback in a task, as the specification queues them, and takeRecords() takes those not yet delivered.
 import { reportException } from "./report.js";
 import { layoutBox } from "./layout.js";
+import { theScreen } from "./screen.js";
 
 const active = new Set();
 let schedule = null;
@@ -16,7 +17,7 @@ let schedule = null;
 function connected(target) {
   const doc = globalThis.document;
   if (!doc) return false;
-  if (target === globalThis.canvas && !target.parentNode) return true;   // the screen is shown whether or not it is in the tree
+  if (target === theScreen() && !target.parentNode) return true;   // the screen is shown whether or not it is in the tree
   if (typeof doc.contains === "function") return doc.contains(target);
   return true;
 }
