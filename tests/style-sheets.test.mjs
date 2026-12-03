@@ -18,7 +18,22 @@ globalThis.migo = {
   getSystemInfoSync: () => ({ platform: "android", system: "Android 14", language: "en", version: "1.0.0", screenWidth: 390, screenHeight: 844, pixelRatio: 3 }),
   onWindowResize: () => {},
   createImage: () => ({}),
-  createCanvas: () => ({ width: 390, height: 844, toDataURL: () => "data:,", getContext() { return {}; } }),
+  // As the runtime's canvas keeps attributes: width and height size it, any other is a string of its own.
+  createCanvas: () => ({
+    width: 390, height: 844, toDataURL: () => "data:,", getContext() { return {}; },
+    setAttribute(name, value) {
+      const key = String(name).toLowerCase();
+      if (key === "width" || key === "height") this[key] = parseInt(value, 10);
+      else this["_attr_" + key] = String(value);
+    },
+    getAttribute(name) {
+      const key = String(name).toLowerCase();
+      if (key === "width" || key === "height") return this[key];
+      const value = this["_attr_" + key];
+      return value === undefined ? null : value;
+    },
+    removeAttribute(name) { delete this["_attr_" + String(name).toLowerCase()]; },
+  }),
   getFileSystemManager: () => ({
     readFileSync(path) {
       if (!(path in files)) throw new Error("readFileSync:fail no such file or directory " + path);
@@ -190,6 +205,27 @@ const canvas = (props = {}) => {
   assert.equal(cascadedValue(c, "width"), "4px");
   host.remove();
   m.remove();
+}
+
+// ---- a canvas made from markup: its id, class and style attribute, found and matched --------------------------------
+{
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  host.insertAdjacentHTML("beforeend", '<div class="wrap"><canvas id="from-markup" class="full" width="20" height="10" style="left: 3px"></canvas></div>');
+  const c = document.getElementById("from-markup");
+  assert.ok(c && c.tagName === "CANVAS", "found by the id its markup gives it");
+  assert.equal(c.className, "full");
+  assert.equal(c.getAttribute("class"), "full");
+  assert.equal(c.getAttribute("id"), "from-markup");
+  assert.equal(c.width, 20, "and still sized by its attributes");
+  assert.equal(cascadedValue(c, "left"), "3px", "its style attribute is its style");
+  const sheet = css(".wrap > .full { width: 50% }");
+  assert.equal(c.clientWidth, 195, "a sheet's rule matches it by its class, inside its parent");
+  c.removeAttribute("class");
+  assert.equal(c.className, "");
+  assert.equal(c.clientWidth, 20);
+  sheet.remove();
+  host.remove();
 }
 
 assert.deepEqual(reported, []);
