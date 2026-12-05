@@ -14,6 +14,7 @@ import { setDocumentBase, withinPackage } from "./origin.js";
 import { parseHtmlFragment, serializeChildren } from "./html-fragment.js";
 import { reportException } from "./report.js";
 import { datasetOf } from "./dataset.js";
+import { NamedNodeMap, attributeNames, attributeNode, forgetAttributeNode, removeAttributeNode, setAttributeNode } from "./attributes.js";
 import { noteAttribute, noteChildList } from "./mutation-observer.js";
 import { blurElement, moveFocus } from "./focus.js";
 import { isStyleSheetLink, sheetFor, styleSheetsChanged, styleText } from "./style-sheets.js";
@@ -577,6 +578,7 @@ export default class HTMLElement extends Element {
   removeAttribute(name) {
     const key = String(name).toLowerCase();
     const old = this.getAttribute(key);
+    forgetAttributeNode(this, key, old);
     if (this._attrs) this._attrs.delete(key);
     if (old !== null) noteAttribute(this, key, old);
     styleSheetsChanged();
@@ -593,7 +595,14 @@ export default class HTMLElement extends Element {
     else if (!on && this.hasAttribute(name)) this.removeAttribute(name);
     return on;
   }
-  getAttributeNames() { return this._attrs ? [...this._attrs.keys()] : []; }
+  getAttributeNames() { return attributeNames(this); }
+  // Attribute nodes (attributes.js): Ace -- inside Phaser 4's dev build, through Spector.js -- walks each script's.
+  get attributes() { return this._attributeMap || (this._attributeMap = new NamedNodeMap(this)); }
+  getAttributeNode(name) { return attributeNode(this, name); }
+  setAttributeNode(attr) { return setAttributeNode(this, attr); }
+  setAttributeNodeNS(attr) { return setAttributeNode(this, attr, "setAttributeNodeNS"); }
+  removeAttributeNode(attr) { return removeAttributeNode(this, attr); }
+  hasAttributes() { return attributeNames(this).length > 0; }
 
   getBoundingClientRect() {
     const w = this.clientWidth, h = this.clientHeight;
