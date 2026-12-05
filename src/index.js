@@ -63,6 +63,7 @@ import { installAudioWorklet } from "./audio-worklet.js";
 import { installCrypto } from "./crypto.js";
 import { CSSStyleDeclaration } from "./css-style.js";
 import { Attr, NamedNodeMap } from "./attributes.js";
+import { PerformanceNavigation, PerformanceTiming, installNavigationTiming, noteDocumentMoment } from "./navigation-timing.js";
 import { CSSFontFaceRule, CSSGroupingRule, CSSMediaRule, CSSRule, CSSRuleList, CSSStyleRule, CSSStyleSheet, MediaList, StyleSheet, StyleSheetList } from "./cssom.js";
 import { wrapCreateImageBitmap } from "./image.js";
 import { Touch, touchList } from "./touch.js";
@@ -480,9 +481,10 @@ if (!globalThis.__migoWebAdapterInjected) {
   // (PlayCanvas, melonJS), a save compressed (compression.js).
   // CustomEvent and ErrorEvent (events.js); MessageChannel, MessagePort, MessageEvent: a scheduler's task source and a
   // conversation's two ends (message-channel.js); OffscreenCanvas: a host canvas in no document (offscreen-canvas.js).
-  // Attr and NamedNodeMap: what `element.attributes` holds (attributes.js).
+  // Attr and NamedNodeMap: what `element.attributes` holds (attributes.js). PerformanceTiming and PerformanceNavigation:
+  // what `performance.timing` and `performance.navigation` are (navigation-timing.js).
   // The CSSOM's interfaces: a page adds a rule -- most often an @font-face -- through a <style>'s sheet (cssom.js).
-  const standard = { Attr, NamedNodeMap, CSSStyleDeclaration, StyleSheet, CSSStyleSheet, StyleSheetList, CSSRuleList, CSSRule, CSSStyleRule, CSSGroupingRule, CSSMediaRule, CSSFontFaceRule, MediaList, TextEncoder, TextDecoder, Blob, File, FormData, AbortController, AbortSignal, Headers, Request, Response, fetch, DOMParser, XMLSerializer, Worker, FontFace, FontFaceSet, FontFaceSetLoadEvent, ReadableStream, ReadableStreamDefaultReader, WritableStream, WritableStreamDefaultWriter, TransformStream, CompressionStream, DecompressionStream, ProgressEvent, ScreenOrientation, ResizeObserver, ResizeObserverEntry, ResizeObserverSize, IntersectionObserver, IntersectionObserverEntry, MutationObserver, MutationRecord, CustomEvent, ErrorEvent, PromiseRejectionEvent, MessageChannel, MessagePort, MessageEvent, OffscreenCanvas };
+  const standard = { Attr, NamedNodeMap, PerformanceTiming, PerformanceNavigation, CSSStyleDeclaration, StyleSheet, CSSStyleSheet, StyleSheetList, CSSRuleList, CSSRule, CSSStyleRule, CSSGroupingRule, CSSMediaRule, CSSFontFaceRule, MediaList, TextEncoder, TextDecoder, Blob, File, FormData, AbortController, AbortSignal, Headers, Request, Response, fetch, DOMParser, XMLSerializer, Worker, FontFace, FontFaceSet, FontFaceSetLoadEvent, ReadableStream, ReadableStreamDefaultReader, WritableStream, WritableStreamDefaultWriter, TransformStream, CompressionStream, DecompressionStream, ProgressEvent, ScreenOrientation, ResizeObserver, ResizeObserverEntry, ResizeObserverSize, IntersectionObserver, IntersectionObserverEntry, MutationObserver, MutationRecord, CustomEvent, ErrorEvent, PromiseRejectionEvent, MessageChannel, MessagePort, MessageEvent, OffscreenCanvas };
   for (const name of Object.keys(standard)) {
     if (typeof globalThis[name] === "undefined") surface[name] = standard[name];
   }
@@ -562,6 +564,10 @@ if (!globalThis.__migoWebAdapterInjected) {
     globalThis.dispatchEvent = (e) => document.dispatchEvent(e);
   }
 
+  // performance.timing / performance.navigation, the document's load as Navigation Timing Level 1 gives it
+  // (navigation-timing.js); its moments start here, as the document is made.
+  installNavigationTiming();
+
   // 6. What the window shows: the canvases in the document (display.js). The page's frame callbacks run here, so the
   //    screen can show a canvas the engine put in the document once they have drawn.
   installDisplay(globalThis, document);
@@ -587,20 +593,27 @@ if (!globalThis.__migoWebAdapterInjected) {
       try { document.onreadystatechange(ev); } catch {}
     }
   };
+  // Each step is a moment of `performance.timing` (navigation-timing.js).
   const _fireDomLifecycle = () => {
     // The document is ready from here: canvases engines create now (Phaser boots on DOMContentLoaded) are
     // display candidates; the ones made while the script loaded were feature probes (document.js).
     document._domReady = true;
+    noteDocumentMoment("domInteractive");
     _setReadyState("interactive");
     const domReady = { type: "DOMContentLoaded", target: document, currentTarget: document };
+    noteDocumentMoment("domContentLoadedEventStart");
     document.dispatchEvent(domReady);
     _winTarget.dispatchEvent(domReady); // some libs listen for it on window
+    noteDocumentMoment("domContentLoadedEventEnd");
+    noteDocumentMoment("domComplete");
     _setReadyState("complete");
     const load = { type: "load", target: globalThis, currentTarget: globalThis };
+    noteDocumentMoment("loadEventStart");
     _winTarget.dispatchEvent(load);     // window 'load' listeners
     document.dispatchEvent(load);        // and document, for engines that listen there
     if (typeof globalThis.onload === "function") { try { globalThis.onload(load); } catch {} }
     if (typeof document.onload === "function") { try { document.onload(load); } catch {} }
+    noteDocumentMoment("loadEventEnd");
   };
   // 8. What a worker's global scope reads from this one (worker.js): the platform's names, which are all here now, and
   //    nothing the game defines from here on.
