@@ -2,9 +2,13 @@
 // PixiJS v8 builds -- a blob: URL of inline source, `self.onmessage`, `self.postMessage(result, [transfer])` -- and the
 // rest of a dedicated worker's contract.
 import assert from "node:assert/strict";
-import Worker from "../src/worker.js";
+import Worker, { settlePlatformNames } from "../src/worker.js";
 import { Blob } from "../src/blob.js";
 import { createObjectURL, revokeObjectURL } from "../src/blob-url.js";
+
+// As the adapter's install does: the platform's names are the global's from here, and what the test defines after is the
+// game's.
+settlePlatformNames();
 
 const tick = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
 const nextMessage = (worker) => new Promise((resolve) => { worker.onmessage = (event) => resolve(event); });
@@ -139,33 +143,41 @@ assert.equal((await imported).data, 8);
 
 // A top-level `var` of a worker script, or of a script it imports, is a property of the worker's global object, as a
 // worker's global object is the scripts' global scope: PlayCanvas prepends its Draco decoder (`var DracoDecoderModule =
-// ...`) to its worker's source and reads it back as `self.DracoDecoderModule`, and found nothing. A name the game also
-// has stays the script's own, and nothing a script declares is the game's.
+// ...`) to its worker's source and reads it back as `self.DracoDecoderModule`, and found nothing. What the game defines
+// is not the worker's -- PlayCanvas sets the page's own `window.DracoDecoderModule = undefined` first -- and nothing a
+// script declares or assigns is the game's.
 const decoderLib = createObjectURL(new Blob(["var Transcoder = { version: 3 }; function helper() { return 1; }"]));
+globalThis.Decoder = undefined;
 globalThis.SharedName = "the game's";
 const declaring = new Worker("data:text/javascript," + encodeURIComponent(`
   var Decoder = function () { return 42; };
   var SharedName = typeof SharedName === "undefined" ? "the worker's" : "taken";
   importScripts(${JSON.stringify(decoderLib)});
+  assigned = 1;
   onmessage = () => postMessage([typeof self.Decoder, self.Decoder(), "Decoder" in self, self.Transcoder.version,
-    Transcoder.version, SharedName, typeof globalThis.Decoder]);
+    Transcoder.version, SharedName, globalThis.Decoder === self.Decoder, self.assigned]);
 `));
 const declared = new Promise((resolve, reject) => {
   declaring.onmessage = resolve;
   declaring.onerror = (event) => reject(new Error("the worker threw: " + event.message));
 });
 declaring.postMessage(0);
-assert.deepEqual((await declared).data, ["function", 42, true, 3, 3, "the worker's", "undefined"]);
-for (const name of ["Decoder", "Transcoder", "helper"]) assert.equal(name in globalThis, false, `${name} is not the game's`);
+assert.deepEqual((await declared).data, ["function", 42, true, 3, 3, "the worker's", true, 1]);
+for (const name of ["Transcoder", "helper", "assigned"]) assert.equal(name in globalThis, false, `${name} is not the game's`);
+assert.equal(globalThis.Decoder, undefined);
 assert.equal(globalThis.SharedName, "the game's");
+delete globalThis.Decoder;
 delete globalThis.SharedName;
 
-// `in` agrees with what reads through `self`: the game's names are there, as they are read.
+// `in` agrees with what reads through `self`: the platform's names are there, as they are read; one the game defined
+// after the platform's were settled is not.
+globalThis.gameDefined = 1;
 const asking = new Worker("data:text/javascript," + encodeURIComponent(
-  "onmessage = () => postMessage(['setTimeout' in self, 'postMessage' in self, 'notAName' in self]);"));
+  "onmessage = () => postMessage(['setTimeout' in self, 'postMessage' in self, 'notAName' in self, 'gameDefined' in self, typeof gameDefined, self.gameDefined]);"));
 const asked = nextMessage(asking);
 asking.postMessage(0);
-assert.deepEqual((await asked).data, [true, true, false]);
+assert.deepEqual((await asked).data, [true, true, false, false, "undefined", undefined]);
+delete globalThis.gameDefined;
 
 // terminate() stops delivery both ways; close() inside the script does too.
 const stopped = new Worker("data:text/javascript," + encodeURIComponent("onmessage = (e) => postMessage(e.data);"));

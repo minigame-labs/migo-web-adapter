@@ -51,6 +51,24 @@ export function readScript(url) {
 
 const later = (fn) => setTimeout(fn, 0);
 
+// The names a worker reads from the game's global object: the platform's -- the runtime's and this adapter's, what the
+// global has once the adapter is installed (index.js settles them then) -- not what the game defines after. A worker's
+// global scope in a browser has the platform's names and none of the page's. PlayCanvas loads its Draco decoder on the
+// page and then sets `window.DracoDecoderModule = undefined`; its worker declares its own and read the game's.
+let platformNames = null;
+function namesOf(object) {
+  const names = new Set();
+  for (let o = object; o; o = Object.getPrototypeOf(o)) {
+    for (const key of Object.getOwnPropertyNames(o)) names.add(key);
+  }
+  return names;
+}
+export function settlePlatformNames() {
+  platformNames = namesOf(globalThis);
+}
+// Before the adapter has settled them (a Worker made by code that runs before it is installed), what the global has.
+const isPlatformName = (key) => typeof key === "string" && (platformNames || (platformNames = namesOf(globalThis))).has(key);
+
 // The event handler, then the listeners. What either throws is reported where the target reports exceptions: at the
 // game for the Worker object, in the worker for its global object.
 function fire(target, event) {
@@ -103,33 +121,34 @@ export default class Worker extends EventTarget {
   }
 
   // The worker's global object. Its names are its own -- `onmessage`, `postMessage`, whatever its scripts give `self`
-  // or declare -- and every other name is the game's, read through `self` as well as bare, because in a worker `self`
-  // is the global object. three.js's DRACO decoder takes its typed arrays from it by name (`self[ attributeType ]`),
-  // and the scope used to be a plain object, so each one was undefined and no Draco mesh decoded. `in` agrees with
-  // what a read finds.
+  // or declare -- and the platform's (`isPlatformName`), read from the game's global through `self`, `globalThis` and
+  // bare, because in a worker `self` is the global object. three.js's DRACO decoder takes its typed arrays from it by
+  // name (`self[ attributeType ]`), and the scope used to be a plain object, so each one was undefined and no Draco mesh
+  // decoded. `in` agrees with what a read finds.
   //
-  // A script's bare names resolve through `_names` (the `with` block's object, see `_evaluate`): a name the worker has,
-  // or one the game does not, is the worker's. So a top-level `var` of a script is a property of the worker's global
-  // object, as the global scope's are: PlayCanvas prepends its Draco and Basis decoders (`var DracoDecoderModule = ...`,
-  // `var BASIS = ...`) to its worker's source and reads them back through `self`, and they were the evaluating
-  // function's locals. A name only the game has still resolves to the game's -- `fetch`, `Math` -- and a `var` of the
-  // same name as one of the game's stays the script's own local (Emscripten's `var Module = typeof Module != ...` in a
-  // worker of an Emscripten game): never the game's.
+  // A script's bare names resolve through `_names` (the `with` block's object, see `_evaluate`): every name but a
+  // platform name the worker has not taken is the worker's. So a top-level `var` of a script is a property of the
+  // worker's global object, as the global scope's are: PlayCanvas prepends its Draco and Basis decoders (`var
+  // DracoDecoderModule = ...`, `var BASIS = ...`) to its worker's source and reads them back through `self`, and they
+  // were the evaluating function's locals. A name the game defined is not there (Emscripten's `var Module = typeof
+  // Module != ...` in a worker of an Emscripten game starts from its own), and what a script assigns never reaches it.
   _makeScope(href) {
     const worker = this;
     const scope = new EventTarget();
+    const read = (target, key) => key in target ? Reflect.get(target, key) : isPlatformName(key) ? globalThis[key] : undefined;
     const global = new Proxy(scope, {
-      get(target, key) { return key in target ? Reflect.get(target, key) : globalThis[key]; },
-      has(target, key) { return key in target || key in globalThis; },
+      get: read,
+      has(target, key) { return key in target || isPlatformName(key); },
     });
     this._names = new Proxy(scope, {
-      get(target, key) { return key in target ? Reflect.get(target, key) : globalThis[key]; },
-      has(target, key) { return key in target || !(key in globalThis); },
+      get: read,
+      has(target, key) { return key in target || !isPlatformName(key); },
     });
     scope.onmessage = null;
     scope.onmessageerror = null;
     scope.onerror = null;
     scope.self = global;
+    scope.globalThis = global;
     scope.location = { href, toString() { return href; } };
     scope.navigator = globalThis.navigator;
     scope.postMessage = (message, transfer) => {

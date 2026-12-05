@@ -52,7 +52,7 @@ import { Blob, File } from "./blob.js";
 import { FormData } from "./form-data.js";
 import { AbortController, AbortSignal } from "./abort.js";
 import { Headers, Request, Response, fetch } from "./fetch.js";
-import Worker from "./worker.js";
+import Worker, { settlePlatformNames } from "./worker.js";
 import { FontFace, FontFaceSet, FontFaceSetLoadEvent } from "./font-face.js";
 import { ReadableStream, ReadableStreamDefaultReader, WritableStream, WritableStreamDefaultWriter, TransformStream } from "./streams.js";
 import { CompressionStream, DecompressionStream } from "./compression.js";
@@ -598,6 +598,10 @@ if (!globalThis.__migoWebAdapterInjected) {
     if (typeof globalThis.onload === "function") { try { globalThis.onload(load); } catch {} }
     if (typeof document.onload === "function") { try { document.onload(load); } catch {} }
   };
+  // 8. What a worker's global scope reads from this one (worker.js): the platform's names, which are all here now, and
+  //    nothing the game defines from here on.
+  settlePlatformNames();
+
   // Defer past the current synchronous turn. Prefer a macrotask (matches the
   // browser, where load is a task, not a microtask); fall back if unavailable.
   if (typeof setTimeout === "function") setTimeout(_fireDomLifecycle, 0);
