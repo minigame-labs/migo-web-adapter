@@ -37,13 +37,6 @@ function edited(sheet) {
   editListener(sheet);
 }
 
-let fontFaceRules = 0;
-
-/// Whether any @font-face rule was ever parsed: until then, no edit needs the fonts looked at.
-export function fontFaceRulesSeen() {
-  return fontFaceRules > 0;
-}
-
 // ---- text -----------------------------------------------------------------------------------------------------------
 
 /// The text without its comments; a "/*" inside a string is the string's.
@@ -295,7 +288,6 @@ export class CSSStyleRule extends CSSRule {
 export class CSSFontFaceRule extends CSSRule {
   constructor(declarations) {
     super();
-    fontFaceRules++;
     this._style = watchedStyle(this, declarations);
   }
 

@@ -35,7 +35,7 @@
 import { matchesSelectorChain } from "./query.js";
 import { keyOf, nameOf, parseDeclarations } from "./css-style.js";
 import {
-  CSSFontFaceRule, CSSMediaRule, CSSStyleRule, StyleSheetList, adoptedSheets, fontFaceRulesSeen, onStyleSheetEdit,
+  CSSFontFaceRule, CSSMediaRule, CSSStyleRule, StyleSheetList, adoptedSheets, onStyleSheetEdit,
   ownedSheet, splitTopLevel,
 } from "./cssom.js";
 import { FontFace, sourceUrls } from "./font-face.js";
@@ -383,8 +383,11 @@ export function cascadedStyle(element) {
 const cssFaces = new Map();   // CSSFontFaceRule -> { key, face }
 let fontFacesQueued = false;
 
+// The fonts are looked at once for all the changes one task makes. A sheet is parsed when something first asks for it
+// (sheetOf): a page that declares its font in a <style> and never reads that sheet -- OpenFL's Pirate Pig, most pages --
+// has no rule parsed until this asks, so whether one was parsed yet says nothing about whether a sheet holds one.
 function queueFontFaces() {
-  if (fontFacesQueued || (!fontFaceRulesSeen() && cssFaces.size === 0)) return;
+  if (fontFacesQueued) return;
   fontFacesQueued = true;
   queueMicrotask(() => {
     fontFacesQueued = false;
@@ -419,22 +422,36 @@ function faceOf(rule, base) {
   return new FontFace(family, source, descriptors);
 }
 
+const fontFaceLists = new WeakMap();   // sheet -> { edits, faces }
+
+/// A sheet's @font-face rules, each with the conditions of the @media blocks around it ([{ rule, media }]), kept until
+/// the sheet is edited: looking at the fonts after every change of the tree reads a list, not every rule of every sheet.
+function fontFaceRulesOf(sheet) {
+  const cached = fontFaceLists.get(sheet);
+  if (cached && cached.edits === sheet._edits) return cached.faces;
+  const faces = [];
+  const walk = (list, media) => {
+    for (const rule of list) {
+      if (rule instanceof CSSFontFaceRule) faces.push({ rule, media });
+      else if (rule instanceof CSSMediaRule) walk(rule._rules, [...media, rule.conditionText]);
+    }
+  };
+  walk(sheet._rules, []);
+  fontFaceLists.set(sheet, { edits: sheet._edits, faces });
+  return faces;
+}
+
 /// Bring document.fonts in line with the @font-face rules that apply now.
 export function fontFacesNow() {
   const fonts = globalThis.document && globalThis.document.fonts;
   if (!fonts || typeof fonts._addConnected !== "function") return;
   const live = new Map();   // rule -> base URL
-  const visit = (rules, base, holds) => {
-    for (const rule of rules) {
-      if (rule instanceof CSSFontFaceRule) {
-        if (holds) live.set(rule, base);
-      } else if (rule instanceof CSSMediaRule) {
-        visit(rule._rules, base, holds && mediaHolds(rule.conditionText));
-      }
-    }
-  };
   for (const sheet of appliedSheets()) {
-    if (!sheet.disabled) visit(sheet._rules, sheet.href || documentBaseURI(), mediaHolds(sheet.media.mediaText));
+    if (sheet.disabled || !mediaHolds(sheet.media.mediaText)) continue;
+    const base = sheet.href || documentBaseURI();
+    for (const { rule, media } of fontFaceRulesOf(sheet)) {
+      if (media.every(mediaHolds)) live.set(rule, base);
+    }
   }
   const keyOfRule = (rule) => `${live.get(rule)}|${rule.style.cssText}`;
   for (const [rule, entry] of cssFaces) {
