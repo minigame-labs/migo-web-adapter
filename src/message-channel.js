@@ -23,6 +23,23 @@ export class MessageEvent extends Event {
 
 const ENTANGLE = Symbol("MessagePort");
 
+/// What `postMessage(message, transfer)` delivers (HTML's StructuredSerializeWithTransfer), for a port and a worker: a
+/// structured clone of the message, through the runtime's structuredClone, with the objects in `transfer` -- a sequence,
+/// or the `transfer` of a StructuredSerializeOptions -- moved into it. What cannot be cloned is the poster's
+/// DataCloneError, thrown now, whether or not anyone will receive the message.
+export function cloneMessage(message, transfer) {
+  const list = Array.isArray(transfer) ? transfer : transfer && Array.isArray(transfer.transfer) ? transfer.transfer : [];
+  try {
+    return list.length ? structuredClone(message, { transfer: list }) : structuredClone(message);
+  } catch (error) {
+    // A runtime whose structuredClone transfers only ArrayBuffers (0.9.22 and before) refuses an ImageBitmap in the
+    // list before it detaches anything -- and PixiJS's texture worker posts every bitmap it makes that way. The message
+    // is then handed over as it is: one thread, so the bitmap is still the receiver's to use.
+    if (error && error.name === "DataCloneError" && list.some((item) => !(item instanceof ArrayBuffer))) return message;
+    throw error;
+  }
+}
+
 export class MessagePort extends EventTarget {
   constructor(token) {
     if (token !== ENTANGLE) throw new TypeError("Illegal constructor");
@@ -48,9 +65,7 @@ export class MessagePort extends EventTarget {
 
   postMessage(message, transfer = undefined) {
     const peer = this._peer;
-    const list = Array.isArray(transfer) ? transfer : transfer && Array.isArray(transfer.transfer) ? transfer.transfer : [];
-    // Cloned now, whether or not anyone will receive it: what cannot be cloned is the poster's error.
-    const data = list.length ? structuredClone(message, { transfer: list }) : structuredClone(message);
+    const data = cloneMessage(message, transfer);
     if (this._closed || peer === null || peer._closed) return;
     peer._queue.push(data);
     peer._schedule();

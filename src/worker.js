@@ -8,9 +8,11 @@
 //
 // What a script sees is a dedicated worker's contract, with one difference that it cannot observe: it does not run in
 // parallel. Messages in either direction arrive in a later task, never during the call that sent them; an exception in
-// the script reaches the worker's `error` event, not the caller; `terminate()` stops delivery both ways. A message is
-// handed over as the object sent rather than as a structured clone -- one thread, so a transferred ImageBitmap stays
-// usable, which a clone of one here would not.
+// the script reaches the worker's `error` event, not the caller; `terminate()` stops delivery both ways. A message is a
+// structured clone of what was posted, with what `transfer` names moved into it (cloneMessage). It used to be the object
+// sent: three.js's DRACOLoader posts one decoderConfig to each of its four workers, Emscripten's module writes its heap
+// views onto the object it is given, and each decoder read another instance's memory -- "Decoding failed", followed by
+// bytes of someone else's heap, and no Draco mesh drawn.
 //
 // PixiJS v8 loads every texture through a worker by default: with no Worker it threw a ReferenceError inside its
 // loader and a game's first asset bundle never loaded.
@@ -19,6 +21,7 @@ import { resolveBlobURL } from "./blob-url.js";
 import { decodeDataUrl, packagePath } from "./resource.js";
 import { withinPackage } from "./origin.js";
 import EventTarget from "./event-target.js";
+import { cloneMessage } from "./message-channel.js";
 
 function decodeUtf8(bytes) {
   if (typeof TextDecoder === "function") return new TextDecoder().decode(bytes);
@@ -83,7 +86,8 @@ export default class Worker extends EventTarget {
     later(() => this._run(source));
   }
 
-  postMessage(data, _transfer) {
+  postMessage(message, transfer) {
+    const data = cloneMessage(message, transfer);
     if (this._closed || !this._scope) return;
     const scope = this._scope;
     later(() => { if (!this._closed) fire(scope, { type: "message", data, target: scope, currentTarget: scope }); });
@@ -116,7 +120,8 @@ export default class Worker extends EventTarget {
     scope.self = global;
     scope.location = { href, toString() { return href; } };
     scope.navigator = globalThis.navigator;
-    scope.postMessage = (data, _transfer) => {
+    scope.postMessage = (message, transfer) => {
+      const data = cloneMessage(message, transfer);
       if (worker._closed) return;
       later(() => { if (!worker._closed) fire(worker, { type: "message", data, target: worker, currentTarget: worker }); });
     };

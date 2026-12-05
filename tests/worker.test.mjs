@@ -75,6 +75,61 @@ const thrower = new Worker("data:text/javascript," + encodeURIComponent("throw n
 const failed = await new Promise((resolve) => { thrower.onerror = resolve; });
 assert.match(failed.message, /boom/);
 
+// A message is a structured clone, either way. three.js's DRACOLoader posts one decoderConfig to each of its workers, and
+// Emscripten writes each decoder's heap views onto the module object it is given: four workers sharing one object read
+// one another's memory. What a worker does to what it received is its own; what it posts back is a copy too.
+{
+  const mutate = `onmessage = (e) => { e.data.config.heap = self.name || "mine"; postMessage(e.data); };`;
+  const config = { wasm: new Uint8Array([1, 2, 3]) };
+  const first = new Worker("data:text/javascript," + encodeURIComponent(mutate));
+  const second = new Worker("data:text/javascript," + encodeURIComponent(mutate));
+  const replies = [nextMessage(first), nextMessage(second)];
+  first.postMessage({ config });
+  second.postMessage({ config });
+  const [a, b] = await Promise.all(replies);
+  assert.equal(config.heap, undefined, "the sender's object is not the worker's");
+  assert.notEqual(a.data.config, b.data.config, "two workers were given two copies");
+  assert.notEqual(a.data.config, config, "what a worker posts back is a copy as well");
+  assert.deepEqual([...a.data.config.wasm], [1, 2, 3]);
+}
+
+// An ArrayBuffer in the transfer list is moved: detached at the sender, whole at the receiver. The list may be the
+// `transfer` of an options dictionary.
+{
+  const echo = new Worker("data:text/javascript," + encodeURIComponent("onmessage = (e) => postMessage(e.data.byteLength);"));
+  const sent = new Uint8Array(16).buffer;
+  const got = nextMessage(echo);
+  echo.postMessage(sent, [sent]);
+  assert.equal(sent.byteLength, 0, "a transferred buffer is detached");
+  assert.equal((await got).data, 16);
+  const again = new Uint8Array(8).buffer;
+  const got2 = nextMessage(echo);
+  echo.postMessage(again, { transfer: [again] });
+  assert.equal(again.byteLength, 0);
+  assert.equal((await got2).data, 8);
+}
+
+// What cannot be cloned is the poster's DataCloneError, thrown by postMessage, on either side.
+{
+  const quiet = new Worker("data:text/javascript," + encodeURIComponent(
+    "onmessage = () => { try { postMessage(() => 1); } catch (e) { postMessage(e.name); } };"));
+  assert.throws(() => quiet.postMessage({ run() {} }), { name: "DataCloneError" });
+  const got = nextMessage(quiet);
+  quiet.postMessage(1);
+  assert.equal((await got).data, "DataCloneError");
+}
+
+// A transfer list the runtime's structuredClone refuses for an object that is not an ArrayBuffer -- an ImageBitmap on a
+// runtime that transfers only buffers -- hands the message over as it is (one thread), as PixiJS's texture worker needs.
+{
+  const relay = new Worker("data:text/javascript," + encodeURIComponent("onmessage = (e) => postMessage(e.data, [e.data.bitmap]);"));
+  const bitmap = { width: 2, height: 2, close() {} };
+  const message = { bitmap };
+  const got = nextMessage(relay);
+  relay.postMessage(message, [bitmap]);
+  assert.equal((await got).data.bitmap, bitmap);
+}
+
 // importScripts runs another readable script in the same scope.
 const lib = createObjectURL(new Blob(["self.double = (n) => n * 2;"]));
 const importer = new Worker("data:text/javascript," + encodeURIComponent(`importScripts(${JSON.stringify(lib)}); onmessage = (e) => postMessage(double(e.data));`));
