@@ -12,7 +12,8 @@
 //
 // The font is registered under the face's family when it loads. What this does not model: a face that is not in
 // document.fonts still renders once loaded (the runtime has no per-document font scope), deleting a face does not
-// unregister it, and `local(...)` sources are skipped (the runtime offers no system font by name).
+// unregister it, and `local(...)` sources are skipped (the runtime offers no system font by name). A style sheet's
+// @font-face rules are faces in document.fonts too (style-sheets.js).
 
 import DOMException from "./dom-exception.js";
 import EventTarget from "./event-target.js";
@@ -190,14 +191,30 @@ export class FontFaceSet extends EventTarget {
     return this;
   }
 
+  /// A face an @font-face rule made (style-sheets.js) is CSS-connected: only its rule's leaving removes it.
   delete(face) {
+    if (face instanceof FontFace && face._connected) return false;
+    return this._remove(face);
+  }
+
+  clear() { for (const face of [...this._faces]) if (!face._connected) this._remove(face); }
+
+  _remove(face) {
     if (!this._faces.delete(face)) return false;
     face._sets.delete(this);
     if (this._loading.delete(face)) this._maybeDone();
     return true;
   }
 
-  clear() { for (const face of [...this._faces]) this.delete(face); }
+  _addConnected(face) {
+    face._connected = true;
+    this.add(face);
+  }
+
+  _removeConnected(face) {
+    this._remove(face);
+    face._connected = false;
+  }
   has(face) { return this._faces.has(face); }
   forEach(callback, thisArg) { for (const face of [...this._faces]) callback.call(thisArg, face, face, this); }
   values() { return this._faces.values(); }
