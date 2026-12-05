@@ -103,16 +103,28 @@ export default class Worker extends EventTarget {
   }
 
   // The worker's global object. Its names are its own -- `onmessage`, `postMessage`, whatever its scripts give `self`
-  // -- and every other name is the game's, read through `self` as well as bare, because in a worker `self` is the
-  // global object. three.js's DRACO decoder takes its typed arrays from it by name (`self[ attributeType ]`), and the
-  // scope used to be a plain object, so each one was undefined and no Draco mesh decoded. A bare name still goes to
-  // the scope only when the scope has it (the `with` block's lookup asks `has`, which is the scope's own), so what a
-  // script assigns to `self` is the worker's, not the game's.
+  // or declare -- and every other name is the game's, read through `self` as well as bare, because in a worker `self`
+  // is the global object. three.js's DRACO decoder takes its typed arrays from it by name (`self[ attributeType ]`),
+  // and the scope used to be a plain object, so each one was undefined and no Draco mesh decoded. `in` agrees with
+  // what a read finds.
+  //
+  // A script's bare names resolve through `_names` (the `with` block's object, see `_evaluate`): a name the worker has,
+  // or one the game does not, is the worker's. So a top-level `var` of a script is a property of the worker's global
+  // object, as the global scope's are: PlayCanvas prepends its Draco and Basis decoders (`var DracoDecoderModule = ...`,
+  // `var BASIS = ...`) to its worker's source and reads them back through `self`, and they were the evaluating
+  // function's locals. A name only the game has still resolves to the game's -- `fetch`, `Math` -- and a `var` of the
+  // same name as one of the game's stays the script's own local (Emscripten's `var Module = typeof Module != ...` in a
+  // worker of an Emscripten game): never the game's.
   _makeScope(href) {
     const worker = this;
     const scope = new EventTarget();
     const global = new Proxy(scope, {
       get(target, key) { return key in target ? Reflect.get(target, key) : globalThis[key]; },
+      has(target, key) { return key in target || key in globalThis; },
+    });
+    this._names = new Proxy(scope, {
+      get(target, key) { return key in target ? Reflect.get(target, key) : globalThis[key]; },
+      has(target, key) { return key in target || !(key in globalThis); },
     });
     scope.onmessage = null;
     scope.onmessageerror = null;
@@ -136,9 +148,11 @@ export default class Worker extends EventTarget {
   // The script with the scope's names in front of the game's: `onmessage = ...` and `postMessage(...)` written bare
   // reach the worker's, `fetch(...)` the game's. A `with` block is what gives a script that lookup order; it is why the
   // function is sloppy-mode, and a "use strict" at the top of the script is then a string, as it would be in a block.
+  // What the block still keeps from a global scope: a top-level `function`, `let`, `const` or `class` is the block's,
+  // seen by the rest of its script, not by another script or through `self`.
   _evaluate(source) {
     const run = new Function("__migoWorkerScope", "with (__migoWorkerScope) {\n" + source + "\n}");
-    run.call(this._scope, this._scope);
+    run.call(this._scope, this._names);
   }
 
   _run(source) {

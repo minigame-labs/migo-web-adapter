@@ -137,6 +137,36 @@ const imported = nextMessage(importer);
 importer.postMessage(4);
 assert.equal((await imported).data, 8);
 
+// A top-level `var` of a worker script, or of a script it imports, is a property of the worker's global object, as a
+// worker's global object is the scripts' global scope: PlayCanvas prepends its Draco decoder (`var DracoDecoderModule =
+// ...`) to its worker's source and reads it back as `self.DracoDecoderModule`, and found nothing. A name the game also
+// has stays the script's own, and nothing a script declares is the game's.
+const decoderLib = createObjectURL(new Blob(["var Transcoder = { version: 3 }; function helper() { return 1; }"]));
+globalThis.SharedName = "the game's";
+const declaring = new Worker("data:text/javascript," + encodeURIComponent(`
+  var Decoder = function () { return 42; };
+  var SharedName = typeof SharedName === "undefined" ? "the worker's" : "taken";
+  importScripts(${JSON.stringify(decoderLib)});
+  onmessage = () => postMessage([typeof self.Decoder, self.Decoder(), "Decoder" in self, self.Transcoder.version,
+    Transcoder.version, SharedName, typeof globalThis.Decoder]);
+`));
+const declared = new Promise((resolve, reject) => {
+  declaring.onmessage = resolve;
+  declaring.onerror = (event) => reject(new Error("the worker threw: " + event.message));
+});
+declaring.postMessage(0);
+assert.deepEqual((await declared).data, ["function", 42, true, 3, 3, "the worker's", "undefined"]);
+for (const name of ["Decoder", "Transcoder", "helper"]) assert.equal(name in globalThis, false, `${name} is not the game's`);
+assert.equal(globalThis.SharedName, "the game's");
+delete globalThis.SharedName;
+
+// `in` agrees with what reads through `self`: the game's names are there, as they are read.
+const asking = new Worker("data:text/javascript," + encodeURIComponent(
+  "onmessage = () => postMessage(['setTimeout' in self, 'postMessage' in self, 'notAName' in self]);"));
+const asked = nextMessage(asking);
+asking.postMessage(0);
+assert.deepEqual((await asked).data, [true, true, false]);
+
 // terminate() stops delivery both ways; close() inside the script does too.
 const stopped = new Worker("data:text/javascript," + encodeURIComponent("onmessage = (e) => postMessage(e.data);"));
 let after = 0;
