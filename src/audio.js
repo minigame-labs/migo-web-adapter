@@ -64,6 +64,10 @@ const HANDLER_EVENTS = [
 
 const MEDIA_ERR_SRC_NOT_SUPPORTED = 4;
 
+// The engine's AudioContext.createMediaElementSource takes an element's sound from the InnerAudioContext it plays
+// through, which an element gives under this registered key (the engine reads it; no import, no name added).
+const INNER_AUDIO_CONTEXT = Symbol.for("migo.innerAudioContext");
+
 // The boolean content attributes of a media element and the property each sets.
 const MEDIA_BOOLEAN_ATTRIBUTES = new Map([["loop", "loop"], ["autoplay", "autoplay"], ["muted", "muted"]]);
 
@@ -226,6 +230,10 @@ export default class Audio extends EventTarget {
   }
 
   load() {} // no-op — InnerAudioContext loads on src set / play
+
+  // The InnerAudioContext this element plays through: a MediaElementAudioSourceNode made from the element takes its sound
+  // into the graph, and from then on it is heard only through the node (KAPLAY's music, Construct 3's).
+  get [INNER_AUDIO_CONTEXT]() { return this._ctx; }
   cloneNode() { return new Audio(this.src); }
 
   // Not a standard HTMLMediaElement method, but exposed so callers can release
