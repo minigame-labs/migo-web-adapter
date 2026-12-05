@@ -68,7 +68,8 @@ assert.equal(a.width, "300", "an attribute that is a plain identifier is also th
 assert.equal(a.getAttribute("width"), "300");
 a.removeAttribute("width");
 assert.equal(a.getAttribute("width"), null);
-assert.deepEqual(b.getAttributeNames(), ["title"]);
+// `className` reflects the class attribute, as in a browser (attributes.js).
+assert.deepEqual(b.getAttributeNames(), ["class", "title"]);
 
 // what is not supported says so
 for (const bad of ["a:hover", "li:first-child", "a + b", "a ~ b"]) {
