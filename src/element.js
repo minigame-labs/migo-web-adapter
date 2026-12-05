@@ -16,7 +16,7 @@ import { reportException } from "./report.js";
 import { datasetOf } from "./dataset.js";
 import { noteAttribute, noteChildList } from "./mutation-observer.js";
 import { blurElement, moveFocus } from "./focus.js";
-import { isStyleSheetLink, styleSheetsChanged, styleText } from "./style-sheets.js";
+import { isStyleSheetLink, sheetFor, styleSheetsChanged, styleText } from "./style-sheets.js";
 
 // Browser boot pages commonly load the engine/game via a `<script src>` that
 // webpack/rollup emit (e.g. Phaser/Egret HTML output: an index.html whose only
@@ -617,6 +617,9 @@ for (const [name, value] of Object.entries(parentNodeMembers)) {
 export class HTMLStyleElement extends HTMLElement {
   constructor() { super("style"); }
 
+  // Its CSSStyleSheet while it is in the document (cssom.js), else null.
+  get sheet() { return sheetFor(this); }
+
   get textContent() { return styleText(this); }
 
   set textContent(value) {
@@ -633,6 +636,9 @@ export class HTMLStyleElement extends HTMLElement {
 // <link>: a style sheet one (`rel="stylesheet"`) is read from the package when it enters the document.
 export class HTMLLinkElement extends HTMLElement {
   constructor() { super("link"); }
+
+  // A style sheet link's CSSStyleSheet once its file is read, while it is in the document (cssom.js), else null.
+  get sheet() { return sheetFor(this); }
 }
 
 export class HTMLImageElement extends HTMLElement {

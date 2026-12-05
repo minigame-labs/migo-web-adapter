@@ -14,6 +14,7 @@ import location from "./location.js";
 import { documentBaseURI } from "./origin.js";
 import EventTarget from "./event-target.js";
 import { FontFaceSet } from "./font-face.js";
+import { adopted, styleSheetList } from "./style-sheets.js";
 import { byTagName, byClassName, byId, queryAll, queryFirst } from "./query.js";
 import { theScreen } from "./screen.js";
 import { HTMLFormElement, HTMLInputElement, HTMLTextAreaElement } from "./text-control.js";
@@ -139,6 +140,10 @@ const document = {
   get documentURI() { return location.href; },
   // The document's FontFaceSet (font-face.js): PixiJS's web-font loader adds the faces it loads here.
   fonts: new FontFaceSet(),
+  // The CSSOM (cssom.js): the document's style sheets, live, and the constructed sheets adopted after them.
+  get styleSheets() { return styleSheetList; },
+  get adoptedStyleSheets() { return adopted.get(); },
+  set adoptedStyleSheets(value) { adopted.set(value); },
   ontouchstart: null,
   ontouchmove: null,
   ontouchend: null,

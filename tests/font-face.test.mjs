@@ -210,6 +210,9 @@ await test("the set is set-like: iteration, forEach, delete, clear", () => {
 await test("source lists and shorthands parse as CSS writes them", () => {
   assert.deepEqual(sourceUrls(`url("a.woff2") format("woff2"), url('b.woff'), url(c.ttf) tech(variations), local("A B")`), ["a.woff2", "b.woff", "c.ttf"]);
   assert.deepEqual(sourceUrls("url(data:font/woff2;base64,d09GMg==)"), ["data:font/woff2;base64,d09GMg=="]);
+  // A format the runtime does not read is skipped, as a browser skips it: OpenFL's Pirate Pig lists .eot and .svg first.
+  assert.deepEqual(sourceUrls(`url('f.eot?#iefix') format('embedded-opentype'), url('f.svg#x') format('svg'), url('f.woff') format('woff'), url('f.ttf') format('truetype')`), ["f.woff", "f.ttf"]);
+  assert.deepEqual(sourceUrls(`url(a.woff2) format(woff2), url(b.otf) format("opentype-variations"), url(c) format("woff2", "svg"), url(d) format(x-unknown)`), ["a.woff2", "b.otf", "c"]);
   assert.equal(sourceUrls("a.ttf"), null);
   assert.equal(sourceUrls(""), null);
   assert.deepEqual(shorthandFamilies('italic small-caps bold 12px/30px Georgia, "Times New Roman", serif'), ["georgia", "times new roman", "serif"]);

@@ -9,8 +9,12 @@
 // What is read:
 //   - each <style> element's text, and each <link rel="stylesheet">'s file from the package (element.js reads it as it
 //     reads a script's), with its `media`, in document order, while the element is in the document;
+//   - each sheet's rules as the CSSOM holds them (cssom.js), with what script inserted, deleted or changed through it,
+//     and the constructed sheets of `document.adoptedStyleSheets` after the document's; a sheet `disabled` applies no
+//     rule;
 //   - style rules at the top level and inside @media blocks, a block applying while matchMedia says its condition holds;
-//     every other at-rule (@font-face, @keyframes, @supports, @import, ...) is passed over;
+//     @font-face rules load the fonts they name (below); every other at-rule (@keyframes, @supports, @import, ...) is
+//     passed over;
 //   - selectors as query.js parses them. One it does not support (`a:hover`, `p::before`, `h1 + p`) selects nothing --
 //     the adapter's elements are never hovered and generate no content -- and the rest of its list still does;
 //   - the cascade: !important over normal; then the style attribute over every rule; then specificity; then order.
@@ -19,10 +23,23 @@
 //     takes the custom property the element has or inherits; `inherit` is the parent's value; `initial` is no value,
 //     and so are `unset`, `revert` and `revert-layer` but on an inherited property, where they are `inherit`.
 // An element not in the document has its style attribute alone, as a browser gives it no style from a sheet.
-// There is no CSSOM: no `document.styleSheets`, no `sheet`, no `insertRule`.
+//
+// @font-face. Each rule in a sheet that applies -- in the document or adopted, not disabled, its media and every @media
+// around it holding -- with a `font-family` and a `src` is a FontFace in `document.fonts`, its URLs resolved against the
+// sheet's (a <link>'s file, else the document's base), and is loaded at once: a browser loads such a face when text
+// first needs it, but the runtime has no layout to ask, and a canvas draws text in a family only once it is registered.
+// So `document.fonts.status` is "loading" from the moment the rule applies, and `document.fonts.ready` waits for it. A
+// rule that stops applying takes its face out of the set (the runtime keeps the font registered); like a browser's,
+// such a face is CSS-connected, and `document.fonts.delete` and `clear` leave it alone.
 
-import { parse, matchesSelectorChain, specificityOf } from "./query.js";
+import { matchesSelectorChain } from "./query.js";
 import { keyOf, nameOf, parseDeclarations } from "./css-style.js";
+import {
+  CSSFontFaceRule, CSSMediaRule, CSSStyleRule, StyleSheetList, adoptedSheets, onStyleSheetEdit,
+  ownedSheet, splitTopLevel,
+} from "./cssom.js";
+import { FontFace, sourceUrls } from "./font-face.js";
+import { documentBaseURI } from "./origin.js";
 
 // Moves whenever something a cascade depends on may have changed -- the tree, an attribute, a style sheet's text --
 // and with it every cached cascade is stale. An element's own id and classes, which a page sets as properties, are
@@ -31,84 +48,12 @@ let version = 0;
 
 export function styleSheetsChanged() {
   version++;
+  queueFontFaces();
 }
+
+onStyleSheetEdit(styleSheetsChanged);
 
 // ---- parsing --------------------------------------------------------------------------------------------------------
-
-/// The text without its comments; a "/*" inside a string is the string's.
-function withoutComments(text) {
-  let out = "";
-  let i = 0;
-  while (i < text.length) {
-    const c = text[i];
-    if (c === "\"" || c === "'") {
-      let j = i + 1;
-      while (j < text.length && text[j] !== c) j += text[j] === "\\" ? 2 : 1;
-      out += text.slice(i, j + 1);
-      i = j + 1;
-    } else if (c === "/" && text[i + 1] === "*") {
-      const end = text.indexOf("*/", i + 2);
-      out += " ";
-      i = end === -1 ? text.length : end + 2;
-    } else {
-      out += c;
-      i++;
-    }
-  }
-  return out;
-}
-
-/// From `from`, the first `{`, `;` or `}` outside strings, parentheses and brackets: [index, char], or [-1, ""].
-function nextStop(text, from) {
-  let depth = 0;
-  for (let i = from; i < text.length; i++) {
-    const c = text[i];
-    if (c === "\"" || c === "'") {
-      let j = i + 1;
-      while (j < text.length && text[j] !== c) j += text[j] === "\\" ? 2 : 1;
-      i = j;
-    } else if (c === "(" || c === "[") depth++;
-    else if (c === ")" || c === "]") depth = Math.max(0, depth - 1);
-    else if (depth === 0 && (c === "{" || c === ";" || c === "}")) return [i, c];
-  }
-  return [-1, ""];
-}
-
-/// The index of the `}` that closes the block opened at `open`, or the end of the text for one never closed.
-function blockEnd(text, open) {
-  let depth = 0;
-  for (let i = open; i < text.length; i++) {
-    const c = text[i];
-    if (c === "\"" || c === "'") {
-      let j = i + 1;
-      while (j < text.length && text[j] !== c) j += text[j] === "\\" ? 2 : 1;
-      i = j;
-    } else if (c === "{") depth++;
-    else if (c === "}" && --depth === 0) return i;
-  }
-  return text.length;
-}
-
-/// `text` split at `separator` where it is outside strings, parentheses and brackets.
-function splitTopLevel(text, separator) {
-  const parts = [];
-  let depth = 0;
-  let quote = "";
-  let start = 0;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (quote) { if (c === "\\") i++; else if (c === quote) quote = ""; continue; }
-    if (c === "\"" || c === "'") quote = c;
-    else if (c === "(" || c === "[") depth++;
-    else if (c === ")" || c === "]") depth = Math.max(0, depth - 1);
-    else if (depth === 0 && (separator === " " ? /\s/.test(c) : c === separator)) {
-      parts.push(text.slice(start, i));
-      start = i + 1;
-    }
-  }
-  parts.push(text.slice(start));
-  return parts.map((part) => part.trim()).filter((part) => part !== "");
-}
 
 // The colours CSS names, and `transparent` and `currentcolor`: how the colour in a `background` shorthand is told from
 // its images, positions and sizes.
@@ -165,40 +110,6 @@ function declarationsOf(text) {
   return out;
 }
 
-/// A style sheet's rules in order: [{ selectors: [{ chain, specificity }], declarations, media: [condition] }].
-function parseStyleSheet(text) {
-  const rules = [];
-  const walk = (source, media) => {
-    let i = 0;
-    while (i < source.length) {
-      const [stop, c] = nextStop(source, i);
-      if (stop === -1) break;
-      const prelude = source.slice(i, stop).trim();
-      if (c !== "{") {
-        i = stop + 1;   // a statement at-rule (@import, @charset) or a stray `}` / `;`
-        continue;
-      }
-      const end = blockEnd(source, stop);
-      const body = source.slice(stop + 1, end);
-      i = end + 1;
-      if (prelude.startsWith("@")) {
-        const at = /^@([-a-zA-Z]+)\s*([\s\S]*)$/.exec(prelude);
-        if (at && at[1].toLowerCase() === "media") walk(body, [...media, at[2].trim()]);
-        continue;
-      }
-      const selectors = [];
-      for (const selector of splitTopLevel(prelude, ",")) {
-        let chains;
-        try { chains = parse(selector); } catch (_) { continue; }   // a selector query.js does not support selects nothing
-        for (const chain of chains) selectors.push({ chain, specificity: specificityOf(chain) });
-      }
-      if (selectors.length) rules.push({ selectors, declarations: declarationsOf(body), media });
-    }
-  };
-  walk(withoutComments(String(text)), []);
-  return rules;
-}
-
 // ---- the document's style sheets ------------------------------------------------------------------------------------
 
 const attributeOrProperty = (element, name) => {
@@ -221,23 +132,44 @@ export function styleText(element) {
   return text;
 }
 
-const parsed = new WeakMap();   // owner element -> { text, rules }
+const owned = new WeakMap();   // owner element -> its CSSStyleSheet
 
+/// A <style>'s or a style sheet <link>'s sheet, made from its text: the same sheet while the text is the same (so what
+/// script inserted stays), a new one for new text. null for a <link> whose file has not been read, or could not be.
 function sheetOf(owner) {
-  const text = owner.tagName === "STYLE" ? styleText(owner) : owner._styleSheetText;
-  if (typeof text !== "string") return null;   // a <link> whose file has not been read, or could not be
-  let sheet = parsed.get(owner);
-  if (!sheet || sheet.text !== text) {
-    sheet = { text, rules: parseStyleSheet(text) };
-    parsed.set(owner, sheet);
+  const isStyle = owner.tagName === "STYLE";
+  const text = isStyle ? styleText(owner) : owner._styleSheetText;
+  if (typeof text !== "string") return null;
+  let href = null;
+  if (!isStyle) {
+    try { href = new URL(String(owner._styleSheetHref), documentBaseURI()).href; } catch (_) { href = String(owner._styleSheetHref); }
   }
-  return { rules: sheet.rules, media: attributeOrProperty(owner, "media") || "" };
+  let sheet = owned.get(owner);
+  if (!sheet || sheet._source !== text || sheet._href !== href) {
+    sheet = ownedSheet(owner, text, href);
+    owned.set(owner, sheet);
+  }
+  return sheet;
+}
+
+/// An element's `sheet`: its CSSStyleSheet while it is in the document, else null.
+export function sheetFor(owner) {
+  const doc = globalThis.document;
+  if (!doc || typeof doc.contains !== "function" || !doc.contains(owner)) return null;
+  if (owner.tagName === "LINK" && !isStyleSheetLink(owner)) return null;
+  return sheetOf(owner);
 }
 
 let sheetsAt = -1;
 let sheets = [];
 
-/// The style sheets that apply, in document order: each <style> and style sheet <link> in the document.
+/// `document.styleSheets`: the document's sheets, disabled ones too, in document order.
+export const styleSheetList = new StyleSheetList(() => documentSheets());
+
+/// `document.adoptedStyleSheets`.
+export const adopted = adoptedSheets(styleSheetsChanged);
+
+/// The style sheets of the document, in document order: each <style> and style sheet <link> in it with a sheet.
 function documentSheets() {
   if (sheetsAt === version) return sheets;
   sheets = [];
@@ -257,6 +189,32 @@ function documentSheets() {
   if (root) visit(root, 0);
   sheetsAt = version;
   return sheets;
+}
+
+/// Every sheet that may apply, in cascade order: the document's, then the adopted.
+function appliedSheets() {
+  return [...documentSheets(), ...adopted.get()];
+}
+
+const flattened = new WeakMap();   // sheet -> { edits, rules }
+
+/// A sheet's style rules as the cascade weighs them, [{ selectors, declarations, media: [condition] }], in order.
+function rulesOf(sheet) {
+  const cached = flattened.get(sheet);
+  if (cached && cached.edits === sheet._edits) return cached.rules;
+  const rules = [];
+  const walk = (list, media) => {
+    for (const rule of list) {
+      if (rule instanceof CSSStyleRule) {
+        if (rule._selectors.length) rules.push({ selectors: rule._selectors, declarations: declarationsOf(rule.style.cssText), media });
+      } else if (rule instanceof CSSMediaRule) {
+        walk(rule._rules, [...media, rule.conditionText]);
+      }
+    }
+  };
+  walk(sheet._rules, []);
+  flattened.set(sheet, { edits: sheet._edits, rules });
+  return rules;
 }
 
 let mediaAt = "";
@@ -306,9 +264,9 @@ function declaredFor(element) {
   if (cached && cached.key === key) return cached;
   const matched = [];
   let order = 0;
-  for (const sheet of documentSheets()) {
-    const applies = mediaHolds(sheet.media);
-    for (const rule of sheet.rules) {
+  for (const sheet of appliedSheets()) {
+    const applies = !sheet.disabled && mediaHolds(sheet.media.mediaText);
+    for (const rule of rulesOf(sheet)) {
       const at = order++;
       if (!applies || !rule.media.every(mediaHolds)) continue;
       let best = -1;
@@ -418,4 +376,95 @@ export function cascadedStyle(element) {
     if (value !== "") out[key] = value;
   }
   return out;
+}
+
+// ---- @font-face -----------------------------------------------------------------------------------------------------
+
+const cssFaces = new Map();   // CSSFontFaceRule -> { key, face }
+let fontFacesQueued = false;
+
+// The fonts are looked at once for all the changes one task makes. A sheet is parsed when something first asks for it
+// (sheetOf): a page that declares its font in a <style> and never reads that sheet -- OpenFL's Pirate Pig, most pages --
+// has no rule parsed until this asks, so whether one was parsed yet says nothing about whether a sheet holds one.
+function queueFontFaces() {
+  if (fontFacesQueued) return;
+  fontFacesQueued = true;
+  queueMicrotask(() => {
+    fontFacesQueued = false;
+    fontFacesNow();
+  });
+}
+
+const DESCRIPTORS = {
+  style: "font-style", weight: "font-weight", stretch: "font-stretch", unicodeRange: "unicode-range",
+  variant: "font-variant", featureSettings: "font-feature-settings", variationSettings: "font-variation-settings",
+  display: "font-display", ascentOverride: "ascent-override", descentOverride: "descent-override",
+  lineGapOverride: "line-gap-override",
+};
+
+/// A rule's FontFace: its family, its `src` with each URL resolved against `base`, its descriptors. null without a
+/// family or a source, as such a rule makes no face.
+function faceOf(rule, base) {
+  const family = rule.style.getPropertyValue("font-family");
+  const src = rule.style.getPropertyValue("src");
+  const urls = family && src ? sourceUrls(src) : null;
+  if (!urls) return null;
+  const resolved = urls.map((url) => {
+    if (/^(?:data|blob):/i.test(url)) return url;
+    try { return new URL(url, base).href; } catch (_) { return url; }
+  });
+  const descriptors = {};
+  for (const [key, name] of Object.entries(DESCRIPTORS)) {
+    const value = rule.style.getPropertyValue(name);
+    if (value !== "") descriptors[key] = value;
+  }
+  const source = resolved.length ? resolved.map((url) => `url(${JSON.stringify(url)})`).join(", ") : src;
+  return new FontFace(family, source, descriptors);
+}
+
+const fontFaceLists = new WeakMap();   // sheet -> { edits, faces }
+
+/// A sheet's @font-face rules, each with the conditions of the @media blocks around it ([{ rule, media }]), kept until
+/// the sheet is edited: looking at the fonts after every change of the tree reads a list, not every rule of every sheet.
+function fontFaceRulesOf(sheet) {
+  const cached = fontFaceLists.get(sheet);
+  if (cached && cached.edits === sheet._edits) return cached.faces;
+  const faces = [];
+  const walk = (list, media) => {
+    for (const rule of list) {
+      if (rule instanceof CSSFontFaceRule) faces.push({ rule, media });
+      else if (rule instanceof CSSMediaRule) walk(rule._rules, [...media, rule.conditionText]);
+    }
+  };
+  walk(sheet._rules, []);
+  fontFaceLists.set(sheet, { edits: sheet._edits, faces });
+  return faces;
+}
+
+/// Bring document.fonts in line with the @font-face rules that apply now.
+export function fontFacesNow() {
+  const fonts = globalThis.document && globalThis.document.fonts;
+  if (!fonts || typeof fonts._addConnected !== "function") return;
+  const live = new Map();   // rule -> base URL
+  for (const sheet of appliedSheets()) {
+    if (sheet.disabled || !mediaHolds(sheet.media.mediaText)) continue;
+    const base = sheet.href || documentBaseURI();
+    for (const { rule, media } of fontFaceRulesOf(sheet)) {
+      if (media.every(mediaHolds)) live.set(rule, base);
+    }
+  }
+  const keyOfRule = (rule) => `${live.get(rule)}|${rule.style.cssText}`;
+  for (const [rule, entry] of cssFaces) {
+    if (live.has(rule) && entry.key === keyOfRule(rule)) continue;
+    if (entry.face) fonts._removeConnected(entry.face);
+    cssFaces.delete(rule);
+  }
+  for (const rule of live.keys()) {
+    if (cssFaces.has(rule)) continue;
+    const face = faceOf(rule, live.get(rule));
+    cssFaces.set(rule, { key: keyOfRule(rule), face });
+    if (!face) continue;
+    fonts._addConnected(face);
+    face.load().catch(() => { /* status "error" and loadingerror say it */ });
+  }
 }
