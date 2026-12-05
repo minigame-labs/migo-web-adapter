@@ -8,9 +8,11 @@
 //
 // What a script sees is a dedicated worker's contract, with one difference that it cannot observe: it does not run in
 // parallel. Messages in either direction arrive in a later task, never during the call that sent them; an exception in
-// the script reaches the worker's `error` event, not the caller; `terminate()` stops delivery both ways. A message is
-// handed over as the object sent rather than as a structured clone -- one thread, so a transferred ImageBitmap stays
-// usable, which a clone of one here would not.
+// the script reaches the worker's `error` event, not the caller; `terminate()` stops delivery both ways. A message is a
+// structured clone of what was posted, with what `transfer` names moved into it (cloneMessage). It used to be the object
+// sent: three.js's DRACOLoader posts one decoderConfig to each of its four workers, Emscripten's module writes its heap
+// views onto the object it is given, and each decoder read another instance's memory -- "Decoding failed", followed by
+// bytes of someone else's heap, and no Draco mesh drawn.
 //
 // PixiJS v8 loads every texture through a worker by default: with no Worker it threw a ReferenceError inside its
 // loader and a game's first asset bundle never loaded.
@@ -19,6 +21,7 @@ import { resolveBlobURL } from "./blob-url.js";
 import { decodeDataUrl, packagePath } from "./resource.js";
 import { withinPackage } from "./origin.js";
 import EventTarget from "./event-target.js";
+import { cloneMessage } from "./message-channel.js";
 
 function decodeUtf8(bytes) {
   if (typeof TextDecoder === "function") return new TextDecoder().decode(bytes);
@@ -48,10 +51,12 @@ export function readScript(url) {
 
 const later = (fn) => setTimeout(fn, 0);
 
+// The event handler, then the listeners. What either throws is reported where the target reports exceptions: at the
+// game for the Worker object, in the worker for its global object.
 function fire(target, event) {
   const handler = target["on" + event.type];
   if (typeof handler === "function") {
-    try { handler.call(target, event); } catch (error) { console.error("[migo-web-adapter] worker handler threw:", error); }
+    try { handler.call(target, event); } catch (error) { target._reportException(error); }
   }
   target.dispatchEvent(event);
 }
@@ -81,7 +86,8 @@ export default class Worker extends EventTarget {
     later(() => this._run(source));
   }
 
-  postMessage(data, _transfer) {
+  postMessage(message, transfer) {
+    const data = cloneMessage(message, transfer);
     if (this._closed || !this._scope) return;
     const scope = this._scope;
     later(() => { if (!this._closed) fire(scope, { type: "message", data, target: scope, currentTarget: scope }); });
@@ -96,24 +102,35 @@ export default class Worker extends EventTarget {
     later(() => fire(this, { type: "error", message: String(error && error.message ? error.message : error), error, target: this, currentTarget: this }));
   }
 
+  // The worker's global object. Its names are its own -- `onmessage`, `postMessage`, whatever its scripts give `self`
+  // -- and every other name is the game's, read through `self` as well as bare, because in a worker `self` is the
+  // global object. three.js's DRACO decoder takes its typed arrays from it by name (`self[ attributeType ]`), and the
+  // scope used to be a plain object, so each one was undefined and no Draco mesh decoded. A bare name still goes to
+  // the scope only when the scope has it (the `with` block's lookup asks `has`, which is the scope's own), so what a
+  // script assigns to `self` is the worker's, not the game's.
   _makeScope(href) {
     const worker = this;
     const scope = new EventTarget();
+    const global = new Proxy(scope, {
+      get(target, key) { return key in target ? Reflect.get(target, key) : globalThis[key]; },
+    });
     scope.onmessage = null;
     scope.onmessageerror = null;
     scope.onerror = null;
-    scope.self = scope;
+    scope.self = global;
     scope.location = { href, toString() { return href; } };
     scope.navigator = globalThis.navigator;
-    scope.postMessage = (data, _transfer) => {
+    scope.postMessage = (message, transfer) => {
+      const data = cloneMessage(message, transfer);
       if (worker._closed) return;
       later(() => { if (!worker._closed) fire(worker, { type: "message", data, target: worker, currentTarget: worker }); });
     };
     scope.close = () => { worker._closed = true; };
+    scope._reportException = (error) => worker._uncaught(error);
     scope.importScripts = (...urls) => {
       for (const url of urls) worker._evaluate(readScript(url));
     };
-    return scope;
+    return global;
   }
 
   // The script with the scope's names in front of the game's: `onmessage = ...` and `postMessage(...)` written bare
@@ -129,8 +146,27 @@ export default class Worker extends EventTarget {
     try {
       this._evaluate(source);
     } catch (error) {
-      console.error("[migo-web-adapter] worker script threw:", error);
-      fire(this, { type: "error", message: String(error && error.message ? error.message : error), error, target: this, currentTarget: this });
+      this._uncaught(error);
     }
+  }
+
+  // An exception nothing in the worker caught -- its script's, or a message handler's or listener's (HTML 10.2.5,
+  // "report an exception" in a worker): the worker's own `onerror` sees it first and handles it by returning true;
+  // otherwise it is the Worker's `error` event, at the game. A message handler's exception used to be only logged, so
+  // a decoder that failed in its worker never answered, and the game waited for it without a word.
+  _uncaught(error) {
+    const scope = this._scope;
+    const message = String(error && error.message ? error.message : error);
+    const own = scope && scope.onerror;
+    if (typeof own === "function") {
+      try {
+        if (own.call(scope, message, "", 0, 0, error) === true) return;
+      } catch (thrown) {
+        error = thrown;
+      }
+    }
+    console.error("[migo-web-adapter] worker script threw:", error);
+    const reported = String(error && error.message ? error.message : error);
+    later(() => fire(this, { type: "error", message: reported, error, target: this, currentTarget: this }));
   }
 }

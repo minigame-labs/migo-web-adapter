@@ -52,10 +52,16 @@ export default class EventTarget {
         // A listener throwing does not stop the others, and what it threw is reported (HTML's "report the
         // exception"): the game's onError hears it, as a page's window.onerror would. It was only logged, so a game
         // whose listener failed looked, to everything that watches for errors, like a game that had none.
-        reportException(e);
+        this._reportException(e);
       }
       if (event._stopImmediate) break;
     }
     return !event.defaultPrevented;
+  }
+
+  // Where an exception thrown by one of this target's listeners goes: the game's, unless the target lives somewhere
+  // else -- a worker's global object reports its own (worker.js).
+  _reportException(error) {
+    reportException(error);
   }
 }

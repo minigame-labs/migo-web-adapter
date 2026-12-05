@@ -175,13 +175,6 @@ class TextControl extends HTMLElement {
   get minLength() { return nonNegativeInteger(this.getAttribute("minlength")) ?? -1; }
   set minLength(value) { this.#setLimit("minLength", "minlength", value); }
 
-  toggleAttribute(name, force) {
-    const on = force === undefined ? !this.hasAttribute(name) : !!force;
-    if (on && !this.hasAttribute(name)) this.setAttribute(name, "");
-    else if (!on && this.hasAttribute(name)) this.removeAttribute(name);
-    return on;
-  }
-
   // The form owner: the nearest <form> it is in.
   get form() {
     for (let node = this.parentNode; node; node = node.parentNode) if (node instanceof HTMLFormElement) return node;
