@@ -36,6 +36,8 @@ for (const type of ["loadstart", "durationchange", "loadedmetadata", "loadeddata
 assert.equal(typeof audio.oncanplaythrough, "object", "on<type> handler properties exist (null): Howler probes oncanplaythrough by name");
 assert.ok(Number.isNaN(audio.duration), "no duration before metadata");
 assert.equal(audio.readyState, 0);
+assert.equal(audio[Symbol.for("migo.innerAudioContext")], ctx,
+  "the element gives the engine's createMediaElementSource the InnerAudioContext it plays through");
 
 audio.src = "assets/tone.wav";
 await flush();
