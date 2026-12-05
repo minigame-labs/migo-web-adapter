@@ -30,11 +30,26 @@ function familyName(value) {
   return quoted ? quoted[2] : name;
 }
 
-// The `url(...)` entries of a `src` descriptor, in order: `url("a.woff2") format("woff2"), url(a.woff), local(A)`.
-// `null` when the value is not a list of url()/local() entries -- the specification's SyntaxError.
+// The font formats the runtime reads (TTF, OTF, WOFF, WOFF2), as a `format()` hint names them: the CSS Fonts 4 keywords
+// and the strings older style sheets wrote.
+const FORMATS = new Set(["truetype", "opentype", "woff", "woff2", "truetype-variations", "opentype-variations",
+  "woff-variations", "woff2-variations"]);
+
+/// Whether a source's hints let it be tried: no `format()`, or one naming a format the runtime reads. A source whose
+/// format it does not read is skipped without a fetch (CSS Fonts 4 4.3.1) -- the `.eot` and `.svg` a cross-browser
+/// `src` lists first.
+function formatSupported(hints) {
+  const formats = [...hints.matchAll(/format\(([^)]*)\)/gi)].flatMap((m) => m[1].split(","))
+    .map((name) => name.trim().replace(/^(["'])(.*)\1$/, "$2").toLowerCase());
+  return formats.length === 0 || formats.some((name) => FORMATS.has(name));
+}
+
+// The `url(...)` entries of a `src` descriptor that can be tried, in order: `url("a.woff2") format("woff2"), url(a.woff),
+// local(A)`; a `format()` the runtime does not read skips its entry. `null` when the value is not a list of
+// url()/local() entries -- the specification's SyntaxError.
 export function sourceUrls(src) {
   const urls = [];
-  const entry = /\s*(?:url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)"'\s]*))\s*\)|local\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\))(?:\s*(?:format|tech)\([^)]*\))*\s*(,|$)/y;
+  const entry = /\s*(?:url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)"'\s]*))\s*\)|local\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\))((?:\s*(?:format|tech)\([^)]*\))*)\s*(,|$)/y;
   let at = 0;
   const text = String(src);
   if (text.trim() === "") return null;
@@ -43,9 +58,9 @@ export function sourceUrls(src) {
     const m = entry.exec(text);
     if (!m) return null;
     const url = m[1] ?? m[2] ?? m[3];
-    if (url !== undefined) urls.push(url.replace(/\\(.)/g, "$1"));
+    if (url !== undefined && formatSupported(m[4])) urls.push(url.replace(/\\(.)/g, "$1"));
     at = entry.lastIndex;
-    if (m[4] === "") break;
+    if (m[5] === "") break;
   }
   return urls;
 }
