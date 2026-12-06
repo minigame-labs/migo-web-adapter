@@ -199,6 +199,12 @@ class TextControl extends HTMLElement {
   _defaultText() { return ""; }
   _stored(text) { return text; }
 
+  // Its cloning steps (HTML 4.10.5.5, 4.10.11): the copy has the value, and whether a script or the keyboard gave it.
+  _cloningSteps(copy, children) {
+    super._cloningSteps(copy, children);
+    copy.#dirtyValue = this.#dirtyValue;
+  }
+
   get selectionStart() { return this._selectable() ? Math.min(this.#selectionStart, this.value.length) : null; }
   set selectionStart(value) {
     this.#requireSelectable("selectionStart");
@@ -338,6 +344,12 @@ export class HTMLInputElement extends TextControl {
   set defaultChecked(value) { this.toggleAttribute("checked", !!value); }
   get checked() { return this.#checked ?? this.defaultChecked; }
   set checked(value) { this.#checked = !!value; }
+
+  // Its cloning steps (HTML 4.10.5.5): the value (TextControl's) and the checkedness, with whether each was given.
+  _cloningSteps(copy, children) {
+    super._cloningSteps(copy, children);
+    copy.#checked = this.#checked;
+  }
 
   get min() { return this.getAttribute("min") ?? ""; }
   set min(value) { this.setAttribute("min", value); }

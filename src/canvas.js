@@ -58,6 +58,8 @@ function reflectAttributes(c) {
   const get = c.getAttribute;
   const remove = c.removeAttribute;
   if (typeof set !== "function" || typeof get !== "function") return;
+  // The names it was given, in order, for getAttributeNames and a copy (cloneNode): the runtime keeps their values only.
+  const names = new Set();
   Object.defineProperty(c, "setAttribute", {
     configurable: true,
     writable: true,
@@ -68,6 +70,7 @@ function reflectAttributes(c) {
       else if (key === "class") this.className = text;
       else if (key === "style" && this.style && "cssText" in this.style) this.style.cssText = text;
       set.call(this, name, value);
+      names.add(key);
       styleSheetsChanged();
     },
   });
@@ -92,10 +95,40 @@ function reflectAttributes(c) {
         else if (key === "class") this.className = "";
         else if (key === "style" && this.style && "cssText" in this.style) this.style.cssText = "";
         remove.call(this, name);
+        names.delete(key);
         styleSheetsChanged();
       },
     });
   }
+  Object.defineProperty(c, "getAttributeNames", {
+    configurable: true,
+    writable: true,
+    value() {
+      const listed = [...names];
+      for (const [name, present] of [["id", this.id], ["class", this.className], ["style", this.style && this.style.cssText]]) {
+        if (present && !names.has(name)) listed.unshift(name);
+      }
+      return listed;
+    },
+  });
+  // Node.cloneNode (DOM 4.4): a new canvas, blank, with its attributes; its width and height are attributes in a
+  // browser once the page sized it. The screen the page never sized has the size of the surface, not of an attribute, so
+  // its copy is a canvas's default 300 x 150. A canvas holds no nodes, so a deep copy is the same.
+  Object.defineProperty(c, "cloneNode", {
+    configurable: true,
+    writable: true,
+    value() {
+      const copy = Canvas();
+      for (const name of this.getAttributeNames()) {
+        if (name !== "width" && name !== "height") copy.setAttribute(name, this.getAttribute(name));
+      }
+      if (this !== theScreen() || this._sizedByContent) {
+        copy.width = this.width;
+        copy.height = this.height;
+      }
+      return copy;
+    },
+  });
 }
 
 function installElementMembers(c) {

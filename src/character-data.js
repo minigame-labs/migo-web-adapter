@@ -28,10 +28,11 @@ export class CharacterData extends Node {
 
   get data() { return this.#data; }
   set data(value) { this.#replace(0, this.#data.length, nullToEmpty(value)); }
+  // nodeValue and textContent are a node's `DOMString?`: undefined, as null, is the empty string.
   get nodeValue() { return this.#data; }
-  set nodeValue(value) { this.data = value; }
+  set nodeValue(value) { this.data = value ?? ""; }
   get textContent() { return this.#data; }
-  set textContent(value) { this.data = value; }
+  set textContent(value) { this.data = value ?? ""; }
   get length() { return this.#data.length; }
 
   substringData(offset, count) {

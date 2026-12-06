@@ -90,6 +90,22 @@ function installElementMembers(image) {
   });
   define("hasAttribute", { value(name) { return this.getAttribute(name) !== null; }, writable: true });
   define("getAttributeNames", { value() { return [...attributes.keys()]; }, writable: true });
+  // Node.cloneNode (DOM 4.4): a new image with its attributes -- the src, id, class and crossOrigin a page set as
+  // properties are attributes in a browser -- which loads its source as any image does. An image has no children, so
+  // a deep copy is the same; element.js copies one inside a subtree this way.
+  define("cloneNode", {
+    value() {
+      const copy = Image();
+      for (const [name, value] of attributes) if (name !== "src") copy.setAttribute(name, value);
+      if (!attributes.has("id") && this.id) copy.id = this.id;
+      if (!attributes.has("class") && this.className) copy.className = this.className;
+      if (!attributes.has("crossorigin") && this.crossOrigin != null) copy.crossOrigin = this.crossOrigin;
+      const src = this.getAttribute("src");
+      if (src !== null) copy.setAttribute("src", src);
+      return copy;
+    },
+    writable: true,
+  });
   return image;
 }
 
