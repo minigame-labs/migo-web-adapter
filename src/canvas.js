@@ -18,6 +18,13 @@ export default function Canvas() {
     throw new Error("[migo-web-adapter] migo.createCanvas is not available");
   }
   const c = migo.createCanvas();
+  // A canvas element is 300 x 150 until the page sizes it (HTML). The runtime makes every canvas after the screen at
+  // the screen's size, the mini-game platform's default; the screen itself -- the first, made by index.js before
+  // there is a screen -- keeps the size the runtime gave it, which follows the surface until the page sizes it.
+  if (theScreen() !== null) {
+    c.width = 300;
+    c.height = 150;
+  }
   // Engines may want addEventListener on the canvas (touch input). Forward
   // those to the global touch event source set up by index.js.
   if (typeof c.addEventListener !== "function") {
