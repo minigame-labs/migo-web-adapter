@@ -10,7 +10,7 @@ import { byTagName, byClassName, byId, queryAll, queryFirst, matches, closest } 
 import EventTarget from "./event-target.js";
 import DOMException from "./dom-exception.js";
 import { hostImages } from "./image-registry.js";
-import { setDocumentBase, withinPackage } from "./origin.js";
+import { BASE_URI, setDocumentBase, withinPackage } from "./origin.js";
 import { parseHtmlFragment, serializeChildren } from "./html-fragment.js";
 import { reportException } from "./report.js";
 import { datasetOf } from "./dataset.js";
@@ -130,7 +130,16 @@ function maybeLoadScript(node) {
       // is. As HTML has it, `load` fires once the module ran, whether or not it threw, and what it threw is reported.
       // A specifier the bundler cannot read: given `"./" + path` itself, esbuild bundles every file under src/ as the
       // modules that could match, and the import looks there instead of asking the runtime.
-      const specifier = "./" + path;
+      //
+      // Named in the page's origin, `https://game/<path>`, as a browser names a page's module by its URL: that is its
+      // `import.meta.url`, so an asset a Vite build finds with `new URL("x.wav", import.meta.url)` is
+      // `https://game/assets/x.wav`, which fetch, XMLHttpRequest and Image read from the package. Imported by its
+      // package path, the module was named by its file's path on the device, a URL nothing here can read: Kuzushi asked
+      // for `file:///tmp/migo-player-.../code/assets/ui-select.wav` (the player's /tmp taken for the runtime's own
+      // `/tmp/` root) and all 17 of its sounds were 404s. A runtime that reads a page-origin module from the package
+      // (migo-engine #1004) names a page's classic scripts there too (`migo.evaluateScript`, #998, a day earlier); on
+      // one without them -- v0.9.22 and before -- the package path is the name it can load.
+      const specifier = typeof evaluateScript === "function" ? BASE_URI + path : "./" + path;
       import(specifier).then(
         () => fireScriptEvent(node, "load"),
         (e) => {
