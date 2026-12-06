@@ -17,7 +17,7 @@ import { datasetOf } from "./dataset.js";
 import { NamedNodeMap, attributeNames, attributeNode, forgetAttributeNode, removeAttributeNode, setAttributeNode } from "./attributes.js";
 import { noteAttribute, noteChildList } from "./mutation-observer.js";
 import { blurElement, moveFocus } from "./focus.js";
-import { isStyleSheetLink, sheetFor, styleSheetsChanged, styleText } from "./style-sheets.js";
+import { isStyleSheetLink, sheetFor, styleSheetsChanged } from "./style-sheets.js";
 
 // Browser boot pages commonly load the engine/game via a `<script src>` that
 // webpack/rollup emit (e.g. Phaser/Egret HTML output: an index.html whose only
@@ -286,7 +286,43 @@ export class Node extends EventTarget {
     return child;
   }
 
-  cloneNode() { return null; }
+  // Node.cloneNode (DOM 4.4, "clone a node"): a copy that is in no tree -- an element as its kind with its attributes, a
+  // fragment empty -- after which the node's kind runs its cloning steps (`_cloningSteps`: a <template> copies its
+  // contents, a text control its value, a script whether it already ran), and with `deep` every descendant is copied
+  // into it the same way. It returned null, and `template.content.cloneNode(true)` -- how markup kept in a <template>
+  // is stamped out -- threw on the null. The copy's children are placed, not inserted: a copy is connected to nothing,
+  // so none of its scripts runs and no style sheet of it is read until it is put in the document.
+  cloneNode(deep = false) {
+    const children = Boolean(deep);
+    const copy = copyOf(this);
+    if (this._ownerDocument !== undefined) copy.ownerDocument = this._ownerDocument;
+    if (typeof this._cloningSteps === "function") this._cloningSteps(copy, children);
+    if (children) for (const child of this.children) placeClone(copy, child);
+    return copy;
+  }
+
+  // Node.textContent (DOM 4.4): an element's or a fragment's is the data of every Text node under it, in tree order;
+  // setting it replaces all its children with one Text node holding the string, or with none for the empty string (null
+  // and undefined are the empty string: the attribute is a `DOMString?`). A document's is null, and setting it does
+  // nothing. An element had no textContent of its own: what a page wrote was a property nothing read, and what it read
+  // from markup was undefined -- an <option>'s label, a <div> holding a score.
+  get textContent() {
+    const type = this.nodeType;
+    if (type === 9 || type === 10) return null;
+    return descendantText(this);
+  }
+
+  set textContent(value) {
+    const type = this.nodeType;
+    if (type === 9 || type === 10) return;
+    const text = value === null || value === undefined ? "" : String(value);
+    let node = null;
+    if (text !== "") {
+      node = globalThis.document.createTextNode(text);
+      if (this._ownerDocument !== undefined) node.ownerDocument = this._ownerDocument;
+    }
+    replaceAll(this, node);
+  }
 
   // ChildNode.remove(): out of its parent, if it has one. PixiJS v8 removes the elements it created this way (a
   // detached element is a no-op, as in a browser), and a game whose frame callback called it threw on every frame.
@@ -324,6 +360,55 @@ const siblingsOf = (node) => {
   const parent = node.parentNode;
   return parent && Array.isArray(parent.children) ? parent.children : null;
 };
+// "Clone a node" up to its kind's cloning steps: a fragment is a new empty one; an element is one of its kind, with its
+// tag (an SVG element keeps its case), carrying a copy of each of its attributes -- the class and id a page set as
+// properties among them, as attributeNames lists them -- and its inline style, which in a browser is its style attribute
+// and here may have been written through `style` alone. A document is the page's, and has no copy.
+function copyOf(node) {
+  const type = node.nodeType;
+  if (type === 11) return new DocumentFragment();
+  if (type !== 1) {
+    throw new DOMException("Failed to execute 'cloneNode' on 'Node': a document other than the page's is not supported here.", "NotSupportedError");
+  }
+  const copy = new node.constructor(node.tagName);
+  for (const name of attributeNames(node)) copy.setAttribute(name, node.getAttribute(name));
+  if (node.style && copy.style && node.style.cssText !== copy.style.cssText) copy.style.cssText = node.style.cssText;
+  return copy;
+}
+
+// A copy of `child` (with its descendants) made the last child of `parent`, itself a copy being built: placed, with no
+// insertion steps -- nothing it holds is connected -- and no mutation record, which nothing could be observing yet.
+// Every kind of child has a cloneNode of its own: the runtime's canvases and images (canvas.js, image.js), text.
+function placeClone(parent, child) {
+  const copy = child.cloneNode(true);
+  parent.children.push(copy);
+  copy.parentNode = parent;
+}
+
+// The data of the Text nodes under `node`, in tree order (DOM's descendant text content); comments say nothing.
+function descendantText(node) {
+  let text = "";
+  for (const child of node.children || []) {
+    if (!child) continue;
+    if (child.nodeType === 3) text += child.data;
+    else if (child.nodeType === 1 || child.nodeType === 11) text += descendantText(child);
+  }
+  return text;
+}
+
+// DOM's "replace all" with `node` (or nothing) within `parent`: every child out, `node` in, as one childList record.
+function replaceAll(parent, node) {
+  const removed = parent.children.splice(0);
+  for (const child of removed) child.parentNode = null;
+  if (node) {
+    parent.children.push(node);
+    node.parentNode = parent;
+  }
+  if (removed.length > 0 || node) noteChildList(parent, node ? [node] : [], removed, null, null);
+  styleSheetsChanged();
+  if (node) inserted(node);
+}
+
 export const treeAccessors = {
   firstChild: { get() { return (this.children && this.children[0]) || null; } },
   lastChild: { get() { const c = this.children || []; return c[c.length - 1] || null; } },
@@ -558,6 +643,12 @@ export default class HTMLElement extends Element {
     if (html) for (const node of parseHtmlFragment(html, globalThis.document, appendChildTo)) this.appendChild(node);
   }
 
+  // A script's cloning steps (HTML 4.12.1.1): the copy has already started if the script had, so a script that ran
+  // does not run again when its copy is put in the document.
+  _cloningSteps(copy) {
+    if (this.tagName === "SCRIPT" && this._migoLoaded) copy._migoLoaded = true;
+  }
+
   get clientWidth() { return globalThis.innerWidth || 0; }
   get clientHeight() { return globalThis.innerHeight || 0; }
   get offsetWidth() { return this.clientWidth; }
@@ -638,21 +729,13 @@ for (const [name, value] of Object.entries(parentNodeMembers)) {
   Object.defineProperty(DocumentFragment.prototype, name, { value, writable: true, configurable: true });
 }
 
-// <style>: its text is its text children's, and setting `textContent` or `innerHTML` replaces them with one -- its content
-// is CSS, not markup. style-sheets.js reads it while the element is in the document.
+// <style>: its text is its text children's, and setting `textContent` (a node's, above) or `innerHTML` replaces them with
+// one -- its content is CSS, not markup. style-sheets.js reads it while the element is in the document.
 export class HTMLStyleElement extends HTMLElement {
   constructor() { super("style"); }
 
   // Its CSSStyleSheet while it is in the document (cssom.js), else null.
   get sheet() { return sheetFor(this); }
-
-  get textContent() { return styleText(this); }
-
-  set textContent(value) {
-    for (const child of this.children.slice()) this.removeChild(child);
-    const text = value === null || value === undefined ? "" : String(value);
-    if (text !== "") this.appendChild(globalThis.document.createTextNode(text));
-  }
 
   get innerHTML() { return this.textContent; }
 
@@ -670,6 +753,12 @@ export class HTMLTemplateElement extends HTMLElement {
   }
 
   get content() { return this._content; }
+
+  // Its cloning steps (HTML 4.12.3): a deep copy's contents are copies of these contents.
+  _cloningSteps(copy, children) {
+    super._cloningSteps(copy, children);
+    if (children) for (const child of this._content.children) placeClone(copy._content, child);
+  }
 
   get innerHTML() { return serializeChildren(this._content); }
 

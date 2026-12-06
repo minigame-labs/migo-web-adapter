@@ -13,6 +13,7 @@ import Audio from "./audio.js";
 import location from "./location.js";
 import { documentBaseURI } from "./origin.js";
 import EventTarget from "./event-target.js";
+import DOMException from "./dom-exception.js";
 import { FontFaceSet } from "./font-face.js";
 import { Attr } from "./attributes.js";
 import { adopted, styleSheetList } from "./style-sheets.js";
@@ -235,6 +236,17 @@ const document = {
   createComment(data) { return new Comment(data); },
 
   createDocumentFragment() { return new DocumentFragment(); },
+  // Document.importNode (DOM 4.5): a copy of a node for this document, its descendants too when `deep` -- with
+  // `template.content`, the other way a template is stamped out. A document has no copy here (cloneNode says so).
+  importNode(node, deep = false) {
+    if (!node || typeof node.cloneNode !== "function") {
+      throw new TypeError("Failed to execute 'importNode' on 'Document': parameter 1 is not of type 'Node'.");
+    }
+    if (node.nodeType === 9) {
+      throw new DOMException("Failed to execute 'importNode' on 'Document': The node provided is a document, which may not be imported.", "NotSupportedError");
+    }
+    return node.cloneNode(Boolean(deep));
+  },
   // Web Animations: the document's running animations -- none, as an element's (element.js).
   getAnimations() { return []; },
 
