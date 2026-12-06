@@ -621,6 +621,11 @@ export default class HTMLElement extends Element {
     return { top: 0, left: 0, right: w, bottom: h, width: w, height: h, x: 0, y: 0 };
   }
 
+  // Web Animations' `getAnimations()`: the animations running on the element (and with `{ subtree: true }`, on its
+  // descendants). The adapter runs no CSS animation or transition and has no `animate()`, so there are none. Kuzushi's
+  // loading overlay waits for the ones its stylesheet starts before it removes itself, and threw.
+  getAnimations() { return []; }
+
   // Focus decides where key events go (index.js, "Physical keyboard"): the element focused, else <body> (focus.js).
   focus() { moveFocus(this); }
   blur() { blurElement(this); }

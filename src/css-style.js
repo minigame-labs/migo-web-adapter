@@ -12,6 +12,8 @@
 //
 // A style says what was set on it; the cascade of the page's style sheets over it is style-sheets.js's.
 
+import { CSS_PROPERTIES } from "./css-properties.js";
+
 const priorities = new WeakMap();
 
 const camel = (name) => name.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
@@ -122,6 +124,31 @@ export class CSSStyleDeclaration {
   }
 
   get [Symbol.toStringTag]() { return "CSSStyleDeclaration"; }
+}
+
+// Every property a browser's style has is there before it is set, reading "" (CSSOM: CSSStyleProperties' attributes),
+// and a library tells what the browser supports by asking for it: GSAP's CSS plugin looks for `"transform" in style`,
+// found neither it nor a prefixed name, went on with the name it got back -- null -- and every tween of an element's
+// transform threw (Kuzushi's interface). jQuery's vendor-prefix lookup and Modernizr ask the same way. Set, a property
+// is an own, enumerable property of the style as before: what cssText, Object.keys and the cascade read. Its CSS name
+// (`background-color`, `float`) reads and writes the same declaration, as in a browser.
+for (const listed of CSS_PROPERTIES) {
+  const key = keyOf(nameOf(listed));
+  if (!Object.prototype.hasOwnProperty.call(CSSStyleDeclaration.prototype, key)) {
+    Object.defineProperty(CSSStyleDeclaration.prototype, key, {
+      get() { return ""; },
+      set(value) { Object.defineProperty(this, key, { value, writable: true, enumerable: true, configurable: true }); },
+      configurable: true,
+    });
+  }
+  const name = nameOf(key);
+  if (name !== key && !Object.prototype.hasOwnProperty.call(CSSStyleDeclaration.prototype, name)) {
+    Object.defineProperty(CSSStyleDeclaration.prototype, name, {
+      get() { return this.getPropertyValue(name); },
+      set(value) { this[key] = value; },
+      configurable: true,
+    });
+  }
 }
 
 /// A CSSStyleDeclaration holding what `existing` (a plain style object, or nothing) holds.

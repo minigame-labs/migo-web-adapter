@@ -235,6 +235,8 @@ const document = {
   createComment(data) { return new Comment(data); },
 
   createDocumentFragment() { return new DocumentFragment(); },
+  // Web Animations: the document's running animations -- none, as an element's (element.js).
+  getAnimations() { return []; },
 
   getElementById(id) {
     // Engines often request the on-screen canvas by id. The global canvas is

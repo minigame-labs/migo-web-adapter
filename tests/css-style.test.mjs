@@ -42,7 +42,8 @@ test("an empty or null value removes; removeProperty returns what was there", ()
   assert.equal(s.getPropertyValue("width"), "");
   s.setProperty("height", "5px");
   s.setProperty("height", "");
-  assert.equal("height" in s, false);
+  assert.equal(s.height, "");
+  assert.ok(!Object.keys(s).includes("height"), "no longer declared");
   s.setProperty("top", "1px");
   s.setProperty("top", null);
   assert.equal(s.getPropertyValue("top"), "");
@@ -64,7 +65,7 @@ test("cssText reads the declarations and replaces them when written", () => {
   s.setProperty("--gap", "2px");
   assert.equal(s.cssText, "width: 10px; --gap: 2px;");
   s.cssText = "position: fixed; background: url(\"a;b.png\"); content: 'x;y'; opacity: 0.5 !important";
-  assert.equal(s.width, undefined, "the old declarations are gone");
+  assert.equal(s.width, "", "the old declarations are gone");
   assert.equal(s.position, "fixed");
   assert.equal(s.background, "url(\"a;b.png\")", "a semicolon in a url is not a separator");
   assert.equal(s.content, "'x;y'", "nor in a string");
@@ -100,7 +101,7 @@ test("elements, the document and canvases have one; setAttribute('style') replac
   div.style.setProperty("--width", "200px");
   div.style.display = "none";
   div.setAttribute("style", "padding-left: 3px; width: 10px");
-  assert.equal(div.style.display, undefined, "the attribute replaces the inline style, as a browser's does");
+  assert.equal(div.style.display, "", "the attribute replaces the inline style, as a browser's does");
   assert.equal(div.style.paddingLeft, "3px");
   assert.equal(globalThis.getComputedStyle(div).paddingLeft, "3px");
   assert.ok(document.style instanceof CSSStyleDeclaration);
