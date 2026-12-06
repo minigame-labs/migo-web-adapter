@@ -157,7 +157,8 @@ export function serializeChildren(node) {
     else if (child.nodeType === 1 && typeof child.tagName === "string") {
       const tag = child.tagName.toLowerCase();
       out += `<${tag}${attributesOf(child)}>`;
-      if (!VOID.has(tag)) out += `${serializeChildren(child)}</${tag}>`;
+      // A <template>'s markup is its contents'.
+      if (!VOID.has(tag)) out += `${serializeChildren(tag === "template" && child.content ? child.content : child)}</${tag}>`;
     }
   }
   return out;

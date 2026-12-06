@@ -359,7 +359,10 @@ function withChildren(node) {
   return node;
 }
 
-const appendChildTo = (parent, child) => Node.prototype.appendChild.call(withChildren(parent), child);
+// Markup parsed into a <template> goes into its contents, not under the element (HTML's "appropriate place for inserting
+// a node"): the parser's insertion, never a script's appendChild, which appends to the element as in a browser.
+const appendChildTo = (parent, child) =>
+  Node.prototype.appendChild.call(withChildren(parent instanceof HTMLTemplateElement ? parent.content : parent), child);
 
 // Where `position` puts nodes relative to `target`: the parent they go into and the node they go before (null: the end).
 // Null when the position is outside the target and it has no parent to hold them.
@@ -640,6 +643,28 @@ export class HTMLStyleElement extends HTMLElement {
   get innerHTML() { return this.textContent; }
 
   set innerHTML(value) { this.textContent = value; }
+}
+
+// <template> (HTML 4.12.3): what it holds is not its children but its contents, a DocumentFragment of its own that
+// markup parsed into it fills and `innerHTML` reads and writes (DOM Parsing: the template contents stand for the
+// element). Kuzushi builds its interface from markup this way -- `template.innerHTML = markup`, then
+// `template.content.firstElementChild` -- and stopped on `content` being undefined.
+export class HTMLTemplateElement extends HTMLElement {
+  constructor() {
+    super("template");
+    Object.defineProperty(this, "_content", { value: new DocumentFragment() });
+  }
+
+  get content() { return this._content; }
+
+  get innerHTML() { return serializeChildren(this._content); }
+
+  set innerHTML(markup) {
+    const content = this._content;
+    for (const child of content.children.slice()) content.removeChild(child);
+    const html = markup === null || markup === undefined ? "" : String(markup);
+    if (html) for (const node of parseHtmlFragment(html, globalThis.document, appendChildTo)) content.appendChild(node);
+  }
 }
 
 // <link>: a style sheet one (`rel="stylesheet"`) is read from the package when it enters the document.

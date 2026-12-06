@@ -4,7 +4,7 @@
 // null unless asking for the global canvas (engines do `getElementById('GameCanvas')`).
 
 import { CSSStyleDeclaration } from "./css-style.js";
-import HTMLElement, { DocumentFragment, HTMLLinkElement, HTMLStyleElement, HTMLVideoElement, Node } from "./element.js";
+import HTMLElement, { DocumentFragment, HTMLLinkElement, HTMLStyleElement, HTMLTemplateElement, HTMLVideoElement, Node } from "./element.js";
 import { Comment, Text } from "./character-data.js";
 import Image from "./image.js";
 import Canvas from "./canvas.js";
@@ -210,6 +210,7 @@ const document = {
     if (t === "textarea") return new HTMLTextAreaElement();
     if (t === "form") return new HTMLFormElement();
     if (t === "link") return new HTMLLinkElement();
+    if (t === "template") return new HTMLTemplateElement();
     return new HTMLElement(tag);
   },
 
