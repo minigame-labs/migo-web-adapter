@@ -71,10 +71,10 @@ assert.equal(a.getAttribute("width"), null);
 // `className` reflects the class attribute, as in a browser (attributes.js).
 assert.deepEqual(b.getAttributeNames(), ["class", "title"]);
 
-// what is not supported says so
-for (const bad of ["a:hover", "li:first-child", "a + b", "a ~ b"]) {
-  assert.throws(() => document.querySelector(bad), (e) => e.name === "SyntaxError" && /not a selector this adapter supports/.test(e.message), bad);
-}
+// what is not supported says so (selectors.test.mjs has the rest of the grammar, against Chromium's answers)
+assert.throws(() => document.querySelector("a:hover"), (e) => e.name === "SyntaxError" && /not a selector this adapter supports/.test(e.message));
+assert.equal(document.querySelector("span.first + span"), b, "the next-sibling combinator");
+assert.equal(document.querySelector("#wrap > :first-child"), a);
 assert.throws(() => document.querySelector(""), (e) => e.name === "SyntaxError");
 assert.throws(() => document.querySelector("a >"), (e) => e.name === "SyntaxError");
 

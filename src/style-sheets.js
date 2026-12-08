@@ -32,7 +32,7 @@
 // rule that stops applying takes its face out of the set (the runtime keeps the font registered); like a browser's,
 // such a face is CSS-connected, and `document.fonts.delete` and `clear` leave it alone.
 
-import { matchesSelectorChain } from "./query.js";
+import { isVolatile, matchesSelectorChain } from "./query.js";
 import { keyOf, nameOf, parseDeclarations } from "./css-style.js";
 import {
   CSSFontFaceRule, CSSMediaRule, CSSStyleRule, StyleSheetList, adoptedSheets, onStyleSheetEdit,
@@ -253,6 +253,17 @@ function signatureOf(element) {
 const NOTHING = { normal: new Map(), important: new Map() };
 const cascades = new WeakMap();   // element -> { key, normal, important }
 
+// Whether a rule of the applied sheets selects by more than a kept cascade's key holds (query.js isVolatile): then no
+// cascade is kept. Asked once a version.
+let volatility = { version: -1, volatile: false };
+function cascadesAreVolatile() {
+  if (volatility.version !== version) {
+    const volatile = appliedSheets().some((sheet) => rulesOf(sheet).some((rule) => rule.selectors.some(({ chain }) => isVolatile(chain))));
+    volatility = { version, volatile };
+  }
+  return volatility.volatile;
+}
+
 /// What the style sheets (and presentational hints) declare for an element: its normal and its !important values,
 /// each the winner of the cascade among them.
 function declaredFor(element) {
@@ -261,7 +272,7 @@ function declaredFor(element) {
   if (signature === null) return NOTHING;
   const key = `${version}|${viewport()}|${signature}`;
   const cached = cascades.get(element);
-  if (cached && cached.key === key) return cached;
+  if (cached && cached.key === key && !cascadesAreVolatile()) return cached;
   const matched = [];
   let order = 0;
   for (const sheet of appliedSheets()) {
