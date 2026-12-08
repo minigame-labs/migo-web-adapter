@@ -17,7 +17,7 @@ import DOMException from "./dom-exception.js";
 import { FontFaceSet } from "./font-face.js";
 import { Attr } from "./attributes.js";
 import { adopted, styleSheetList } from "./style-sheets.js";
-import { byTagName, byClassName, byId, queryAll, queryFirst } from "./query.js";
+import { byTagName, byClassName, byId, byName, queryAll, queryFirst } from "./query.js";
 import { theScreen } from "./screen.js";
 import { HTMLFormElement, HTMLInputElement, HTMLTextAreaElement } from "./text-control.js";
 
@@ -264,10 +264,10 @@ const document = {
   // Lookups walk the document's tree (query.js) -- <html> and everything under it: what an engine appended to <head> or
   // <body> can be found again, and so can <html>, which style-loader (in Phaser 4's dev build) inserts its styles into.
   getElementsByTagName(tag) { return byTagName(documentTree, tag); },
-  getElementsByName(name) { return queryAll(documentTree, `[name="${String(name).replace(/"/g, "")}"]`); },
+  getElementsByName(name) { return byName(documentTree, name); },
   getElementsByClassName(names) { return byClassName(documentTree, names); },
-  querySelector(selector) { return queryFirst(documentTree, selector); },
-  querySelectorAll(selector) { return queryAll(documentTree, selector); },
+  querySelector(selector) { return queryFirst(documentTree, selector, null); },
+  querySelectorAll(selector) { return queryAll(documentTree, selector, null); },
 
   addEventListener(type, listener) { _docTarget.addEventListener(type, listener); },
   removeEventListener(type, listener) { _docTarget.removeEventListener(type, listener); },

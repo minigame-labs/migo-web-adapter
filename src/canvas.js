@@ -37,8 +37,15 @@ export default function Canvas() {
   installElementMembers(c);
   // The runtime's canvas has a plain object for a style (Phaser's scale manager writes margins to it); make it a
   // CSSStyleDeclaration holding the same, so setProperty and cssText work on a canvas as on any element.
+  // And assigning a string to it sets its declarations, as `[PutForwards=cssText]` does on any element (element.js).
   try {
-    c.style = styleDeclaration(c.style);
+    const declaration = styleDeclaration(c.style);
+    Object.defineProperty(c, "style", {
+      configurable: true,
+      enumerable: true,
+      get() { return declaration; },
+      set(value) { declaration.cssText = value === null ? "" : String(value); },
+    });
   } catch (_) {
     // a style the runtime made read-only stays as it is
   }

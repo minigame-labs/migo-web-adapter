@@ -113,5 +113,27 @@ test("elements, the document and canvases have one; setAttribute('style') replac
   assert.equal(typeof globalThis.CSSStyleDeclaration, "function");
 });
 
+test("assigning a string to style sets its declarations ([PutForwards=cssText]), as Kontra hides its elements", () => {
+  const section = document.createElement("section");
+  const declaration = section.style;
+  section.style = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);";
+  assert.equal(section.style, declaration, "the same declaration, not the string");
+  assert.equal(section.style.position, "absolute");
+  assert.equal(section.style.overflow, "hidden");
+  assert.equal(section.style.width, "1px");
+  section.style = "color: red";
+  assert.equal(section.style.position, "", "the declarations are replaced, as cssText's are");
+  assert.equal(section.style.color, "red");
+  section.style = null;
+  assert.equal(section.style.cssText, "", "null is the empty string ([LegacyNullToEmptyString] cssText)");
+  assert.equal(Object.keys(section).includes("style"), false, "style is the element's accessor, not a property of its own");
+  const canvas = document.createElement("canvas");
+  const canvasDeclaration = canvas.style;
+  canvas.style = "margin-left: 7px; touch-action: none";
+  assert.equal(canvas.style, canvasDeclaration);
+  assert.equal(canvas.style.marginLeft, "7px");
+  assert.equal(canvas.style.touchAction, "none");
+});
+
 if (failed) { console.log(`${failed} FAILED`); process.exit(1); }
 console.log("CSS STYLE TEST PASSED");
