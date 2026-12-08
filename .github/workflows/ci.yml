@@ -11,9 +11,11 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      # Node 22: its structuredClone refuses what it cannot transfer with a DataCloneError, as the runtime's V8 does and as
+      # message-channel.js expects; Node 20's throws a TypeError, and worker.test.mjs failed on every run from 2026-12-05.
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
       - run: npm ci
       # The gamepad test imports the engine's real input transport, and the engine
