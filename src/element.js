@@ -580,10 +580,13 @@ export const insertAdjacentMembers = {
   },
 };
 
+// Where an element keeps its CSSStyleDeclaration, behind the `style` accessor.
+const STYLE = Symbol("style");
+
 export class Element extends Node {
   constructor() {
     super();
-    this.style = new CSSStyleDeclaration();
+    Object.defineProperty(this, STYLE, { value: new CSSStyleDeclaration() });
     this.classList = new ClassList(this);
     this.className = "";
     this.id = "";
@@ -595,6 +598,12 @@ export class Element extends Node {
 
   // ELEMENT_NODE, as Node.prototype.nodeType answers for an element (a host canvas carries the same, canvas.js).
   get nodeType() { return 1; }
+
+  // `[PutForwards=cssText] readonly attribute CSSStyleDeclaration style` (CSSOM 6.7.1): assigning a string to it sets its
+  // declarations. Kontra hides the elements it keeps for screen readers with `element.style = "position:absolute;..."`,
+  // which replaced the declaration with the string while style was a plain property.
+  get style() { return this[STYLE]; }
+  set style(value) { this[STYLE].cssText = value === null ? "" : String(value); }
 
   // Its data-* attributes (dataset.js).
   get dataset() { return this._dataset || (this._dataset = datasetOf(this)); }
