@@ -12,8 +12,8 @@ const MEMBERS = ["alpha", "antialias", "depth", "desynchronized", "failIfMajorPe
   "premultipliedAlpha", "preserveDrawingBuffer", "stencil", "xrCompatible"];
 
 // The dictionary the page's `options` is, with the page's defaults: each member read once, as WebIDL converts a
-// dictionary (an inherited or accessor member counts), and `antialias` and `alpha` true when absent. What is not an object is
-// passed on as it is, for the runtime to refuse as a browser does.
+// dictionary (an inherited or accessor member counts), and `antialias` and `alpha` true when absent. What is not an
+// object is passed on as it is, for the runtime to refuse as a browser does.
 function withPageDefaults(options) {
   if (options === undefined || options === null) return { alpha: true, antialias: true };
   if (typeof options !== "object" && typeof options !== "function") return options;
@@ -27,7 +27,7 @@ function withPageDefaults(options) {
   return attributes;
 }
 
-/// Make `canvas`'s WebGL contexts with a browser's defaults.
+// Make `canvas`'s WebGL contexts with a browser's defaults.
 export function installPageWebGLDefaults(canvas) {
   const hostGetContext = canvas.getContext;
   if (typeof hostGetContext !== "function") return;
