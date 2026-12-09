@@ -50,6 +50,7 @@ async function fetchSource(path) {
 //   - `ext:core/ops` is the native op table: the one op the transport calls, recording what the motors were told;
 //   - the engine's async helpers, of which it calls one -- reportCallbackError, how the engine reports what a gamepad
 //     listener of its own threw -- stood in for by a recorder.
+//   - deno_core's `ext:core/mod.js`, of which it takes `primordials`: this realm's intrinsics, by the names it takes.
 const tmpDir = await mkdtemp(join(tmpdir(), "migo-gamepad-test-"));
 const realModules = {
   "ext:host_v8_touch/00_input_clock.js": ["00_input_clock.js", "input/00_input_clock.js"],
@@ -66,6 +67,18 @@ const standIns = {
     "export const reported = [];\nexport function reportCallbackError(label, error) { reported.push([label, error]); }\n"],
 };
 let gamepadSource = await fetchSource("input/04_gamepad.js");
+// `ext:core/mod.js` is deno_core's, of which the transport takes `primordials`: the realm's own intrinsics, taken
+// before content runs. It runs in this test's realm here, so it is given this realm's, for the names it destructures; a
+// name that is not a global here is refused, as any other unknown import is.
+const primordialNames = [...gamepadSource.matchAll(/const\s*\{([^}]*)\}\s*=\s*primordials;/g)]
+  .flatMap((match) => match[1].split(",")).map((name) => name.trim()).filter(Boolean);
+for (const name of primordialNames) {
+  if (!/^[A-Za-z_$][\w$]*$/.test(name) || globalThis[name] === undefined) {
+    throw new Error(`04_gamepad.js takes the primordial ${name}, which this test has no global for; teach it how`);
+  }
+}
+standIns["ext:core/mod.js"] = ["core.js",
+  `export const primordials = { ${primordialNames.map((name) => `${name}: globalThis.${name}`).join(", ")} };\n`];
 for (const [specifier, [file, path]] of Object.entries(realModules)) {
   const source = await fetchSource(path);
   if (/from\s+["']ext:/.test(source)) {
