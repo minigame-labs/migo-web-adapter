@@ -9,6 +9,7 @@ import { hostImages } from "./image-registry.js";
 import { datasetOf } from "./dataset.js";
 import { NamedNodeMap, forgetAttributeNode } from "./attributes.js";
 import { selectorMembers, setTabIndex, tabIndexOf } from "./element.js";
+import { blurElement, focusElement } from "./focus.js";
 
 function interceptBlobSources(image) {
   const proto = Object.getPrototypeOf(image);
@@ -62,6 +63,9 @@ function installElementMembers(image) {
   define("tabIndex", { get() { return tabIndexOf(this); }, set(value) { setTabIndex(this, value); } });
   define("attributes", { get() { return this._attributeMap || (this._attributeMap = new NamedNodeMap(this)); } });
   for (const [name, value] of Object.entries(selectorMembers)) define(name, { value, writable: true });
+  // Focusable with a tabindex, as any element (focus.js).
+  define("focus", { value() { focusElement(this); }, writable: true });
+  define("blur", { value() { blurElement(this); }, writable: true });
   define("setAttribute", {
     value(name, value) {
       const key = String(name).toLowerCase();
