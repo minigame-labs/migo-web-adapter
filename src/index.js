@@ -69,6 +69,7 @@ import { CSSFontFaceRule, CSSGroupingRule, CSSMediaRule, CSSRule, CSSRuleList, C
 import { wrapCreateImageBitmap } from "./image.js";
 import { Touch, touchList } from "./touch.js";
 import { createPointerBridge, installPointerCapture, pointerCaptureMethods } from "./pointer.js";
+import { activated, setActivated, setHovered } from "./pointer-state.js";
 import { setScreen } from "./screen.js";
 
 if (!globalThis.__migoWebAdapterInjected) {
@@ -151,7 +152,23 @@ if (!globalThis.__migoWebAdapterInjected) {
     if (ev.type === "pointerleave" || ev.type === "pointercancel") _contactTargets.delete(key);
     return target;
   };
-  const _pointers = createPointerBridge((ev) => _emit(ev, _pointerTarget(ev)), canvas);
+  // `:hover` and `:active` follow the mouse (pointer-state.js), set before its event is dispatched, as Chromium has them
+  // when a listener asks.
+  const _notePointer = (ev, target) => {
+    if (ev.pointerType !== "mouse") return;
+    setHovered(target);
+    if (ev.type === "pointerdown" && !activated()) setActivated(target);
+    else if (ev.type === "pointerup" && !ev.buttons) setActivated(null);
+  };
+  const _pointers = createPointerBridge((ev) => {
+    const target = _pointerTarget(ev);
+    _notePointer(ev, target);
+    return _emit(ev, target);
+  }, canvas);
+  // A touch that is a tap leaves its element hovered once it lifts (pointer-state.js): one whose touchstart no listener
+  // cancelled and that never went further from where it went down than Chromium's max_touch_move_in_pixels_for_click.
+  const TAP_SLOP = 15;
+  const _taps = new Map();
 
   // ---- Touch -> DOM touch events, and the mouse events that go with them. ----
   // A desktop host reports a click twice: as the mouse it is and as one finger (the mini-game platforms' rule, so
@@ -248,6 +265,19 @@ if (!globalThis.__migoWebAdapterInjected) {
     });
     ev.timeStamp = e.timeStamp;
     const prevented = _emit(ev, changed.length > 0 ? changed[0].target : canvas);
+    for (let i = 0; i < changed.length; i++) {
+      const t = changed[i];
+      if (type === "touchstart") {
+        _taps.set(t.identifier, { x: t.clientX, y: t.clientY, target: t.target, cancelled: !!prevented });
+        continue;
+      }
+      const tap = _taps.get(t.identifier);
+      if (!tap) continue;
+      if (Math.abs(tap.x - t.clientX) > TAP_SLOP || Math.abs(tap.y - t.clientY) > TAP_SLOP) tap.cancelled = true;
+      if (type === "touchmove") continue;
+      _taps.delete(t.identifier);
+      if (type === "touchend" && !tap.cancelled) setHovered(tap.target);
+    }
     if (type === "touchend" || type === "touchcancel") {
       for (let i = 0; i < changed.length; i++) {
         _contactTargets.delete("t" + changed[i].identifier);

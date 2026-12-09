@@ -7,6 +7,7 @@ import { resolveBlobURL, blobToDataURL } from "./blob-url.js";
 import { withinPackage } from "./origin.js";
 import { hostImages } from "./image-registry.js";
 import { datasetOf } from "./dataset.js";
+import { selectorMembers } from "./element.js";
 
 function interceptBlobSources(image) {
   const proto = Object.getPrototypeOf(image);
@@ -56,6 +57,7 @@ function installElementMembers(image) {
   define("parentElement", { get() { return this.parentNode || null; } });
   define("dataset", { get() { return this._dataset || (this._dataset = datasetOf(this)); } });
   define("className", { value: "", writable: true });
+  for (const [name, value] of Object.entries(selectorMembers)) define(name, { value, writable: true });
   define("setAttribute", {
     value(name, value) {
       const key = String(name).toLowerCase();
