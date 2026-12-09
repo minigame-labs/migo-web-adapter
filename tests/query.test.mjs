@@ -72,7 +72,7 @@ assert.equal(a.getAttribute("width"), null);
 assert.deepEqual(b.getAttributeNames(), ["class", "title"]);
 
 // what is not supported says so (selectors.test.mjs has the rest of the grammar, against Chromium's answers)
-assert.throws(() => document.querySelector("a:hover"), (e) => e.name === "SyntaxError" && /not a selector this adapter supports/.test(e.message));
+assert.throws(() => document.querySelector("input:invalid"), (e) => e.name === "SyntaxError" && /not a selector this adapter supports/.test(e.message));
 assert.equal(document.querySelector("span.first + span"), b, "the next-sibling combinator");
 assert.equal(document.querySelector("#wrap > :first-child"), a);
 assert.throws(() => document.querySelector(""), (e) => e.name === "SyntaxError");

@@ -192,10 +192,10 @@ assert.equal(form.querySelectorAll("[type=radio s]").length, 0, "RADIO is not ra
 assert.equal(form.querySelectorAll("[type=RADIO s]").length, 1);
 assert.equal(form.querySelectorAll("[type=radio]").length, 1, "type is compared without case on an HTML element");
 
-// What needs state the adapter does not hold -- the pointer's hover and press, an element's language, a form's
-// validity -- says so, whether alone or inside a list that forgives what is invalid (what it would select is not
-// nothing, so it is not dropped).
-for (const selector of [":hover", "a:active", ":is(:hover, .a)", ":where(.a, :focus-visible)", "p:lang(en)", "input:invalid", ":dir(ltr)"]) {
+// What needs state the adapter does not hold -- an element's language, a form's validity, the keyboard's focus ring --
+// says so, whether alone or inside a list that forgives what is invalid (what it would select is not nothing, so it is
+// not dropped). The pointer's hover and press it holds (hover-active.test.mjs).
+for (const selector of [":where(.a, :focus-visible)", ":is(:invalid, .a)", "p:lang(en)", "input:invalid", ":dir(ltr)"]) {
   assert.throws(() => document.querySelectorAll(selector),
     (e) => e.name === "SyntaxError" && /is not a selector this adapter supports/.test(e.message), selector);
 }

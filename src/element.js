@@ -409,6 +409,18 @@ function replaceAll(parent, node) {
   if (node) inserted(node);
 }
 
+// An element's selector methods, for the runtime's canvas and image, which are host objects rather than this module's
+// nodes: a page's delegated listener asks the target of every event `ev.target.closest("button")`, and with the canvas the
+// target of every touch it threw "closest is not a function".
+export const selectorMembers = {
+  getElementsByTagName(name) { return byTagName(this, name); },
+  getElementsByClassName(names) { return byClassName(this, names); },
+  querySelector(selector) { return queryFirst(this, selector); },
+  querySelectorAll(selector) { return queryAll(this, selector); },
+  matches(selector) { return matches(this, selector); },
+  closest(selector) { return closest(this, selector); },
+};
+
 export const treeAccessors = {
   firstChild: { get() { return (this.children && this.children[0]) || null; } },
   lastChild: { get() { const c = this.children || []; return c[c.length - 1] || null; } },

@@ -6,7 +6,7 @@
 import { installPointerCapture } from "./pointer.js";
 import { ClassList } from "./class-list.js";
 import { removeStyleAttribute, setStyleAttribute, styleAttribute, styleDeclaration } from "./css-style.js";
-import { childNodeMembers, insertAdjacentMembers, parentNodeMembers, setTabIndex, tabIndexOf, treeAccessors } from "./element.js";
+import { childNodeMembers, insertAdjacentMembers, parentNodeMembers, selectorMembers, setTabIndex, tabIndexOf, treeAccessors } from "./element.js";
 import { boxOf } from "./layout.js";
 import { blurElement, moveFocus } from "./focus.js";
 import { datasetOf } from "./dataset.js";
@@ -183,7 +183,7 @@ function installElementMembers(c) {
   define("className", { value: "", writable: true });
   define("classList", { get() { return this._classList || (this._classList = new ClassList(this)); } });
   define("contains", { value(other) { return other === this; }, writable: true });
-  for (const [name, value] of Object.entries({ ...insertAdjacentMembers, ...parentNodeMembers, ...childNodeMembers })) {
+  for (const [name, value] of Object.entries({ ...insertAdjacentMembers, ...parentNodeMembers, ...childNodeMembers, ...selectorMembers })) {
     define(name, { value, writable: true });
   }
   for (const [name, descriptor] of Object.entries(treeAccessors)) define(name, descriptor);

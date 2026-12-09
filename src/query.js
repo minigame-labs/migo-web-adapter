@@ -12,12 +12,14 @@
 // throughout. The pseudo-classes: `:root`, `:scope`; the tree-structural ones (`:first-child`, `:last-child`,
 // `:only-child`, `:nth-child(An+B [of S])`, `:nth-last-child`, `:first-of-type`, `:last-of-type`, `:only-of-type`,
 // `:nth-of-type`, `:nth-last-of-type`, `:empty`); the logical ones (`:not()`, `:is()`, `:where()`, `:has()`); and the
-// ones whose state the adapter holds (`:checked`, `:disabled`, `:enabled`, `:focus`, `:focus-within`, `:link`,
-// `:any-link`, `:visited`, `:target`, `:defined`). A pseudo-element (`::before`, `:after`) is a valid selector that
-// matches no element. A pseudo-class that needs what the adapter does not track -- the pointer's hover (`:hover`,
-// `:active`), a form's validity, an element's language -- is a SyntaxError that says so, not a silent miss; inside
-// `:is()` and `:where()`, whose lists forgive what is invalid, it is still that error, since what it would select is
-// not nothing.
+// ones whose state the adapter holds (`:checked`, `:disabled`, `:enabled`, `:focus`, `:focus-within`, `:hover`,
+// `:active`, `:link`, `:any-link`, `:visited`, `:target`, `:defined`; the pointer's, pointer-state.js). A
+// pseudo-element (`::before`, `:after`) is a valid selector that matches no element. A pseudo-class that needs what the
+// adapter does not track -- a form's validity, an element's language -- is a SyntaxError that says so, not a silent
+// miss; inside `:is()` and `:where()`, whose lists forgive what is invalid, it is still that error, since what it would
+// select is not nothing.
+
+import { isActivated, isHovered } from "./pointer-state.js";
 
 const exception = (message, name) => new (globalThis.DOMException || Error)(message, name);
 
@@ -137,10 +139,10 @@ const STATELESS = new Set([
   "root", "scope", "first-child", "last-child", "only-child", "first-of-type", "last-of-type", "only-of-type", "empty",
   "link", "any-link", "visited", "defined",
 ]);
-const STATEFUL = new Set(["checked", "disabled", "enabled", "focus", "focus-within", "target"]);
+const STATEFUL = new Set(["checked", "disabled", "enabled", "focus", "focus-within", "hover", "active", "target"]);
 // Valid pseudo-classes whose answer is state the adapter does not hold.
 const UNANSWERABLE = new Set([
-  "hover", "active", "focus-visible", "target-within", "local-link", "current", "past", "future", "playing", "paused",
+  "focus-visible", "target-within", "local-link", "current", "past", "future", "playing", "paused",
   "seeking", "buffering", "stalled", "muted", "volume-locked", "open", "closed", "modal", "fullscreen",
   "picture-in-picture", "popover-open", "autofill", "placeholder-shown", "default", "indeterminate", "valid", "invalid",
   "in-range", "out-of-range", "required", "optional", "user-valid", "user-invalid", "read-only", "read-write", "blank",
@@ -505,6 +507,8 @@ function matchesPseudo(el, pseudo, ctx) {
       for (let node = focused(); node; node = node.parentNode) if (node === el) return true;
       return false;
     }
+    case "hover": return isHovered(el);
+    case "active": return isActivated(el);
     case "link": case "any-link": return ["a", "area"].includes(localName(el)) && hasAttribute(el, "href");
     case "visited": return false;
     case "defined": return true;
@@ -576,7 +580,8 @@ export function matchesSelectorChain(el, chain) {
 
 /// Whether what a parsed chain selects can change while an element's key for a kept cascade stays (style-sheets.js:
 /// the element's and its ancestors' tags, ids and classes, the tree's shape, the attributes): when it reads a sibling or
-/// a descendant (`+`, `~`, `:has()`, `:nth-child(An+B of S)`), an input's checkedness, the focus or the URL's fragment.
+/// a descendant (`+`, `~`, `:has()`, `:nth-child(An+B of S)`), an input's checkedness, the focus, the pointer or the URL's
+/// fragment.
 export function isVolatile(chain) {
   return chain.some(({ compound, combinator }) => combinator === "+" || combinator === "~" || (compound !== ANCHOR &&
     compound.pseudos.some((pseudo) => STATEFUL.has(pseudo.name) || pseudo.name === "has" || !!pseudo.of ||

@@ -113,7 +113,7 @@ const canvas = (props = {}) => {
     @font-face { font-family: x; src: url("a{b}.woff") }
     @media (min-width: 1000px) { #c { width: 999px } }
     @media (max-width: 500px) { .game { left: 7px } }
-    a:hover, .game { top: 8px }
+    input:invalid, .game { top: 8px }
     body > canvas { margin: 1px 2px 3px 4px }
   `);
   assert.equal(cascadedValue(c, "width"), "50px", "canvas.game (0,1,1) beats .game (0,1,0) and canvas (0,0,1)");
