@@ -8,7 +8,7 @@ import { withinPackage } from "./origin.js";
 import { hostImages } from "./image-registry.js";
 import { datasetOf } from "./dataset.js";
 import { NamedNodeMap, forgetAttributeNode } from "./attributes.js";
-import { selectorMembers, setTabIndex, tabIndexOf } from "./element.js";
+import { childNodeMembers, selectorMembers, setTabIndex, tabIndexOf, treeAccessors } from "./element.js";
 import { blurElement, focusElement } from "./focus.js";
 
 function interceptBlobSources(image) {
@@ -63,6 +63,11 @@ function installElementMembers(image) {
   define("tabIndex", { get() { return tabIndexOf(this); }, set(value) { setTabIndex(this, value); } });
   define("attributes", { get() { return this._attributeMap || (this._attributeMap = new NamedNodeMap(this)); } });
   for (const [name, value] of Object.entries(selectorMembers)) define(name, { value, writable: true });
+  // A child in the tree, as the canvas is (element.js): remove(), before(), after(), replaceWith(), its siblings. A page
+  // took an <img> it had shown out of the document with img.remove(), which threw.
+  for (const [name, value] of Object.entries(childNodeMembers)) define(name, { value, writable: true });
+  for (const [name, descriptor] of Object.entries(treeAccessors)) define(name, descriptor);
+  define("contains", { value(other) { return other === this; }, writable: true });
   // Focusable with a tabindex, as any element (focus.js).
   define("focus", { value() { focusElement(this); }, writable: true });
   define("blur", { value() { blurElement(this); }, writable: true });

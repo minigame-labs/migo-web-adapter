@@ -91,4 +91,22 @@ assert.deepEqual(holder.children.map((n) => (n === canvas ? "canvas" : n.nodeTyp
 canvas.append("fallback");
 assert.equal(canvas.children[0].textContent, "fallback", "and append, for its fallback content");
 
+// The host's image: a child of the page's elements too.
+const image = document.createElement("img");
+const shelf = document.createElement("div");
+shelf.append(image);
+image.after(make("caption"));
+image.before("before");
+assert.deepEqual(shelf.children.map((n) => (n === image ? "img" : n.nodeType === 3 ? n.textContent : n.id)),
+  ["before", "img", "caption"], "a host image has before and after");
+assert.equal(image.nextSibling.id, "caption");
+assert.equal(image.previousSibling.textContent, "before");
+assert.equal(shelf.contains(image), true);
+assert.equal(image.contains(image), true);
+image.remove();
+assert.equal(image.parentNode, null, "img.remove() takes it out");
+assert.deepEqual(shelf.children.map((n) => (n.nodeType === 3 ? n.textContent : n.id)), ["before", "caption"]);
+image.remove();
+assert.equal(image.parentNode, null, "and is a no-op once it is out");
+
 console.log("parent-child-node: all checks passed");
