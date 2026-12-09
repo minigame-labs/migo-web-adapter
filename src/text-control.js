@@ -15,8 +15,7 @@
 import HTMLElement from "./element.js";
 import DOMException from "./dom-exception.js";
 import { Event, InputEvent, MouseEvent, SubmitEvent } from "./events.js";
-import { fire, moveFocus } from "./focus.js";
-import { cascadedValue } from "./style-sheets.js";
+import { fire, focusable, moveFocus } from "./focus.js";
 
 const MAX_LONG = 2147483647;
 const INPUT_TYPES = new Set(["hidden", "text", "search", "tel", "url", "email", "password", "date", "month", "week", "time",
@@ -68,17 +67,6 @@ function descendants(root) {
     if (node && node.children) for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
   }
   return out;
-}
-
-// Whether `element` is rendered: in the document, and neither it nor an ancestor is display: none. Only such an element
-// can be focused -- GDevelop hides a field that is off the screen with display: none.
-function rendered(element) {
-  const document = globalThis.document;
-  if (!document || typeof document.contains !== "function" || !document.contains(element)) return false;
-  for (let node = element; node && node.nodeType === 1; node = node.parentNode) {
-    if (String(cascadedValue(node, "display")).trim().toLowerCase() === "none") return false;
-  }
-  return true;
 }
 
 // ---- the platform keyboard -------------------------------------------------------------------------------------------
@@ -249,7 +237,9 @@ class TextControl extends HTMLElement {
   }
 
   focus() {
-    if (this.disabled || !rendered(this)) return;
+    // Only a control in the document, rendered and enabled (focus.js): GDevelop hides a field that is off the screen with
+    // display: none.
+    if (!focusable(this)) return;
     moveFocus(this);
   }
 

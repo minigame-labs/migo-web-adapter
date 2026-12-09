@@ -438,6 +438,12 @@ const FORM_CONTROLS = new Set(["button", "input", "select", "textarea"]);
 const DISABLEABLE = new Set([...FORM_CONTROLS, "optgroup", "option", "fieldset"]);
 const hasAttribute = (el, name) => typeof el.hasAttribute === "function" ? el.hasAttribute(name) : attributeOf(el, name) !== null;
 
+/// Whether `el` is a form control, option, optgroup or fieldset that is disabled -- by its attribute, an optgroup's or a
+/// fieldset's (HTML 4.10.18.5): what `:disabled` selects, and an element focus does not go to (focus.js).
+export function isActuallyDisabled(el) {
+  return DISABLEABLE.has(localName(el)) && actuallyDisabled(el);
+}
+
 function actuallyDisabled(el) {
   const type = localName(el);
   if (hasAttribute(el, "disabled")) return true;

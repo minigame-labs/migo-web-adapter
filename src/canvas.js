@@ -8,7 +8,7 @@ import { ClassList } from "./class-list.js";
 import { removeStyleAttribute, setStyleAttribute, styleAttribute, styleDeclaration } from "./css-style.js";
 import { childNodeMembers, insertAdjacentMembers, parentNodeMembers, selectorMembers, setTabIndex, tabIndexOf, treeAccessors } from "./element.js";
 import { boxOf } from "./layout.js";
-import { blurElement, moveFocus } from "./focus.js";
+import { blurElement, focusElement } from "./focus.js";
 import { datasetOf } from "./dataset.js";
 import { NamedNodeMap, forgetAttributeNode } from "./attributes.js";
 import { theScreen } from "./screen.js";
@@ -216,6 +216,6 @@ function installElementMembers(c) {
     },
     writable: true,
   });
-  define("focus", { value() { moveFocus(this); }, writable: true });
+  define("focus", { value() { focusElement(this); }, writable: true });
   define("blur", { value() { blurElement(this); }, writable: true });
 }

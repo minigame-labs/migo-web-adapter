@@ -14,6 +14,10 @@ globalThis.migo = {
     const listeners = new Map();
     return {
       width: 0, height: 0, getContext: () => ({}), toDataURL: () => "data:,",
+      // The runtime's canvas keeps its attributes as strings (engine 03_canvas.js).
+      setAttribute(name, value) { this["_attr_" + String(name).toLowerCase()] = String(value); },
+      getAttribute(name) { const v = this["_attr_" + String(name).toLowerCase()]; return v === undefined ? null : v; },
+      removeAttribute(name) { delete this["_attr_" + String(name).toLowerCase()]; },
       addEventListener(type, fn) { if (!listeners.has(type)) listeners.set(type, new Set()); listeners.get(type).add(fn); },
       removeEventListener(type, fn) { listeners.get(type)?.delete(fn); },
       dispatchEvent(event) { for (const fn of [...(listeners.get(event.type) || [])]) fn.call(this, event); return true; },
@@ -181,6 +185,9 @@ assert.equal(div.hasPointerCapture(9), false);
 assert.equal(canvas.nodeType, 1);
 assert.equal(canvas.tagName, "CANVAS");
 assert.equal(typeof canvas.focus, "function", "canvas.focus() exists: Babylon.js threw there and notified no pointer observer");
+canvas.focus();
+assert.equal(globalThis.document.activeElement, globalThis.document.body, "a canvas without a tabindex is not focusable");
+canvas.tabIndex = 1; // Babylon's engine.canvasTabIndex, which its input manager gives the canvas it attaches to
 canvas.focus();
 assert.equal(globalThis.document.activeElement, canvas, "focus() makes it the active element");
 canvas.blur();

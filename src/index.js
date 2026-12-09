@@ -70,6 +70,7 @@ import { wrapCreateImageBitmap } from "./image.js";
 import { Touch, touchList } from "./touch.js";
 import { createPointerBridge, installPointerCapture, pointerCaptureMethods } from "./pointer.js";
 import { activated, setActivated, setHovered } from "./pointer-state.js";
+import { focusForPress, focusGeneration } from "./focus.js";
 import { setScreen } from "./screen.js";
 
 if (!globalThis.__migoWebAdapterInjected) {
@@ -167,6 +168,8 @@ if (!globalThis.__migoWebAdapterInjected) {
   }, canvas);
   // A touch that is a tap leaves its element hovered once it lifts (pointer-state.js): one whose touchstart no listener
   // cancelled and that never went further from where it went down than Chromium's max_touch_move_in_pixels_for_click.
+  // It moves focus too (focus.js), as the mousedown Chromium makes of a tap does -- unless its pointerdown was cancelled,
+  // which stops that mousedown, or the host reports the press as a mouse too, whose mousedown moves it.
   const TAP_SLOP = 15;
   const _taps = new Map();
 
@@ -224,7 +227,13 @@ if (!globalThis.__migoWebAdapterInjected) {
         ...extra,
       });
       ev.timeStamp = src.timeStamp;
-      _emit(ev, _elementAt(src.x, src.y));
+      const target = _elementAt(src.x, src.y);
+      // A mousedown's default action moves focus (focus.js); a listener that cancels it keeps focus where it was. A
+      // mouse press's mousedown can go out well after its pointerdown -- the press waits to learn whether a touch comes
+      // with it -- and a focus() made in between (in pointerup, in the next frame: LayaAir focuses its text field from
+      // its frame loop) came, in a browser, after the mousedown's move, so it stands.
+      const late = type === "mousedown" && press && press.decision === "mouse" && focusGeneration() !== press.focusMark;
+      if (!_emit(ev, target) && type === "mousedown" && !late) focusForPress(target);
     }
     if (type === "mouseup") {
       // DOM fires `click` after `mouseup`, as part of the same press.
@@ -268,7 +277,7 @@ if (!globalThis.__migoWebAdapterInjected) {
     for (let i = 0; i < changed.length; i++) {
       const t = changed[i];
       if (type === "touchstart") {
-        _taps.set(t.identifier, { x: t.clientX, y: t.clientY, target: t.target, cancelled: !!prevented });
+        _taps.set(t.identifier, { x: t.clientX, y: t.clientY, target: t.target, cancelled: !!prevented, pointerPrevented: !!pointerPrevented });
         continue;
       }
       const tap = _taps.get(t.identifier);
@@ -276,7 +285,10 @@ if (!globalThis.__migoWebAdapterInjected) {
       if (Math.abs(tap.x - t.clientX) > TAP_SLOP || Math.abs(tap.y - t.clientY) > TAP_SLOP) tap.cancelled = true;
       if (type === "touchmove") continue;
       _taps.delete(t.identifier);
-      if (type === "touchend" && !tap.cancelled) setHovered(tap.target);
+      if (type !== "touchend" || tap.cancelled) continue;
+      setHovered(tap.target);
+      const mouseToo = _hostPairs === true || (_touchDown && _touchDown.paired) || _mousePointered.has(t.identifier);
+      if (!tap.pointerPrevented && !mouseToo) focusForPress(tap.target);
     }
     if (type === "touchend" || type === "touchcancel") {
       for (let i = 0; i < changed.length; i++) {
@@ -314,7 +326,8 @@ if (!globalThis.__migoWebAdapterInjected) {
     if (type === "mousedown" && !_press) {
       // A press that never got its touch had none: it goes as a mouse before this one.
       if (_undecided) _decide(_undecided, "mouse");
-      const press = { x: e.x, y: e.y, buttons: new Set(), pointerPrevented, touchPointers: pairedFirst, decision: undefined, held: [], timer: 0 };
+      // focusMark: focus as the pointerdown's listeners left it, which its mousedown moves (_deliverMouse).
+      const press = { x: e.x, y: e.y, buttons: new Set(), pointerPrevented, touchPointers: pairedFirst, decision: undefined, held: [], timer: 0, focusMark: focusGeneration() };
       _press = press;
       if (_touchDown && !_touchDown.paired && _near(_touchDown, e.x, e.y)) {
         // The finger came first.

@@ -16,7 +16,7 @@ import { reportException } from "./report.js";
 import { datasetOf } from "./dataset.js";
 import { NamedNodeMap, attributeNames, attributeNode, forgetAttributeNode, removeAttributeNode, setAttributeNode } from "./attributes.js";
 import { noteAttribute, noteChildList } from "./mutation-observer.js";
-import { blurElement, moveFocus } from "./focus.js";
+import { blurElement, focusElement } from "./focus.js";
 import { isStyleSheetLink, sheetFor, styleSheetsChanged } from "./style-sheets.js";
 
 // Browser boot pages commonly load the engine/game via a `<script src>` that
@@ -783,7 +783,7 @@ export default class HTMLElement extends Element {
   getAnimations() { return []; }
 
   // Focus decides where key events go (index.js, "Physical keyboard"): the element focused, else <body> (focus.js).
-  focus() { moveFocus(this); }
+  focus() { focusElement(this); }
   blur() { blurElement(this); }
   click() {}
 }

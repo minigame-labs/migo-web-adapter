@@ -6,8 +6,10 @@
 //
 // Contract:
 //  - With nothing focused, keydown / keypress / keyup target <body> and reach body, document and window listeners.
-//  - After canvas.focus(), they target the canvas, which hears them, and bubble on to document and window.
-//  - Element.focus() makes an element the target too; blur() hands focus back to <body>.
+//  - After canvas.focus(), they target the canvas, which hears them, and bubble on to document and window -- once the
+//    canvas has a tabindex, as Ebitengine and Godot give theirs; without one focus() does nothing (focus.js), as in
+//    Chromium, and keys stay with <body>.
+//  - Element.focus() makes an element with a tabindex the target too; blur() hands focus back to <body>.
 
 import assert from "node:assert/strict";
 
@@ -16,6 +18,10 @@ function fakeCanvas() {
   const listeners = new Map();
   return {
     width: 0, height: 0, style: {}, getContext: () => ({}),
+    // The runtime's canvas keeps its attributes as strings (engine 03_canvas.js).
+    setAttribute(name, value) { this["_attr_" + String(name).toLowerCase()] = String(value); },
+    getAttribute(name) { const v = this["_attr_" + String(name).toLowerCase()]; return v === undefined ? null : v; },
+    removeAttribute(name) { delete this["_attr_" + String(name).toLowerCase()]; },
     addEventListener(type, fn) { if (!listeners.has(type)) listeners.set(type, []); listeners.get(type).push(fn); },
     removeEventListener(type, fn) { const list = listeners.get(type) || []; const i = list.indexOf(fn); if (i >= 0) list.splice(i, 1); },
     dispatchEvent(ev) { for (const fn of [...(listeners.get(ev.type) || [])]) fn.call(this, ev); return !ev.defaultPrevented; },
@@ -57,6 +63,18 @@ const page = document.createElement("canvas");
 document.body.appendChild(page);
 const div = document.createElement("div");
 document.body.appendChild(div);
+
+check("a canvas or a div without a tabindex is not focused, and keys stay with <body>", () => {
+  page.focus();
+  div.focus();
+  assert.equal(document.activeElement, document.body);
+  const r = hear([["canvas", page], ["body", document.body]]);
+  keyDown(key({ key: "ArrowLeft", code: "ArrowLeft" }));
+  r.stop();
+  assert.deepEqual(r.heard, ["keydown@body:body"]);
+});
+page.tabIndex = 1; // Ebitengine's
+div.setAttribute("tabindex", "-1");
 
 check("with nothing focused, keys target <body> and reach body, document and window", () => {
   const r = hear([["body", document.body], ["document", document], ["window", globalThis]]);

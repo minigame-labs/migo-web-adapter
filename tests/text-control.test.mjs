@@ -201,6 +201,7 @@ document.body.appendChild(form);
   input.focus();
   keyboard.input({ value: "Dee" });
   const canvas = document.createElement("div");
+  canvas.tabIndex = 0; // focusable, as an engine makes its canvas (focus.js)
   document.body.appendChild(canvas);
   canvas.focus();
   assert.equal(document.activeElement, canvas);
