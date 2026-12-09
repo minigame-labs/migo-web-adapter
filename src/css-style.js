@@ -11,10 +11,20 @@
 //   cssText (read: the declarations; write: replaces them), length, item(i), [Symbol.iterator]
 //
 // A style says what was set on it; the cascade of the page's style sheets over it is style-sheets.js's.
+//
+// An element's `style` attribute is its declaration (CSSOM 6.7.1): setting the attribute sets the declarations, a change
+// through the declaration is the attribute's value when it is next read, and removing the attribute empties it.
+// styleAttribute / setStyleAttribute / removeStyleAttribute are that, for element.js and canvas.js.
 
 import { CSS_PROPERTIES } from "./css-properties.js";
 
 const priorities = new WeakMap();
+
+// The declarations a change was made through (a property set, setProperty, removeProperty, cssText): an element whose
+// style has been changed has a style attribute from then on, empty if the change emptied it.
+const changed = new WeakSet();
+// An element's style attribute as setAttribute last set it: [the text, the declarations' serialization just after].
+const attributeTexts = new WeakMap();
 
 const camel = (name) => name.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
 const kebab = (name) => name.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
@@ -73,6 +83,7 @@ export class CSSStyleDeclaration {
     const text = value === null || value === undefined ? "" : String(value);
     if (text === "") { this.removeProperty(name); return; }
     this[key] = text;
+    changed.add(this);
     const map = priorities.get(this);
     if (String(priority).toLowerCase() === "important") {
       (map || priorities.set(this, new Map()).get(this)).set(key, "important");
@@ -94,6 +105,7 @@ export class CSSStyleDeclaration {
   removeProperty(name) {
     const key = keyOf(name);
     const previous = this.getPropertyValue(name);
+    if (previous !== "") changed.add(this);
     delete this[key];
     const map = priorities.get(this);
     if (map) map.delete(key);
@@ -107,6 +119,7 @@ export class CSSStyleDeclaration {
   }
 
   set cssText(text) {
+    changed.add(this);
     for (const key of Object.keys(this)) delete this[key];
     priorities.delete(this);
     for (const [name, value, priority] of parseDeclarations(text)) this.setProperty(name, value, priority);
@@ -137,7 +150,10 @@ for (const listed of CSS_PROPERTIES) {
   if (!Object.prototype.hasOwnProperty.call(CSSStyleDeclaration.prototype, key)) {
     Object.defineProperty(CSSStyleDeclaration.prototype, key, {
       get() { return ""; },
-      set(value) { Object.defineProperty(this, key, { value, writable: true, enumerable: true, configurable: true }); },
+      set(value) {
+        Object.defineProperty(this, key, { value, writable: true, enumerable: true, configurable: true });
+        changed.add(this);
+      },
       configurable: true,
     });
   }
@@ -149,6 +165,36 @@ for (const listed of CSS_PROPERTIES) {
       configurable: true,
     });
   }
+}
+
+/// The value of `element`'s style attribute, null when it has none. The text setAttribute gave it while its declarations
+/// are still the ones that text made (Chromium keeps `color:red` as written), else their serialization -- `color: red;`
+/// once `style.color` was set, and "" once a change emptied them: as Chromium, which writes the attribute back from the
+/// declarations when it is read. A property set after the first one on the same name is a plain write the adapter does
+/// not see, so it is the serialization that tells whether the text still stands.
+export function styleAttribute(element) {
+  const style = element.style;
+  const css = style instanceof CSSStyleDeclaration ? style.cssText : "";
+  const set = attributeTexts.get(element);
+  if (set) return set[1] === css ? set[0] : css;
+  return css !== "" || (style instanceof CSSStyleDeclaration && changed.has(style)) ? css : null;
+}
+
+/// setAttribute("style", text): the declarations `text` parses to, and the text kept as the attribute's value.
+export function setStyleAttribute(element, text) {
+  const style = element.style;
+  if (!(style instanceof CSSStyleDeclaration)) return;
+  style.cssText = text;
+  attributeTexts.set(element, [String(text), style.cssText]);
+}
+
+/// removeAttribute("style"): no declarations and no attribute, until the style is changed again.
+export function removeStyleAttribute(element) {
+  attributeTexts.delete(element);
+  const style = element.style;
+  if (!(style instanceof CSSStyleDeclaration)) return;
+  style.cssText = "";
+  changed.delete(style);
 }
 
 /// A CSSStyleDeclaration holding what `existing` (a plain style object, or nothing) holds.

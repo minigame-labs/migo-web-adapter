@@ -3,7 +3,7 @@
 // appendChild / removeChild / parentNode during canvas setup. We track
 // parent + children just well enough to make those calls non-throwing.
 
-import { CSSStyleDeclaration } from "./css-style.js";
+import { CSSStyleDeclaration, removeStyleAttribute, setStyleAttribute, styleAttribute } from "./css-style.js";
 import { pointerCaptureMethods } from "./pointer.js";
 import { ClassList } from "./class-list.js";
 import { byTagName, byClassName, byId, queryAll, queryFirst, matches, closest } from "./query.js";
@@ -592,6 +592,44 @@ export const insertAdjacentMembers = {
   },
 };
 
+// `tabIndex` (HTML 6.6.3): the `tabindex` attribute by the rules for parsing integers -- ASCII whitespace, a sign,
+// digits, and whatever follows them ignored (`3px` is 3) -- when that parses to a long, else the element's default: 0
+// for the kinds a browser focuses by default, -1 for any other. Set, it writes the attribute, the value converted as
+// WebIDL converts a long (2.7 is 2, NaN is 0, 2 ** 32 + 3 is 3; a BigInt or a Symbol is a TypeError). Values as
+// Chromium 153 reads them; Babylon.js gives its canvas `canvasTabIndex` unless the canvas has one, and Godot, Kaplay,
+// PixiJS 8 and Phaser set theirs.
+const FOCUSED_BY_DEFAULT = new Set(["A", "AREA", "BUTTON", "FRAME", "IFRAME", "INPUT", "OBJECT", "SELECT", "TEXTAREA"]);
+
+/// The `tabindex` attribute's value as an integer, or null when it has none or it does not parse to a long.
+export function tabindexValue(element) {
+  const text = typeof element.getAttribute === "function" ? element.getAttribute("tabindex") : null;
+  if (text === null || text === undefined) return null;
+  const match = /^[\t\n\f\r ]*([+-]?\d+)/.exec(String(text));
+  if (!match) return null;
+  const value = Number(match[1]);
+  return value >= -2147483648 && value <= 2147483647 ? value + 0 : null; // + 0: `-0` reads 0
+}
+
+/// `element.tabIndex`.
+export function tabIndexOf(element) {
+  const value = tabindexValue(element);
+  if (value !== null) return value;
+  const tag = String(element.tagName || "").toUpperCase();
+  if (FOCUSED_BY_DEFAULT.has(tag)) return 0;
+  // A <summary> that is its <details>'s summary: the first <summary> child of one.
+  const parent = element.parentNode;
+  if (tag === "SUMMARY" && parent && String(parent.tagName || "").toUpperCase() === "DETAILS") {
+    const first = (parent.children || []).find((child) => String(child.tagName || "").toUpperCase() === "SUMMARY");
+    if (first === element) return 0;
+  }
+  return -1;
+}
+
+/// `element.tabIndex = value`.
+export function setTabIndex(element, value) {
+  element.setAttribute("tabindex", String(+value | 0));
+}
+
 // Where an element keeps its CSSStyleDeclaration, behind the `style` accessor.
 const STYLE = Symbol("style");
 
@@ -619,6 +657,9 @@ export class Element extends Node {
 
   // Its data-* attributes (dataset.js).
   get dataset() { return this._dataset || (this._dataset = datasetOf(this)); }
+
+  get tabIndex() { return tabIndexOf(this); }
+  set tabIndex(value) { setTabIndex(this, value); }
 }
 
 // DocumentFragment (DOM 4.7): a node with no parent that holds others until it is inserted, when its children are moved
@@ -687,13 +728,15 @@ export default class HTMLElement extends Element {
     styleSheetsChanged();
     if (key === "class") this.className = text;
     else if (key === "id") this.id = text;
-    else if (key === "style") this.style.cssText = text;
+    else if (key === "style") setStyleAttribute(this, text);
     else if (/^[a-z_$][a-z0-9_$]*$/.test(key) && !reflectedByAccessor(this, key)) this[key] = text;
     if (key === "href" && this.tagName === "BASE" && this.parentNode) maybeSetBase(this);
     if ((key === "href" || key === "rel") && this.tagName === "LINK" && this.parentNode) maybeLoadStyleSheet(this);
   }
   getAttribute(name) {
     const key = String(name).toLowerCase();
+    // The declarations' serialization once they were changed through `style` (css-style.js).
+    if (key === "style") return styleAttribute(this);
     if (this._attrs && this._attrs.has(key)) return this._attrs.get(key);
     if (key === "id") return this.id ? String(this.id) : null;
     if (key === "class") return this.className ? String(this.className) : null;
@@ -708,6 +751,7 @@ export default class HTMLElement extends Element {
     styleSheetsChanged();
     if (key === "class") this.className = "";
     else if (key === "id") this.id = "";
+    else if (key === "style") removeStyleAttribute(this);
     else if (/^[a-z_$][a-z0-9_$]*$/.test(key) && !reflectedByAccessor(this, key)) delete this[key];
   }
   hasAttribute(name) { return this.getAttribute(name) !== null; }

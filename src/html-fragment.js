@@ -136,7 +136,12 @@ export function parseHtmlFragment(html, document, appendChildTo = (parent, child
 const escapeText = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\u00a0/g, "&nbsp;");
 const escapeAttribute = (text) => String(text).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/\u00a0/g, "&nbsp;");
 
+// An element's attributes as getAttributeNames and getAttribute answer -- the style a script changed through `style`, the
+// runtime canvas's and image's own -- else the ones it was given.
 function attributesOf(element) {
+  if (typeof element.getAttributeNames === "function" && typeof element.getAttribute === "function") {
+    return element.getAttributeNames().map((name) => ` ${name}="${escapeAttribute(element.getAttribute(name) ?? "")}"`).join("");
+  }
   const pairs = element._attrs instanceof Map ? [...element._attrs] : [];
   const named = new Set(pairs.map(([name]) => name));
   // Set as properties rather than through setAttribute: what a script most often does with these two.

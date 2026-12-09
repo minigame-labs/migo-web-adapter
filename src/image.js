@@ -7,7 +7,8 @@ import { resolveBlobURL, blobToDataURL } from "./blob-url.js";
 import { withinPackage } from "./origin.js";
 import { hostImages } from "./image-registry.js";
 import { datasetOf } from "./dataset.js";
-import { selectorMembers } from "./element.js";
+import { NamedNodeMap, forgetAttributeNode } from "./attributes.js";
+import { selectorMembers, setTabIndex, tabIndexOf } from "./element.js";
 
 function interceptBlobSources(image) {
   const proto = Object.getPrototypeOf(image);
@@ -57,6 +58,9 @@ function installElementMembers(image) {
   define("parentElement", { get() { return this.parentNode || null; } });
   define("dataset", { get() { return this._dataset || (this._dataset = datasetOf(this)); } });
   define("className", { value: "", writable: true });
+  // The `tabindex` attribute, -1 without one (element.js), and the attributes as Attr nodes (attributes.js).
+  define("tabIndex", { get() { return tabIndexOf(this); }, set(value) { setTabIndex(this, value); } });
+  define("attributes", { get() { return this._attributeMap || (this._attributeMap = new NamedNodeMap(this)); } });
   for (const [name, value] of Object.entries(selectorMembers)) define(name, { value, writable: true });
   define("setAttribute", {
     value(name, value) {
@@ -84,6 +88,7 @@ function installElementMembers(image) {
   define("removeAttribute", {
     value(name) {
       const key = String(name).toLowerCase();
+      forgetAttributeNode(this, key, this.getAttribute(key));
       attributes.delete(key);
       if (key === "id") this.id = "";
       else if (key === "class") this.className = "";

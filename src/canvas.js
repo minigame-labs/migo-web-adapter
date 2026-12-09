@@ -5,11 +5,12 @@
 
 import { installPointerCapture } from "./pointer.js";
 import { ClassList } from "./class-list.js";
-import { styleDeclaration } from "./css-style.js";
-import { childNodeMembers, insertAdjacentMembers, parentNodeMembers, selectorMembers, treeAccessors } from "./element.js";
+import { removeStyleAttribute, setStyleAttribute, styleAttribute, styleDeclaration } from "./css-style.js";
+import { childNodeMembers, insertAdjacentMembers, parentNodeMembers, selectorMembers, setTabIndex, tabIndexOf, treeAccessors } from "./element.js";
 import { boxOf } from "./layout.js";
 import { blurElement, moveFocus } from "./focus.js";
 import { datasetOf } from "./dataset.js";
+import { NamedNodeMap, forgetAttributeNode } from "./attributes.js";
 import { theScreen } from "./screen.js";
 import { cascadedValue, styleSheetsChanged } from "./style-sheets.js";
 
@@ -75,7 +76,7 @@ function reflectAttributes(c) {
       const text = String(value);
       if (key === "id") this.id = text;
       else if (key === "class") this.className = text;
-      else if (key === "style" && this.style && "cssText" in this.style) this.style.cssText = text;
+      else if (key === "style") setStyleAttribute(this, text);
       set.call(this, name, value);
       names.add(key);
       styleSheetsChanged();
@@ -88,7 +89,8 @@ function reflectAttributes(c) {
       const key = String(name).toLowerCase();
       if (key === "id" && this.id) return String(this.id);
       if (key === "class" && this.className) return String(this.className);
-      if (key === "style" && this.style && this.style.cssText) return this.style.cssText;
+      // The declarations' serialization once they were changed through `style` (css-style.js).
+      if (key === "style") return styleAttribute(this);
       return get.call(this, name);
     },
   });
@@ -98,9 +100,10 @@ function reflectAttributes(c) {
       writable: true,
       value(name) {
         const key = String(name).toLowerCase();
+        forgetAttributeNode(this, key, this.getAttribute(key));
         if (key === "id") this.id = "";
         else if (key === "class") this.className = "";
-        else if (key === "style" && this.style && "cssText" in this.style) this.style.cssText = "";
+        else if (key === "style") removeStyleAttribute(this);
         remove.call(this, name);
         names.delete(key);
         styleSheetsChanged();
@@ -112,9 +115,11 @@ function reflectAttributes(c) {
     writable: true,
     value() {
       const listed = [...names];
-      for (const [name, present] of [["id", this.id], ["class", this.className], ["style", this.style && this.style.cssText]]) {
+      for (const [name, present] of [["id", this.id], ["class", this.className]]) {
         if (present && !names.has(name)) listed.unshift(name);
       }
+      // Last when only a change through `style` made it, as for an element (attributes.js).
+      if (!names.has("style") && styleAttribute(this) !== null) listed.push("style");
       return listed;
     },
   });
@@ -148,7 +153,10 @@ function installElementMembers(c) {
   define(Symbol.toStringTag, { value: "HTMLCanvasElement" });
   define("tagName", { value: "CANVAS", writable: true });
   define("nodeName", { value: "CANVAS", writable: true });
-  define("tabIndex", { value: -1, writable: true });
+  // The `tabindex` attribute, -1 without one (element.js): Babylon.js gives the canvas its own unless it has one.
+  define("tabIndex", { get() { return tabIndexOf(this); }, set(value) { setTabIndex(this, value); } });
+  // Its attributes as Attr nodes (attributes.js), as any element's.
+  define("attributes", { get() { return this._attributeMap || (this._attributeMap = new NamedNodeMap(this)); } });
   define("offsetLeft", { value: 0, writable: true });
   define("offsetTop", { value: 0, writable: true });
   define("offsetParent", { value: null, writable: true });
