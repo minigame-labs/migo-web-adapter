@@ -14,13 +14,22 @@ import DOMException from "./dom-exception.js";
 
 const INDEX = /^(?:0|[1-9]\d*)$/;
 
-/// An element's attribute names, in the order the map lists them.
+/// An element's attribute names, in the order the map lists them; `style` last when only a change through the element's
+/// style made it (Chromium writes that attribute when it is read, after the ones set before).
 export function attributeNames(element) {
   const names = element._attrs ? [...element._attrs.keys()] : [];
   for (const reflected of ["class", "id"]) {
     if (!names.includes(reflected) && element.getAttribute(reflected) !== null) names.unshift(reflected);
   }
+  if (!names.includes("style") && typeof element.getAttribute === "function" && element.getAttribute("style") !== null) {
+    names.push("style");
+  }
   return names;
+}
+
+/// The names an element answers getAttributeNames with: the runtime's canvas and image keep theirs themselves.
+export function namesOf(element) {
+  return typeof element.getAttributeNames === "function" ? element.getAttributeNames() : attributeNames(element);
 }
 
 export class Attr {
@@ -132,10 +141,10 @@ export class NamedNodeMap {
     });
   }
 
-  get length() { return attributeNames(this._element).length; }
+  get length() { return namesOf(this._element).length; }
 
   item(index) {
-    const name = attributeNames(this._element)[index >>> 0];
+    const name = namesOf(this._element)[index >>> 0];
     return name === undefined ? null : attributeNode(this._element, name);
   }
 
@@ -153,7 +162,7 @@ export class NamedNodeMap {
   }
 
   *[Symbol.iterator]() {
-    for (const name of attributeNames(this._element)) yield attributeNode(this._element, name);
+    for (const name of namesOf(this._element)) yield attributeNode(this._element, name);
   }
 
   get [Symbol.toStringTag]() { return "NamedNodeMap"; }
