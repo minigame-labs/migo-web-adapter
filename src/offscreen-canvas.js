@@ -5,6 +5,7 @@
 // convertToBlob, which a canvas element's surface does not. transferToImageBitmap is left absent: an ImageBitmap here is
 // made asynchronously (createImageBitmap), and `'transferToImageBitmap' in canvas` stays honest.
 import { Blob } from "./blob.js";
+import { installPageWebGLDefaults } from "./webgl-defaults.js";
 
 const OFFSCREEN = Symbol("OffscreenCanvas");
 
@@ -43,6 +44,8 @@ export class OffscreenCanvas {
     canvas.width = w;
     canvas.height = h;
     Object.defineProperty(canvas, OFFSCREEN, { value: true });
+    // Its WebGL contexts are a page's, as an element's are (webgl-defaults.js).
+    installPageWebGLDefaults(canvas);
     Object.defineProperty(canvas, Symbol.toStringTag, { value: "OffscreenCanvas", configurable: true });
     if (typeof canvas.convertToBlob !== "function") {
       Object.defineProperty(canvas, "convertToBlob", { value: convertToBlob, configurable: true, writable: true });

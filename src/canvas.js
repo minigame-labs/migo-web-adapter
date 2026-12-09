@@ -13,6 +13,7 @@ import { datasetOf } from "./dataset.js";
 import { NamedNodeMap, forgetAttributeNode } from "./attributes.js";
 import { theScreen } from "./screen.js";
 import { cascadedValue, styleSheetsChanged } from "./style-sheets.js";
+import { installPageWebGLDefaults } from "./webgl-defaults.js";
 
 export default function Canvas() {
   if (typeof migo.createCanvas !== "function") {
@@ -33,6 +34,8 @@ export default function Canvas() {
     c.removeEventListener = () => {};
     c.dispatchEvent = () => {};
   }
+  // Its WebGL contexts are a page's: antialiased unless the page says otherwise (webgl-defaults.js).
+  installPageWebGLDefaults(c);
   // Pointer capture is bookkeeping here (every event goes to the one canvas) but engines call it.
   installPointerCapture(c);
   installElementMembers(c);
