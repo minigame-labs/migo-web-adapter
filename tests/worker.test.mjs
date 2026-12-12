@@ -166,6 +166,21 @@ assert.match(failed.message, /boom/);
   assert.equal(typeof globalThis.WorkerGlobalScope, "undefined", "and a worker having run leaves the page without it");
 }
 
+// `self.location` is a WorkerLocation with an origin: a blob: URL's is the page's, a package script's its own, a data: URL's
+// "null". MapLibre posts every message stamped with `location.origin` and drops a received one whose stamp differs.
+{
+  const where = (source, options) => nextMessage(new Worker(source, options)).then((event) => event.data);
+  const body = `postMessage({ href: String(location), origin: location.origin, protocol: location.protocol, pathname: location.pathname, search: location.search, hash: location.hash, host: location.host, tag: Object.prototype.toString.call(location) });`;
+  const blobSeen = await where(createObjectURL(new Blob([body])));
+  assert.equal(blobSeen.origin, "https://game", "a blob URL made by the page has the page's origin");
+  assert.equal(blobSeen.protocol, "blob:");
+  assert.equal(blobSeen.tag, "[object WorkerLocation]");
+  assert.ok(blobSeen.href.startsWith("blob:"));
+  const dataSeen = await where("data:text/javascript," + encodeURIComponent(body));
+  assert.equal(dataSeen.origin, "null", "a data URL's origin is opaque");
+  assert.equal(dataSeen.protocol, "data:");
+}
+
 // importScripts runs another readable script in the same scope.
 const lib = createObjectURL(new Blob(["self.double = (n) => n * 2;"]));
 const importer = new Worker("data:text/javascript," + encodeURIComponent(`importScripts(${JSON.stringify(lib)}); onmessage = (e) => postMessage(double(e.data));`));

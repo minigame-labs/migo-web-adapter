@@ -19,7 +19,7 @@
 
 import { resolveBlobURL } from "./blob-url.js";
 import { decodeDataUrl, packagePath } from "./resource.js";
-import { withinPackage } from "./origin.js";
+import { BASE_URI, ORIGIN, withinPackage } from "./origin.js";
 import EventTarget from "./event-target.js";
 import { cloneMessage } from "./message-channel.js";
 
@@ -77,6 +77,43 @@ function fire(target, event) {
     try { handler.call(target, event); } catch (error) { target._reportException(error); }
   }
   target.dispatchEvent(event);
+}
+
+// A worker's `self.location` (HTML 10.2, WorkerLocation): the URL its script was made from, absolute -- a relative one is
+// resolved against the document's base -- with its parts. Its `origin` is the page's for a blob: URL (made by this page)
+// and for a script of the package, and "null" for a data: URL, as in a browser. MapLibre stamps each message it posts with
+// `location.origin` and drops any it receives whose origin is not its own: its worker had no origin, so it dropped every
+// message the page sent, and no source ever loaded.
+class WorkerLocation {
+  constructor(href) {
+    const text = String(href);
+    const absolute = /^[a-z][a-z0-9+.-]*:/i.test(text) ? text : BASE_URI + text.replace(/^\/+/, "");
+    let url = null;
+    try { url = new URL(absolute); } catch (_) { /* a URL the runtime's parser refuses keeps only its href and protocol */ }
+    const protocol = url ? url.protocol : (/^[a-z][a-z0-9+.-]*:/i.exec(absolute) || [""])[0].toLowerCase();
+    this._parts = {
+      href: absolute,
+      protocol,
+      origin: protocol === "blob:" ? ORIGIN : protocol === "data:" || !url ? "null" : url.origin,
+      host: url ? url.host : "",
+      hostname: url ? url.hostname : "",
+      port: url ? url.port : "",
+      pathname: url ? url.pathname : "",
+      search: url ? url.search : "",
+      hash: url ? url.hash : "",
+    };
+  }
+  get href() { return this._parts.href; }
+  get origin() { return this._parts.origin; }
+  get protocol() { return this._parts.protocol; }
+  get host() { return this._parts.host; }
+  get hostname() { return this._parts.hostname; }
+  get port() { return this._parts.port; }
+  get pathname() { return this._parts.pathname; }
+  get search() { return this._parts.search; }
+  get hash() { return this._parts.hash; }
+  toString() { return this._parts.href; }
+  get [Symbol.toStringTag]() { return "WorkerLocation"; }
 }
 
 // WorkerGlobalScope and DedicatedWorkerGlobalScope (HTML 10.2): the interfaces of a worker's global object. Only a worker has
@@ -169,7 +206,7 @@ export default class Worker extends EventTarget {
     scope.WorkerGlobalScope = WorkerGlobalScope;
     scope.DedicatedWorkerGlobalScope = DedicatedWorkerGlobalScope;
     scope.name = typeof worker._name === "string" ? worker._name : "";
-    scope.location = { href, toString() { return href; } };
+    scope.location = new WorkerLocation(href);
     scope.navigator = globalThis.navigator;
     scope.postMessage = (message, transfer) => {
       const data = cloneMessage(message, transfer);
