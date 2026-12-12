@@ -26,6 +26,19 @@ assert.ok(document instanceof HTMLDocument && document instanceof Document);
 assert.ok(document instanceof Node && document instanceof EventTarget);
 assert.ok(HTMLDocument.prototype instanceof Document && Document.prototype instanceof Node);
 assert.ok(!(document.body instanceof Document), "an element is no document");
+// ShadowRoot: published, a DocumentFragment, never constructible and never what a node's root is -- there is no shadow DOM
+// here, and Cesium asks `getRootNode() instanceof ShadowRoot` while its widget is built.
+assert.equal(typeof ShadowRoot, "function", "ShadowRoot is published");
+assert.ok(ShadowRoot.prototype instanceof DocumentFragment);
+assert.throws(() => new ShadowRoot(), TypeError, "Illegal constructor");
+{
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  assert.ok(!(host.getRootNode() instanceof ShadowRoot), "an attached element's root is the document");
+  assert.ok(!(document.createElement("span").getRootNode() instanceof ShadowRoot), "a detached element's root is the element");
+  assert.ok(!(document.createDocumentFragment() instanceof ShadowRoot), "a fragment is no shadow root");
+  assert.equal(host.attachShadow, undefined, "no shadow DOM is claimed");
+}
 assert.equal(document.nodeType, 9, "DOCUMENT_NODE");
 assert.equal(document.nodeName, "#document");
 assert.throws(() => new HTMLDocument(), TypeError, "HTMLDocument has no constructor");
