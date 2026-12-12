@@ -341,6 +341,21 @@ function parserErrorDocument(message) {
 
 const XML_TYPES = new Set(["text/xml", "application/xml", "application/xhtml+xml", "image/svg+xml"]);
 
+/// The XML `string` is, as a document, or null where it is not well-formed: what an XMLHttpRequest's document response is
+/// when a browser's XML parser fails (DOMParser answers the same text with a `<parsererror>` document). The HTML a request
+/// may name is not parsed here, as DOMParser's `text/html` is not.
+export function parseXMLDocument(string, mime = "text/xml") {
+  let doc;
+  try {
+    doc = parseXML(String(string));
+  } catch (error) {
+    if (error instanceof XMLParseError) return null;
+    throw error;
+  }
+  doc.contentType = mime;
+  return doc;
+}
+
 export class DOMParser {
   parseFromString(string, type) {
     const mime = String(type).toLowerCase();

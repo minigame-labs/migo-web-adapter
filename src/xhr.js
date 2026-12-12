@@ -11,6 +11,7 @@ import { TextDecoder } from "./text-codec.js";
 import { Blob } from "./blob.js";
 import { loadResource, statusText } from "./resource.js";
 import { FormData, encodeFormData } from "./form-data.js";
+import { parseXMLDocument } from "./dom-parser.js";
 
 const UNSENT = 0, OPENED = 1, HEADERS_RECEIVED = 2, LOADING = 3, DONE = 4;
 
@@ -31,6 +32,8 @@ export default class XMLHttpRequest extends EventTarget {
     this._load = null;
     this._responseHeaders = {};
     this._mimeOverride = null;
+    this._received = null; // what the response is read from: its text and final MIME type, for responseXML
+    this._document = undefined; // the response as a Document, made when it is first read
 
     this.readyState = UNSENT;
     this.status = 0;
@@ -81,6 +84,8 @@ export default class XMLHttpRequest extends EventTarget {
     this.response = "";
     this.responseText = "";
     this.responseURL = "";
+    this._received = null;
+    this._document = undefined;
     this._setReady(OPENED);
   }
 
@@ -178,6 +183,9 @@ export default class XMLHttpRequest extends EventTarget {
       let label = charsetOf(contentType);
       try { return new TextDecoder(label).decode(res.body); } catch (_) { return new TextDecoder("utf-8").decode(res.body); }
     };
+    const mime = contentType.split(";")[0].trim().toLowerCase();
+    // The "final MIME type" of the XHR standard: the override or the Content-Type, text/xml when there is neither.
+    this._received = { text: decodeText, mime: mime || "text/xml" };
     switch (this.responseType) {
       case "arraybuffer":
         this.response = res.body;
@@ -193,13 +201,34 @@ export default class XMLHttpRequest extends EventTarget {
         break;
       }
       case "document":
-        this.response = null;
         this.responseText = "";
+        this.response = this._responseDocument();
         break;
       default:
         this.responseText = decodeText();
         this.response = this.responseText;
     }
+  }
+
+  // The response as a Document (XHR standard, "document response"): the bytes parsed as XML when the final MIME type is an
+  // XML one (text/xml, application/xml, or one ending in +xml), null when the XML is not well-formed. An HTML type is null
+  // too: this adapter has no HTML document parser (DOMParser's text/html throws for the same reason), and with the default
+  // response type the standard answers null for HTML in any case.
+  _responseDocument() {
+    if (this._document !== undefined) return this._document;
+    const received = this._received;
+    let document = null;
+    if (received && /^(text\/xml|application\/xml|[^\s;]+\+xml)$/.test(received.mime)) {
+      document = parseXMLDocument(received.text(), received.mime);
+    }
+    return (this._document = document);
+  }
+
+  get responseXML() {
+    if (this.responseType !== "" && this.responseType !== "document") {
+      throw exception(`Failed to read the 'responseXML' property from 'XMLHttpRequest': The value is only accessible if the object's 'responseType' is '' or 'document' (was '${this.responseType}').`, "InvalidStateError");
+    }
+    return this.readyState === DONE ? this._responseDocument() : null;
   }
 
   _fail(failure) {
