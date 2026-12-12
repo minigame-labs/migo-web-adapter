@@ -48,4 +48,34 @@ image.setAttribute("id", "logo");
 assert.equal(image.id, "logo");
 image.removeAttribute("id");
 assert.equal(image.id, "");
+
+// `style` is a CSSStyleDeclaration, as an element's is, and the style attribute is its text. Cesium's navigation help
+// sets `img.style.width = "25px"` on the icons it makes; the host image had no style and the Viewer's constructor threw.
+{
+  const icon = new Image();
+  assert.ok(icon.style, "an image has a style");
+  icon.style.width = "25px";
+  icon.style.height = "25px";
+  assert.equal(icon.style.width, "25px");
+  assert.equal(icon.style.getPropertyValue("height"), "25px");
+  assert.equal(icon.getAttribute("style"), "width: 25px; height: 25px;", "the style attribute is the declarations' text");
+  assert.ok(icon.getAttributeNames().includes("style"));
+  icon.style = "opacity: 0.5";
+  assert.equal(icon.style.opacity, "0.5", "assigning a string sets the declarations (PutForwards=cssText)");
+  assert.equal(icon.style.width, "", "and replaces them");
+  icon.setAttribute("style", "left: 3px");
+  assert.equal(icon.style.left, "3px", "setAttribute('style') sets them");
+  assert.equal(icon.getAttribute("style"), "left: 3px", "the text as it was set");
+  const copy = icon.cloneNode(true);
+  assert.equal(copy.style.left, "3px", "a copy keeps the style");
+  assert.notEqual(copy.style, icon.style);
+  icon.removeAttribute("style");
+  assert.equal(icon.getAttribute("style"), null);
+  assert.equal(icon.style.left, "", "removing the attribute empties the declarations");
+  assert.ok(!icon.getAttributeNames().includes("style"));
+  const fresh = new Image();
+  assert.equal(fresh.getAttribute("style"), null, "an image nothing styled has no style attribute");
+  assert.equal(fresh.style, fresh.style, "the declaration is the same object each time");
+}
+
 console.log("image-element: ok");

@@ -9,6 +9,7 @@ import { hostImages } from "./image-registry.js";
 import { datasetOf } from "./dataset.js";
 import { NamedNodeMap, forgetAttributeNode } from "./attributes.js";
 import { childNodeMembers, selectorMembers, setTabIndex, tabIndexOf, treeAccessors } from "./element.js";
+import { removeStyleAttribute, setStyleAttribute, styleAttribute, styleDeclaration } from "./css-style.js";
 import { blurElement, focusElement } from "./focus.js";
 
 function interceptBlobSources(image) {
@@ -59,6 +60,13 @@ function installElementMembers(image) {
   define("parentElement", { get() { return this.parentNode || null; } });
   define("dataset", { get() { return this._dataset || (this._dataset = datasetOf(this)); } });
   define("className", { value: "", writable: true });
+  // `style`, a CSSStyleDeclaration, and assigning a string to it sets its declarations (`[PutForwards=cssText]`), as an
+  // element's does. Cesium's navigation help sizes the icons it puts in it with `img.style.width = "25px"`, which threw
+  // on the host image and left the Viewer without its toolbar.
+  define("style", {
+    get() { return this._style || (this._style = styleDeclaration()); },
+    set(value) { this.style.cssText = value === null ? "" : String(value); },
+  });
   // The `tabindex` attribute, -1 without one (element.js), and the attributes as Attr nodes (attributes.js).
   define("tabIndex", { get() { return tabIndexOf(this); }, set(value) { setTabIndex(this, value); } });
   define("attributes", { get() { return this._attributeMap || (this._attributeMap = new NamedNodeMap(this)); } });
@@ -80,16 +88,20 @@ function installElementMembers(image) {
       else if (key === "id") this.id = text;
       else if (key === "class") this.className = text;
       else if (key === "crossorigin") this.crossOrigin = text;
+      else if (key === "style") setStyleAttribute(this, text);
     },
     writable: true,
   });
   define("getAttribute", {
     value(name) {
       const key = String(name).toLowerCase();
+      // The declarations' own text, which a change through `style` moves (css-style.js).
+      if (key === "style") return styleAttribute(this);
       if (attributes.has(key)) return attributes.get(key);
       if (key === "src" && this.src) return String(this.src);
       if (key === "id" && this.id) return String(this.id);
       if (key === "class" && this.className) return String(this.className);
+      if (key === "style") return styleAttribute(this);
       return null;
     },
     writable: true,
@@ -101,11 +113,19 @@ function installElementMembers(image) {
       attributes.delete(key);
       if (key === "id") this.id = "";
       else if (key === "class") this.className = "";
+      else if (key === "style") removeStyleAttribute(this);
     },
     writable: true,
   });
   define("hasAttribute", { value(name) { return this.getAttribute(name) !== null; }, writable: true });
-  define("getAttributeNames", { value() { return [...attributes.keys()]; }, writable: true });
+  define("getAttributeNames", {
+    value() {
+      const names = [...attributes.keys()].filter((key) => key !== "style");
+      // Where it stood when it was set, else last, as a change through `style` makes it (attributes.js).
+      return styleAttribute(this) === null ? names : [...names, "style"];
+    },
+    writable: true,
+  });
   // Node.cloneNode (DOM 4.4): a new image with its attributes -- the src, id, class and crossOrigin a page set as
   // properties are attributes in a browser -- which loads its source as any image does. An image has no children, so
   // a deep copy is the same; element.js copies one inside a subtree this way.
@@ -116,6 +136,8 @@ function installElementMembers(image) {
       if (!attributes.has("id") && this.id) copy.id = this.id;
       if (!attributes.has("class") && this.className) copy.className = this.className;
       if (!attributes.has("crossorigin") && this.crossOrigin != null) copy.crossOrigin = this.crossOrigin;
+      const css = styleAttribute(this);
+      if (css !== null) copy.setAttribute("style", css);
       const src = this.getAttribute("src");
       if (src !== null) copy.setAttribute("src", src);
       return copy;
