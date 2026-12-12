@@ -14,7 +14,10 @@ import { BASE_URI, setDocumentBase, withinPackage } from "./origin.js";
 import { parseHtmlFragment, serializeChildren } from "./html-fragment.js";
 import { reportException } from "./report.js";
 import { datasetOf } from "./dataset.js";
-import { NamedNodeMap, attributeNames, attributeNode, forgetAttributeNode, removeAttributeNode, setAttributeNode } from "./attributes.js";
+import {
+  NamedNodeMap, attributeNames, attributeNode, copyAttributeNamespaces, forgetAttributeNamespace, forgetAttributeNode,
+  getAttributeNS, hasAttributeNS, removeAttributeNS, removeAttributeNode, setAttributeNS, setAttributeNode,
+} from "./attributes.js";
 import { noteAttribute, noteChildList } from "./mutation-observer.js";
 import { blurElement, focusElement } from "./focus.js";
 import { isStyleSheetLink, sheetFor, styleSheetsChanged } from "./style-sheets.js";
@@ -372,6 +375,7 @@ function copyOf(node) {
   }
   const copy = new node.constructor(node.tagName);
   for (const name of attributeNames(node)) copy.setAttribute(name, node.getAttribute(name));
+  copyAttributeNamespaces(node, copy);
   if (node.style && copy.style && node.style.cssText !== copy.style.cssText) copy.style.cssText = node.style.cssText;
   return copy;
 }
@@ -756,6 +760,7 @@ export default class HTMLElement extends Element {
     const key = String(name).toLowerCase();
     const old = this.getAttribute(key);
     forgetAttributeNode(this, key, old);
+    forgetAttributeNamespace(this, key);
     if (this._attrs) this._attrs.delete(key);
     if (old !== null) noteAttribute(this, key, old);
     styleSheetsChanged();
@@ -765,6 +770,11 @@ export default class HTMLElement extends Element {
     else if (/^[a-z_$][a-z0-9_$]*$/.test(key) && !reflectedByAccessor(this, key)) delete this[key];
   }
   hasAttribute(name) { return this.getAttribute(name) !== null; }
+  // DOM 4.9's namespaced forms (attributes.js).
+  setAttributeNS(namespace, qualifiedName, value) { setAttributeNS(this, namespace, qualifiedName, value); }
+  getAttributeNS(namespace, localName) { return getAttributeNS(this, namespace, localName); }
+  hasAttributeNS(namespace, localName) { return hasAttributeNS(this, namespace, localName); }
+  removeAttributeNS(namespace, localName) { removeAttributeNS(this, namespace, localName); }
   // DOM 4.9: present unless `force` says otherwise -- added empty, or removed -- and whether it is present now. Every
   // element has it: lil-gui disables a controller with it, and three.js's examples build their panels with lil-gui.
   toggleAttribute(name, force) {

@@ -9,10 +9,106 @@
 // The attributes are what getAttribute answers for: an element's set attributes, and its `id` and `class` when they
 // were set as properties (as a browser reflects them). An Attr is one per element and name, so `attributes[0] ===
 // attributes[0]`, and reads and writes its element's attribute while it is attached; the map is live.
+//
+// The namespaced forms (setAttributeNS, getAttributeNS, hasAttributeNS, removeAttributeNS: DOM 4.9) are here too. An
+// attribute is kept under its qualified name, as setAttribute keeps it, lower-cased; one set with a namespace or a prefix
+// has the namespace, prefix and local name kept beside it, which is what `attr.namespaceURI`, `prefix` and `localName`
+// answer and what getAttributeNS looks it up by. Cesium's toolbar builds its SVG buttons with
+// `svg.setAttributeNS("http://www.w3.org/1999/xlink", "xlink:href", ...)`, and the Viewer's constructor threw on it.
+// Two attributes of one qualified name and different namespaces are one here, the second setting the first's value.
 
 import DOMException from "./dom-exception.js";
 
 const INDEX = /^(?:0|[1-9]\d*)$/;
+
+const XML_NAMESPACE = "http://www.w3.org/XML/1998/namespace";
+const XMLNS_NAMESPACE = "http://www.w3.org/2000/xmlns/";
+
+// element -> Map(key -> { namespaceURI, prefix, localName }): the attributes set with a namespace or a prefix.
+const namespaced = new WeakMap();
+
+function recordOf(element, key) {
+  const records = element && namespaced.get(element);
+  return (records && records.get(key)) || null;
+}
+
+/// An attribute's key leaves the namespace records with it (removeAttribute calls this).
+export function forgetAttributeNamespace(element, name) {
+  const records = namespaced.get(element);
+  if (records) records.delete(String(name).toLowerCase());
+}
+
+/// A copy of `from`'s namespaced attributes on `to` (cloneNode): the values are already there.
+export function copyAttributeNamespaces(from, to) {
+  const records = namespaced.get(from);
+  if (records) namespaced.set(to, new Map(records));
+}
+
+/// DOM 2.? "validate and extract": the namespace (null for none), prefix and local name of a qualified name, or a DOMException.
+function extract(method, namespace, qualifiedName) {
+  const ns = namespace === null || namespace === undefined || namespace === "" ? null : String(namespace);
+  const name = String(qualifiedName);
+  const fail = (message, type) => new DOMException(`Failed to execute '${method}' on 'Element': ${message}`, type);
+  const parts = name.split(":");
+  if (name === "" || parts.length > 2 || parts.some((part) => !/^[^\s\d\-.:/>=<"'&][^\s:/>=<"'&]*$/u.test(part))) {
+    throw fail(`'${name}' is not a valid attribute name.`, "InvalidCharacterError");
+  }
+  const prefix = parts.length === 2 ? parts[0] : null;
+  const local = parts[parts.length - 1];
+  if (prefix !== null && ns === null) throw fail("The namespace provided is null, and the name has a prefix.", "NamespaceError");
+  if (prefix === "xml" && ns !== XML_NAMESPACE) throw fail("The 'xml' prefix is not in the XML namespace.", "NamespaceError");
+  if ((name === "xmlns" || prefix === "xmlns") && ns !== XMLNS_NAMESPACE) {
+    throw fail("The 'xmlns' name is not in the XMLNS namespace.", "NamespaceError");
+  }
+  if (ns === XMLNS_NAMESPACE && name !== "xmlns" && prefix !== "xmlns") {
+    throw fail("The XMLNS namespace is for 'xmlns' attributes only.", "NamespaceError");
+  }
+  return { ns, prefix, local };
+}
+
+/// The key of `element`'s attribute in namespace `ns` (null for none) with local name `local`, null when it has none.
+function keyFor(element, ns, local) {
+  const want = String(local).toLowerCase();
+  for (const key of namesOf(element)) {
+    const record = recordOf(element, key);
+    if ((record ? record.namespaceURI : null) === ns && (record ? record.localName : key) === want) return key;
+  }
+  return null;
+}
+
+/// setAttributeNS: an attribute of that namespace and local name has its value set, else one is made as `qualifiedName`.
+export function setAttributeNS(element, namespace, qualifiedName, value) {
+  const { ns, prefix, local } = extract("setAttributeNS", namespace, qualifiedName);
+  const existing = keyFor(element, ns, local);
+  if (existing !== null) {
+    element.setAttribute(existing, value);
+    return;
+  }
+  const key = String(qualifiedName).toLowerCase();
+  element.setAttribute(key, value);
+  if (ns !== null || prefix !== null) {
+    let records = namespaced.get(element);
+    if (!records) namespaced.set(element, (records = new Map()));
+    records.set(key, { namespaceURI: ns, prefix, localName: local.toLowerCase() });
+  }
+}
+
+export function getAttributeNS(element, namespace, localName) {
+  const ns = namespace === null || namespace === undefined || namespace === "" ? null : String(namespace);
+  const key = keyFor(element, ns, localName);
+  return key === null ? null : element.getAttribute(key);
+}
+
+export function hasAttributeNS(element, namespace, localName) {
+  const ns = namespace === null || namespace === undefined || namespace === "" ? null : String(namespace);
+  return keyFor(element, ns, localName) !== null;
+}
+
+export function removeAttributeNS(element, namespace, localName) {
+  const ns = namespace === null || namespace === undefined || namespace === "" ? null : String(namespace);
+  const key = keyFor(element, ns, localName);
+  if (key !== null) element.removeAttribute(key);
+}
 
 /// An element's attribute names, in the order the map lists them; `style` last when only a change through the element's
 /// style made it (Chromium writes that attribute when it is read, after the ones set before).
@@ -40,10 +136,10 @@ export class Attr {
   }
 
   get name() { return this._name; }
-  get localName() { return this._name; }
+  get localName() { const record = recordOf(this._element, this._name); return record ? record.localName : this._name; }
   get nodeName() { return this._name; }
-  get namespaceURI() { return null; }
-  get prefix() { return null; }
+  get namespaceURI() { const record = recordOf(this._element, this._name); return record ? record.namespaceURI : null; }
+  get prefix() { const record = recordOf(this._element, this._name); return record ? record.prefix : null; }
   get ownerElement() { return this._element; }
   get specified() { return true; }
   get nodeType() { return 2; }
@@ -149,7 +245,11 @@ export class NamedNodeMap {
   }
 
   getNamedItem(name) { return attributeNode(this._element, name); }
-  getNamedItemNS(namespace, name) { return namespace === null || namespace === undefined || namespace === "" ? attributeNode(this._element, name) : null; }
+  getNamedItemNS(namespace, localName) {
+    const ns = namespace === null || namespace === undefined || namespace === "" ? null : String(namespace);
+    const key = keyFor(this._element, ns, localName);
+    return key === null ? null : attributeNode(this._element, key);
+  }
   setNamedItem(attr) { return setAttributeNode(this._element, attr, "setNamedItem"); }
   setNamedItemNS(attr) { return setAttributeNode(this._element, attr, "setNamedItemNS"); }
 
