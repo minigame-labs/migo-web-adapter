@@ -225,6 +225,18 @@ export class Node extends EventTarget {
     return parent && parent.nodeType === 1 ? parent : null;
   }
 
+  // Whether the node is in the document (DOM 4.4): it, or an ancestor, is the document's root element, its head or its body.
+  // Chart.js asks it of its canvas's parent -- `container.isConnected` -- before it will size and draw a responsive chart, and
+  // a `<div>` had none: the chart was never attached, kept a size of 0 x 0, and drew nothing.
+  get isConnected() {
+    const doc = globalThis.document;
+    if (!doc) return false;
+    for (let node = this; node; node = node.parentNode) {
+      if (node === doc || node === doc.documentElement || node === doc.body || node === doc.head) return true;
+    }
+    return false;
+  }
+
   // The root of the tree this node is in: the document when it is attached under it, else the topmost ancestor
   // (the node itself when it has none). three.js's OrbitControls asks it to find where to listen for pointer-up.
   getRootNode() {

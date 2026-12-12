@@ -25,4 +25,32 @@ assert.equal(document.contains(inner), true, "a descendant");
 div.removeChild(inner);
 assert.equal(document.contains(inner), false, "one taken out again");
 assert.equal(document.contains(null), false);
+
+// Node.isConnected (DOM 4.4): in the document, through any depth. Chart.js asks it of its canvas's parent before it will size
+// and draw a responsive chart; a `<div>` had none, so the chart was never attached and drew nothing.
+{
+  const outer = document.createElement("div");
+  const deep = document.createElement("span");
+  outer.appendChild(deep);
+  assert.equal(outer.isConnected, false, "an element in no tree");
+  assert.equal(deep.isConnected, false, "nor its child");
+  document.body.appendChild(outer);
+  assert.equal(outer.isConnected, true);
+  assert.equal(deep.isConnected, true, "a descendant of a connected element");
+  assert.equal(document.body.isConnected, true);
+  assert.equal(document.documentElement.isConnected, true);
+  assert.equal(document.head.isConnected, true);
+  document.body.removeChild(outer);
+  assert.equal(outer.isConnected, false, "taken out again");
+  assert.equal(deep.isConnected, false, "and what is under it");
+  const text = document.createTextNode("x");
+  assert.equal(text.isConnected, false, "a text node in no tree");
+  document.body.appendChild(text);
+  assert.equal(text.isConnected, true, "a text node in the body");
+  document.body.removeChild(text);
+  const fragment = document.createDocumentFragment();
+  const inFragment = document.createElement("i");
+  fragment.appendChild(inFragment);
+  assert.equal(inFragment.isConnected, false, "an element in a fragment");
+}
 console.log("document-contains: ok");
