@@ -16,6 +16,7 @@ import EventTarget from "./event-target.js";
 import DOMException from "./dom-exception.js";
 import { FontFaceSet } from "./font-face.js";
 import { Attr } from "./attributes.js";
+import { createEvent } from "./events.js";
 import { adopted, styleSheetList } from "./style-sheets.js";
 import { byTagName, byClassName, byId, byName, queryAll, queryFirst } from "./query.js";
 import { theScreen } from "./screen.js";
@@ -232,6 +233,7 @@ const document = {
 
   // A detached attribute node, for setAttributeNode (attributes.js); its name lower-cased, as in an HTML document.
   createAttribute(name) { return new Attr(String(name).toLowerCase()); },
+  createEvent(name) { return createEvent(name); },
   createTextNode(text) { return new Text(text); },
   createComment(data) { return new Comment(data); },
 
