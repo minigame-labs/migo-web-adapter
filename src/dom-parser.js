@@ -17,13 +17,31 @@ const XML_NAMESPACE = "http://www.w3.org/XML/1998/namespace";
 const XMLNS_NAMESPACE = "http://www.w3.org/2000/xmlns/";
 const PARSER_ERROR_NAMESPACE = "http://www.mozilla.org/newlayout/xml/parsererror.xml";
 
+// A NodeList, an HTMLCollection and a NamedNodeMap are array-like with `item()`; these are arrays with it, which is not
+// enumerable, so what iterates or compares an array still sees only its members. Cesium reads a tile map's TileSet
+// elements with `item(i)`. An HTMLCollection also has `namedItem()`, the element with that id or name.
+function withItem(list) {
+  Object.defineProperty(list, "item", { value: (index) => list[index >>> 0] ?? null });
+  return list;
+}
+function collection(list) {
+  withItem(list);
+  Object.defineProperty(list, "namedItem", { value: (name) => list.find((el) => el.getAttribute("id") === name || el.getAttribute("name") === name) ?? null });
+  return list;
+}
+function namedNodeMap(list) {
+  withItem(list);
+  Object.defineProperty(list, "getNamedItem", { value: (name) => list.find((a) => a.name === name) ?? null });
+  return list;
+}
+
 class XMLNode {
   constructor(nodeType, nodeName) {
     this.nodeType = nodeType;
     this.nodeName = nodeName;
     this.parentNode = null;
     this.ownerDocument = null;
-    this.childNodes = [];
+    this.childNodes = withItem([]);
   }
   get firstChild() { return this.childNodes[0] || null; }
   get lastChild() { return this.childNodes[this.childNodes.length - 1] || null; }
@@ -98,9 +116,9 @@ class XMLElement extends XMLNode {
     this.localName = name.includes(":") ? name.slice(name.indexOf(":") + 1) : name;
     this.prefix = name.includes(":") ? name.slice(0, name.indexOf(":")) : null;
     this.namespaceURI = namespaceURI;
-    this.attributes = [];
+    this.attributes = namedNodeMap([]);
   }
-  get children() { return this.childNodes.filter((n) => n.nodeType === ELEMENT); }
+  get children() { return collection(this.childNodes.filter((n) => n.nodeType === ELEMENT)); }
   get firstElementChild() { return this.children[0] || null; }
   get lastElementChild() { const c = this.children; return c[c.length - 1] || null; }
   get childElementCount() { return this.children.length; }
@@ -125,7 +143,7 @@ class XMLElement extends XMLNode {
       }
     };
     walk(this);
-    return out;
+    return collection(out);
   }
 }
 
@@ -141,8 +159,8 @@ class XMLDocument extends XMLNode {
   get documentElement() { return this.childNodes.find((n) => n.nodeType === ELEMENT) || null; }
   getElementsByTagName(name) {
     const root = this.documentElement;
-    if (!root) return [];
-    return (name === "*" || root.nodeName === name ? [root] : []).concat(root.getElementsByTagName(name));
+    if (!root) return collection([]);
+    return collection((name === "*" || root.nodeName === name ? [root] : []).concat(root.getElementsByTagName(name)));
   }
   getElementById(id) {
     const find = (node) => {

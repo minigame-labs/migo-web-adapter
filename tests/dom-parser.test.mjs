@@ -139,4 +139,27 @@ assert.equal(parse("<a/>", "application/xml").contentType, "application/xml");
   assert.equal(doc.getElementsByTagName("a").length, depth);
 }
 
+// A NodeList, an HTMLCollection and a NamedNodeMap have `item()`: Cesium reads a TMS tile map's TileSet elements with it.
+{
+  const doc = parse('<TileMap version="1.0.0"><TileSets profile="mercator"><TileSet href="0" order="0"/><TileSet id="two" href="1" order="1"/></TileSets></TileMap>');
+  const sets = doc.getElementsByTagName("TileSet");
+  assert.equal(sets.length, 2);
+  assert.equal(sets.item(0).getAttribute("href"), "0");
+  assert.equal(sets.item(1).getAttribute("order"), "1");
+  assert.equal(sets.item(2), null, "past the end is null");
+  assert.equal(sets.item(-1), null);
+  assert.equal(doc.getElementsByTagName("TileMap").item(0), doc.documentElement, "the document's own root is in the list");
+  assert.equal(doc.getElementsByTagName("Nope").item(0), null);
+  assert.equal(doc.documentElement.getElementsByTagName("TileSets").item(0).children.item(1), sets.item(1), "children is a collection");
+  assert.equal(sets.namedItem("two"), sets.item(1), "namedItem finds an id");
+  assert.equal(sets.namedItem("three"), null);
+  const tileSets = doc.getElementsByTagName("TileSets").item(0);
+  assert.equal(tileSets.childNodes.item(0), sets.item(0), "childNodes is a node list");
+  assert.equal(tileSets.attributes.item(0).name, "profile");
+  assert.equal(tileSets.attributes.getNamedItem("profile").value, "mercator");
+  assert.equal(tileSets.attributes.getNamedItem("nope"), null);
+  assert.deepEqual(Object.keys(sets), ["0", "1"], "item is not a member");
+  assert.deepEqual([...sets].map((el) => el.getAttribute("href")), ["0", "1"], "and the list still iterates as an array");
+}
+
 console.log("dom-parser tests: all passed");
