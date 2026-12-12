@@ -1,6 +1,8 @@
 // Browser-style Event classes: what content constructs, and what the adapter dispatches for the runtime's input (touch,
 // pointer, mouse, wheel, keyboard), with the fields and methods engines read on a browser's.
 
+import DOMException from "./dom-exception.js";
+
 export class Event {
   constructor(type, init = {}) {
     this.type = type;
@@ -15,6 +17,17 @@ export class Event {
   stopPropagation() {}
   // The listeners after the current one on the same target are skipped (EventTarget.dispatchEvent reads the flag).
   stopImmediatePropagation() { this._stopImmediate = true; }
+  // DOM 2's way to make an event: document.createEvent("Event"), then this, then dispatchEvent. It is initialised again
+  // as a fresh event: the stop flags and the canceled flag cleared, the target forgotten.
+  initEvent(type, bubbles = false, cancelable = false) {
+    this.type = String(type);
+    this.bubbles = !!bubbles;
+    this.cancelable = !!cancelable;
+    this.defaultPrevented = false;
+    this._stopImmediate = false;
+    this.target = null;
+    this.currentTarget = null;
+  }
 }
 
 // ProgressEvent: how a page is told a load's progress. three.js's FileLoader makes one for every chunk it reads from a
@@ -49,13 +62,22 @@ function getModifierState(key) {
   return !!(this._otherModifiers && this._otherModifiers.has(key));
 }
 
-// UIEvent's `view` (the window the event happened in) and `detail` (for a mouse button, the click count).
-function initUIEvent(event, init, detail) {
-  event.view = init.view !== undefined ? init.view : (typeof window === "object" ? window : null);
-  event.detail = init.detail !== undefined ? Number(init.detail) || 0 : detail;
+// UIEvent (UI Events): an event with a `view` (the window it happened in) and a `detail` (for a mouse button, the click
+// count). What the input events extend; `new UIEvent` and `document.createEvent("UIEvent")` make a plain one.
+export class UIEvent extends Event {
+  constructor(type, init = {}) {
+    super(type, init);
+    this.view = init.view !== undefined ? init.view : (typeof window === "object" ? window : null);
+    this.detail = init.detail !== undefined ? Number(init.detail) || 0 : 0;
+  }
+  initUIEvent(type, bubbles = false, cancelable = false, view = null, detail = 0) {
+    this.initEvent(type, bubbles, cancelable);
+    this.view = view;
+    this.detail = Number(detail) || 0;
+  }
 }
 
-export class TouchEvent extends Event {
+export class TouchEvent extends UIEvent {
   constructor(type, init = {}) {
     super(type, init);
     this.touches = init.touches || [];
@@ -65,11 +87,10 @@ export class TouchEvent extends Event {
     this.shiftKey = !!init.shiftKey;
     this.altKey = !!init.altKey;
     this.metaKey = !!init.metaKey;
-    initUIEvent(this, init, 0);
   }
 }
 
-export class MouseEvent extends Event {
+export class MouseEvent extends UIEvent {
   constructor(type, init = {}) {
     super(type, init);
     this.clientX = init.clientX || 0;
@@ -89,10 +110,24 @@ export class MouseEvent extends Event {
     this.movementY = init.movementY || 0;
     initModifiers(this, init);
     // A button's down, up and click are its first click; a double click's is its second.
-    initUIEvent(this, init, type === "dblclick" ? 2 : (type === "mousedown" || type === "mouseup" || type === "click") ? 1 : 0);
+    if (init.detail === undefined) this.detail = type === "dblclick" ? 2 : (type === "mousedown" || type === "mouseup" || type === "click") ? 1 : 0;
     this.relatedTarget = init.relatedTarget || null;
   }
   getModifierState(key) { return getModifierState.call(this, key); }
+  initMouseEvent(type, bubbles = false, cancelable = false, view = null, detail = 0, screenX = 0, screenY = 0, clientX = 0,
+    clientY = 0, ctrlKey = false, altKey = false, shiftKey = false, metaKey = false, button = 0, relatedTarget = null) {
+    this.initUIEvent(type, bubbles, cancelable, view, detail);
+    this.screenX = +screenX || 0;
+    this.screenY = +screenY || 0;
+    this.clientX = this.pageX = this.x = this.offsetX = +clientX || 0;
+    this.clientY = this.pageY = this.y = this.offsetY = +clientY || 0;
+    this.ctrlKey = !!ctrlKey;
+    this.altKey = !!altKey;
+    this.shiftKey = !!shiftKey;
+    this.metaKey = !!metaKey;
+    this.button = button | 0;
+    this.relatedTarget = relatedTarget;
+  }
 }
 
 // The Pointer Events interface: what an engine reads when it listens for `pointerdown` instead of touch and mouse
@@ -169,13 +204,12 @@ function keyLocation(code) {
   return /^Numpad/.test(code) ? 3 : 0;
 }
 
-export class KeyboardEvent extends Event {
+export class KeyboardEvent extends UIEvent {
   constructor(type, init = {}) {
     super(type, init);
     this.key = init.key || "";
     this.code = init.code || "";
     initModifiers(this, init);
-    initUIEvent(this, init, 0);
     this.repeat = !!init.repeat;
     this.isComposing = !!init.isComposing;
     this.location = init.location !== undefined ? Number(init.location) || 0 : keyLocation(this.code);
@@ -185,13 +219,23 @@ export class KeyboardEvent extends Event {
     this.which = init.which !== undefined ? Number(init.which) || 0 : this.keyCode;
   }
   getModifierState(key) { return getModifierState.call(this, key); }
+  initKeyboardEvent(type, bubbles = false, cancelable = false, view = null, key = "", location = 0, ctrlKey = false,
+    altKey = false, shiftKey = false, metaKey = false) {
+    this.initUIEvent(type, bubbles, cancelable, view, 0);
+    this.key = String(key);
+    this.location = location | 0;
+    this.ctrlKey = !!ctrlKey;
+    this.altKey = !!altKey;
+    this.shiftKey = !!shiftKey;
+    this.metaKey = !!metaKey;
+  }
 }
 KeyboardEvent.DOM_KEY_LOCATION_STANDARD = 0;
 KeyboardEvent.DOM_KEY_LOCATION_LEFT = 1;
 KeyboardEvent.DOM_KEY_LOCATION_RIGHT = 2;
 KeyboardEvent.DOM_KEY_LOCATION_NUMPAD = 3;
 
-export class CompositionEvent extends Event {
+export class CompositionEvent extends UIEvent {
   constructor(type, init = {}) {
     super(type, init);
     this.data = init.data != null ? init.data : "";
@@ -201,14 +245,14 @@ export class CompositionEvent extends Event {
 // FocusEvent, InputEvent and SubmitEvent: what a page's form controls fire (text-control.js, focus.js) -- focus moving
 // (`relatedTarget`, the element it came from or went to), a text control's value edited (`data`, the text inserted, and
 // `inputType`), a form submitted (`submitter`, the button that did it, or null).
-export class FocusEvent extends Event {
+export class FocusEvent extends UIEvent {
   constructor(type, init = {}) {
     super(type, init);
     this.relatedTarget = init.relatedTarget === undefined ? null : init.relatedTarget;
   }
 }
 
-export class InputEvent extends Event {
+export class InputEvent extends UIEvent {
   constructor(type, init = {}) {
     super(type, init);
     this.data = init.data === undefined ? null : init.data;
@@ -258,4 +302,20 @@ export class DeviceMotionEvent extends Event {
     this.rotationRate = init.rotationRate || null;
     this.interval = init.interval || 0;
   }
+}
+
+// `document.createEvent(interface)` (DOM 2.? "legacy"): an uninitialised event of the interface's class -- the type "" until
+// its init method names one -- for the interfaces a browser takes, case-insensitively, and the ones the adapter has.
+// Cesium's timeline makes its `setzoom` event this way. An interface the adapter has no class for is, as in a browser
+// for one it does not know, a NotSupportedError.
+const LEGACY_INTERFACES = {
+  event: Event, events: Event, htmlevents: Event, svgevents: Event,
+  customevent: CustomEvent, uievent: UIEvent, uievents: UIEvent,
+  mouseevent: MouseEvent, mouseevents: MouseEvent, keyboardevent: KeyboardEvent, focusevent: FocusEvent,
+  compositionevent: CompositionEvent, touchevent: TouchEvent, devicemotionevent: DeviceMotionEvent,
+};
+export function createEvent(name) {
+  const Class = LEGACY_INTERFACES[String(name).toLowerCase()];
+  if (!Class) throw new DOMException("The provided event type ('" + name + "') is invalid.", "NotSupportedError");
+  return new Class("");
 }

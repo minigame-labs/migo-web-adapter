@@ -107,6 +107,91 @@ test("createAttribute, setAttributeNode and removeAttributeNode", () => {
   assert.throws(() => el.setAttributeNode({ name: "x", value: "y" }), TypeError);
 });
 
+// The namespaced forms (DOM 4.9). Cesium's toolbar buttons are SVG, built with
+// `svg.setAttributeNS("http://www.w3.org/1999/xlink", "xlink:href", ...)`; the Viewer's constructor threw on it.
+const XLINK = "http://www.w3.org/1999/xlink";
+const SVG = "http://www.w3.org/2000/svg";
+
+test("setAttributeNS / getAttributeNS / hasAttributeNS / removeAttributeNS: an attribute by namespace and local name", () => {
+  const use = document.createElementNS(SVG, "use");
+  use.setAttributeNS(XLINK, "xlink:href", "#icon");
+  assert.equal(use.getAttributeNS(XLINK, "href"), "#icon");
+  assert.equal(use.getAttributeNS(null, "href"), null, "no attribute of that local name in no namespace");
+  assert.equal(use.getAttributeNS("http://example.com/other", "href"), null, "nor in another namespace");
+  assert.equal(use.hasAttributeNS(XLINK, "href"), true);
+  assert.equal(use.hasAttributeNS(null, "href"), false);
+  assert.equal(use.getAttribute("xlink:href"), "#icon", "and getAttribute finds it by its qualified name");
+  assert.equal(use.hasAttribute("xlink:href"), true);
+  assert.deepEqual(use.getAttributeNames(), ["xlink:href"]);
+  use.setAttributeNS(XLINK, "xlink:href", "#other");
+  assert.equal(use.getAttribute("xlink:href"), "#other", "set again: the same attribute, a new value");
+  assert.equal(use.attributes.length, 1);
+  use.removeAttributeNS(XLINK, "href");
+  assert.equal(use.hasAttributeNS(XLINK, "href"), false);
+  assert.equal(use.getAttribute("xlink:href"), null);
+  use.removeAttributeNS(XLINK, "href");
+});
+
+test("an Attr knows its namespace, prefix and local name", () => {
+  const use = document.createElementNS(SVG, "use");
+  use.setAttributeNS(XLINK, "xlink:href", "#a");
+  use.setAttribute("width", "3");
+  const attr = use.getAttributeNode("xlink:href");
+  assert.equal(attr.name, "xlink:href");
+  assert.equal(attr.namespaceURI, XLINK);
+  assert.equal(attr.prefix, "xlink");
+  assert.equal(attr.localName, "href");
+  const plain = use.getAttributeNode("width");
+  assert.equal(plain.namespaceURI, null);
+  assert.equal(plain.prefix, null);
+  assert.equal(plain.localName, "width");
+  assert.equal(use.attributes.getNamedItemNS(XLINK, "href"), attr);
+  assert.equal(use.attributes.getNamedItemNS(null, "href"), null);
+  assert.equal(use.attributes.getNamedItemNS(null, "width"), plain);
+});
+
+test("an attribute set without a prefix in a namespace has the namespace and no prefix; one with no namespace is a plain one", () => {
+  const el = document.createElement("div");
+  el.setAttributeNS("", "plain", "1");
+  assert.equal(el.getAttribute("plain"), "1");
+  assert.equal(el.getAttributeNS(null, "plain"), "1");
+  assert.equal(el.getAttributeNS("", "plain"), "1", "the empty namespace is none");
+  el.setAttributeNS("http://example.com/ns", "bare", "2");
+  assert.equal(el.getAttributeNS("http://example.com/ns", "bare"), "2");
+  assert.equal(el.getAttributeNode("bare").namespaceURI, "http://example.com/ns");
+  assert.equal(el.getAttributeNode("bare").prefix, null);
+  el.removeAttribute("bare");
+  el.setAttribute("bare", "3");
+  assert.equal(el.getAttributeNode("bare").namespaceURI, null, "an attribute set again after removal is not namespaced");
+});
+
+test("setAttributeNS throws what the DOM says: NamespaceError for a prefix without a namespace, the xml and xmlns rules; InvalidCharacterError for a bad name", () => {
+  const el = document.createElement("div");
+  const kind = (name) => (e) => e.name === name;
+  assert.throws(() => el.setAttributeNS(null, "xlink:href", "x"), kind("NamespaceError"));
+  assert.throws(() => el.setAttributeNS(XLINK, "xml:lang", "x"), kind("NamespaceError"));
+  el.setAttributeNS("http://www.w3.org/XML/1998/namespace", "xml:lang", "en");
+  assert.equal(el.getAttributeNS("http://www.w3.org/XML/1998/namespace", "lang"), "en");
+  assert.throws(() => el.setAttributeNS(XLINK, "xmlns:x", "x"), kind("NamespaceError"));
+  assert.throws(() => el.setAttributeNS(XLINK, "xmlns", "x"), kind("NamespaceError"));
+  assert.throws(() => el.setAttributeNS("http://www.w3.org/2000/xmlns/", "a:b", "x"), kind("NamespaceError"));
+  el.setAttributeNS("http://www.w3.org/2000/xmlns/", "xmlns:xlink", XLINK);
+  assert.equal(el.getAttribute("xmlns:xlink"), XLINK);
+  for (const bad of ["", "a b", "1a", "a:b:c", ":a", "a:", "a<b", "-a"]) {
+    assert.throws(() => el.setAttributeNS(XLINK, bad, "x"), kind("InvalidCharacterError"), JSON.stringify(bad));
+  }
+});
+
+test("a copy of an element carries its namespaced attributes", () => {
+  const use = document.createElementNS(SVG, "use");
+  use.setAttributeNS(XLINK, "xlink:href", "#a");
+  const copy = use.cloneNode(true);
+  assert.equal(copy.getAttributeNS(XLINK, "href"), "#a");
+  assert.equal(copy.getAttributeNode("xlink:href").prefix, "xlink");
+  copy.removeAttributeNS(XLINK, "href");
+  assert.equal(use.getAttributeNS(XLINK, "href"), "#a", "the copy's removal leaves the original");
+});
+
 if (failed) {
   console.log(`element-attributes tests: ${failed} failed`);
   process.exit(1);
