@@ -7,6 +7,7 @@
 // browser would report for that layout: lengths in px, and what the cascade gives the element (style-sheets.js: its
 // style attribute and the page's style sheets) where it gives it something.
 import { cascadedStyle } from "./style-sheets.js";
+import { computedFont } from "./computed-font.js";
 
 const DEFAULTS = {
   display: "block", position: "static", visibility: "visible", opacity: "1", transform: "none", boxSizing: "content-box",
@@ -25,6 +26,8 @@ export function getComputedStyle(element) {
     const value = cascaded[key];
     if (typeof value === "string" && value !== "") values[key] = value;
   }
+  // The font is the computed one: `font` expanded, inherited, its sizes in px (computed-font.js).
+  Object.assign(values, computedFont(element));
   // Width and height are the layout's, not the declaration's: `100%` or `100vw` computes to the px it fills.
   values.width = `${(element && element.clientWidth) || 0}px`;
   values.height = `${(element && element.clientHeight) || 0}px`;
