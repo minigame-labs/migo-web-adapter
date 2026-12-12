@@ -79,6 +79,22 @@ function fire(target, event) {
   target.dispatchEvent(event);
 }
 
+// WorkerGlobalScope and DedicatedWorkerGlobalScope (HTML 10.2): the interfaces of a worker's global object. Only a worker has
+// them -- on the page `typeof WorkerGlobalScope` is "undefined", which is how code tells where it runs -- so they are names
+// of the worker's scope, not of the game's global. MapLibre decides whether its code is the page's or the worker's with
+// `typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScope`; with neither in the scope the worker's half
+// never started, no message was answered, and no GeoJSON source ever loaded.
+const MAKE = Symbol("make a worker scope");
+export class WorkerGlobalScope extends EventTarget {
+  constructor(token) {
+    if (token !== MAKE) throw new TypeError("Illegal constructor");
+    super();
+  }
+}
+export class DedicatedWorkerGlobalScope extends WorkerGlobalScope {
+  get [Symbol.toStringTag]() { return "DedicatedWorkerGlobalScope"; }
+}
+
 export default class Worker extends EventTarget {
   constructor(url, options = {}) {
     super();
@@ -86,6 +102,7 @@ export default class Worker extends EventTarget {
     this.onmessageerror = null;
     this.onerror = null;
     this._closed = false;
+    this._name = options && options.name !== undefined ? String(options.name) : "";
     if (options && options.type === "module") {
       // A module worker's `import` statements need a module loader this scope does not have.
       this._fail(new Error("a module worker (type: 'module') is not supported"));
@@ -134,7 +151,7 @@ export default class Worker extends EventTarget {
   // Module != ...` in a worker of an Emscripten game starts from its own), and what a script assigns never reaches it.
   _makeScope(href) {
     const worker = this;
-    const scope = new EventTarget();
+    const scope = new DedicatedWorkerGlobalScope(MAKE);
     const read = (target, key) => key in target ? Reflect.get(target, key) : isPlatformName(key) ? globalThis[key] : undefined;
     const global = new Proxy(scope, {
       get: read,
@@ -149,6 +166,9 @@ export default class Worker extends EventTarget {
     scope.onerror = null;
     scope.self = global;
     scope.globalThis = global;
+    scope.WorkerGlobalScope = WorkerGlobalScope;
+    scope.DedicatedWorkerGlobalScope = DedicatedWorkerGlobalScope;
+    scope.name = typeof worker._name === "string" ? worker._name : "";
     scope.location = { href, toString() { return href; } };
     scope.navigator = globalThis.navigator;
     scope.postMessage = (message, transfer) => {
