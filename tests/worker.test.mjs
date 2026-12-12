@@ -134,6 +134,53 @@ assert.match(failed.message, /boom/);
   assert.equal((await got).data.bitmap, bitmap);
 }
 
+// A worker's global object is a DedicatedWorkerGlobalScope, and only a worker has the interfaces: MapLibre tells its worker
+// half from the page's with `typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScope`, and its worker
+// never started while the scope had neither.
+{
+  assert.equal(typeof globalThis.WorkerGlobalScope, "undefined", "the page has no WorkerGlobalScope");
+  assert.equal(typeof globalThis.DedicatedWorkerGlobalScope, "undefined");
+  const probe = new Worker("data:text/javascript," + encodeURIComponent(`
+    postMessage({
+      kinds: [typeof WorkerGlobalScope, typeof DedicatedWorkerGlobalScope],
+      isWorker: typeof WorkerGlobalScope !== "undefined" && typeof self !== "undefined" && self instanceof WorkerGlobalScope,
+      isDedicated: self instanceof DedicatedWorkerGlobalScope,
+      isGlobalToo: globalThis instanceof WorkerGlobalScope,
+      tag: Object.prototype.toString.call(self),
+      importScripts: typeof importScripts,
+      name: self.name,
+      throws: (() => { try { new WorkerGlobalScope(); return "no"; } catch (e) { return e.name; } })(),
+    });
+  `), { name: "decoder" });
+  const seen = (await nextMessage(probe)).data;
+  assert.deepEqual(seen.kinds, ["function", "function"]);
+  assert.equal(seen.isWorker, true);
+  assert.equal(seen.isDedicated, true);
+  assert.equal(seen.isGlobalToo, true);
+  assert.equal(seen.tag, "[object DedicatedWorkerGlobalScope]");
+  assert.equal(seen.importScripts, "function");
+  assert.equal(seen.name, "decoder", "the worker's name is the one it was made with");
+  assert.equal(seen.throws, "TypeError", "the interface has no constructor of its own");
+  const unnamed = new Worker("data:text/javascript," + encodeURIComponent("postMessage(self.name);"));
+  assert.equal((await nextMessage(unnamed)).data, "", "no name is the empty string");
+  assert.equal(typeof globalThis.WorkerGlobalScope, "undefined", "and a worker having run leaves the page without it");
+}
+
+// `self.location` is a WorkerLocation with an origin: a blob: URL's is the page's, a package script's its own, a data: URL's
+// "null". MapLibre posts every message stamped with `location.origin` and drops a received one whose stamp differs.
+{
+  const where = (source, options) => nextMessage(new Worker(source, options)).then((event) => event.data);
+  const body = `postMessage({ href: String(location), origin: location.origin, protocol: location.protocol, pathname: location.pathname, search: location.search, hash: location.hash, host: location.host, tag: Object.prototype.toString.call(location) });`;
+  const blobSeen = await where(createObjectURL(new Blob([body])));
+  assert.equal(blobSeen.origin, "https://game", "a blob URL made by the page has the page's origin");
+  assert.equal(blobSeen.protocol, "blob:");
+  assert.equal(blobSeen.tag, "[object WorkerLocation]");
+  assert.ok(blobSeen.href.startsWith("blob:"));
+  const dataSeen = await where("data:text/javascript," + encodeURIComponent(body));
+  assert.equal(dataSeen.origin, "null", "a data URL's origin is opaque");
+  assert.equal(dataSeen.protocol, "data:");
+}
+
 // importScripts runs another readable script in the same scope.
 const lib = createObjectURL(new Blob(["self.double = (n) => n * 2;"]));
 const importer = new Worker("data:text/javascript," + encodeURIComponent(`importScripts(${JSON.stringify(lib)}); onmessage = (e) => postMessage(double(e.data));`));
