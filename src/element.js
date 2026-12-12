@@ -670,6 +670,16 @@ export class DocumentFragment extends Node {
   get nodeName() { return "#document-fragment"; }
 }
 
+// ShadowRoot (DOM 4.8): the root of a shadow tree. This adapter has no shadow DOM -- there is no `attachShadow`, so no
+// element has one -- and the interface is published for the code that asks of a node's root whether it is one: Cesium's
+// widget reads `element.getRootNode() instanceof ShadowRoot` while it is built, and threw a ReferenceError where the name
+// was not a global. Nothing is an instance, and a script cannot make one, as a browser's does not allow.
+export class ShadowRoot extends DocumentFragment {
+  constructor() {
+    throw new TypeError("Illegal constructor");
+  }
+}
+
 // Whether `element`'s kind reads attribute `name` itself, through an accessor of its own that reflects it -- an
 // <input>'s `type`, `value`, `disabled` (text-control.js lists them as `reflectedAttributes`): then setAttribute writes
 // no property of that name. Written, `value` would have become the input's current value, which the attribute is not:

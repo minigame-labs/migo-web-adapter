@@ -8,6 +8,10 @@ const files = new Map([
   ["data/a b.json", new TextEncoder().encode('{"hello":"wörld"}').buffer],
   ["data/utf16.txt", new Uint8Array([0x68, 0, 0x69, 0, 0x2d, 0x4e]).buffer],
   ["/user/save.bin", new Uint8Array([9, 9]).buffer],
+  ["data/tilemapresource.xml", new TextEncoder().encode('<?xml version="1.0"?>\n<TileMap version="1.0.0"><Title>NaturalEarthII</Title><TileSets><TileSet href="0" order="0"/></TileSets></TileMap>').buffer],
+  ["data/broken.xml", new TextEncoder().encode("<a><b></a>").buffer],
+  ["data/page.html", new TextEncoder().encode("<!doctype html><title>t</title>").buffer],
+  ["data/notes.txt", new TextEncoder().encode("<a>text</a>").buffer],
 ]);
 const reads = [];
 const requests = [];
@@ -100,6 +104,62 @@ await test("XHR: text, json, blob, charset", async () => {
   assert.equal(r.x.responseText, "hi\u4e2d", "the charset the response is declared in decides how the text is read");
   r = await xhr("data/utf16.txt", { type: "json" });
   assert.equal(r.x.response, null, "invalid JSON is null");
+});
+
+await test("XHR: responseType document is the response parsed as XML, as Cesium reads a tile map's resource file", async () => {
+  const { x } = await xhr("data/tilemapresource.xml", { type: "document" });
+  assert.equal(x.status, 200);
+  const doc = x.response;
+  assert.equal(doc.nodeType, 9);
+  assert.equal(doc.documentElement.nodeName, "TileMap");
+  assert.equal(doc.getElementsByTagName("Title")[0].textContent, "NaturalEarthII");
+  assert.equal(doc.getElementsByTagName("TileSet")[0].getAttribute("href"), "0");
+  assert.equal(x.responseXML, doc, "responseXML is the same document");
+  assert.equal(x.responseXML, doc, "and it is made once");
+});
+
+await test("XHR: responseXML of a default-type request, and the final MIME type that decides it", async () => {
+  let r = await xhr("data/tilemapresource.xml");
+  assert.equal(typeof r.x.response, "string", "the response is still the text");
+  assert.equal(r.x.responseXML.documentElement.nodeName, "TileMap");
+  r = await xhr("data/notes.txt");
+  assert.equal(r.x.responseXML, null, "text/plain is no XML type");
+  r = await xhr("data/notes.txt", { setup: (x) => x.overrideMimeType("text/xml") });
+  assert.equal(r.x.responseXML.documentElement.nodeName, "a", "overrideMimeType makes it XML");
+  r = await xhr("data/notes.txt", { type: "document", setup: (x) => x.overrideMimeType("application/atom+xml") });
+  assert.equal(r.x.response.documentElement.nodeName, "a", "any +xml type is XML");
+  r = await xhr("data/notes.txt", { type: "document" });
+  assert.equal(r.x.response, null, "a document response of a non-XML type is null");
+  const saved = netResponse;
+  try {
+    netResponse = { statusCode: 200, header: {}, data: new TextEncoder().encode("<ok/>").buffer };
+    r = await xhr("https://example.com/none", { type: "document" });
+    assert.equal(r.x.response.documentElement.nodeName, "ok", "with no Content-Type the final MIME type is text/xml");
+  } finally { netResponse = saved; }
+});
+
+await test("XHR: XML that is not well-formed, and HTML, are no document", async () => {
+  let r = await xhr("data/broken.xml", { type: "document" });
+  assert.equal(r.x.response, null);
+  r = await xhr("data/broken.xml");
+  assert.equal(r.x.responseXML, null);
+  assert.equal(r.x.responseText, "<a><b></a>", "the text is still there");
+  r = await xhr("data/page.html", { type: "document" });
+  assert.equal(r.x.response, null, "no HTML document parser here");
+  r = await xhr("data/page.html");
+  assert.equal(r.x.responseXML, null, "the standard answers null for HTML of the default type");
+});
+
+await test("XHR: responseXML is InvalidStateError for the other response types, and null before the response", async () => {
+  const { x } = await xhr("data/tilemapresource.xml", { type: "arraybuffer" });
+  assert.throws(() => x.responseXML, (e) => e.name === "InvalidStateError");
+  const fresh = new XMLHttpRequest();
+  assert.equal(fresh.responseXML, null, "unsent");
+  fresh.open("GET", "data/tilemapresource.xml");
+  assert.equal(fresh.responseXML, null, "opened");
+  const again = await xhr("data/tilemapresource.xml", { type: "document" });
+  again.x.open("GET", "data/notes.txt");
+  assert.equal(again.x.responseXML, null, "open() forgets the last response's document");
 });
 
 await test("XHR: a missing file is a completed request with status 404", async () => {
