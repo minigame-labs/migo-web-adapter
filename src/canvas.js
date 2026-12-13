@@ -13,6 +13,7 @@ import { blurElement, focusElement } from "./focus.js";
 import { datasetOf } from "./dataset.js";
 import { NamedNodeMap, forgetAttributeNode } from "./attributes.js";
 import { theScreen } from "./screen.js";
+import { compileHandler, isElementHandlerName } from "./element-event-handlers.js";
 import { cascadedValue, styleSheetsChanged } from "./style-sheets.js";
 import { installPageWebGLDefaults } from "./webgl-defaults.js";
 
@@ -82,6 +83,7 @@ function reflectAttributes(c) {
       if (key === "id") this.id = text;
       else if (key === "class") this.className = text;
       else if (key === "style") setStyleAttribute(this, text);
+      else if (isElementHandlerName(key)) this[key] = compileHandler(text);
       set.call(this, name, value);
       names.add(key);
       styleSheetsChanged();
@@ -109,6 +111,7 @@ function reflectAttributes(c) {
         if (key === "id") this.id = "";
         else if (key === "class") this.className = "";
         else if (key === "style") removeStyleAttribute(this);
+        else if (isElementHandlerName(key)) this[key] = null;
         remove.call(this, name);
         names.delete(key);
         styleSheetsChanged();
