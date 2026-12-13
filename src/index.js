@@ -72,6 +72,7 @@ import { createPointerBridge, installPointerCapture, pointerCaptureMethods } fro
 import { activated, setActivated, setHovered } from "./pointer-state.js";
 import { focusForPress, focusGeneration } from "./focus.js";
 import { setScreen } from "./screen.js";
+import { exposeInterfaces } from "./interfaces.js";
 
 if (!globalThis.__migoWebAdapterInjected) {
   globalThis.__migoWebAdapterInjected = true;
@@ -660,6 +661,9 @@ if (!globalThis.__migoWebAdapterInjected) {
     if (typeof document.onload === "function") { try { document.onload(load); } catch {} }
     noteDocumentMoment("loadEventEnd");
   };
+  // 7b. The members of every interface the global scope holds, enumerable as WebIDL has them (interfaces.js).
+  exposeInterfaces(globalThis, ["CSSStyleDeclaration"]);
+
   // 8. What a worker's global scope reads from this one (worker.js): the platform's names, which are all here now, and
   //    nothing the game defines from here on.
   settlePlatformNames();
