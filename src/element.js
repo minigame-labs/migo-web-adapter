@@ -929,6 +929,20 @@ export class HTMLTemplateElement extends HTMLElement {
   }
 }
 
+// <script>: `text` is the text it holds (HTML 4.12.1: the IDL attribute is the element's child text content). A page keeps
+// shaders, templates and data in script elements whose type is none of JavaScript's -- `<script id="vs"
+// type="x-shader/x-vertex">` -- and reads them by id; mguinea's js13k games read `getElementById("vertex-shader-static").text`
+// and stopped on `undefined`. `supports(type)` is what a page asks before using a script type: the two this adapter runs.
+export class HTMLScriptElement extends HTMLElement {
+  constructor() { super("script"); }
+
+  get text() { return this.textContent; }
+
+  set text(value) { this.textContent = value; }
+
+  static supports(type) { return type === "classic" || type === "module"; }
+}
+
 // <link>: a style sheet one (`rel="stylesheet"`) is read from the package when it enters the document.
 export class HTMLLinkElement extends HTMLElement {
   constructor() { super("link"); }

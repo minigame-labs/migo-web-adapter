@@ -17,7 +17,7 @@ import location from "./location.js";
 import document, { DOMImplementation, Document, HTMLDocument, setDocumentVisibility } from "./document.js";
 import HTMLElement, { Node, Element, DocumentFragment, ShadowRoot, HTMLImageElement, HTMLCanvasElement,
                        HTMLAudioElement, HTMLMediaElement, HTMLVideoElement, HTMLStyleElement, HTMLLinkElement,
-                       HTMLTemplateElement } from "./element.js";
+                       HTMLScriptElement, HTMLTemplateElement } from "./element.js";
 import { SVGElement, SVGTextContentElement } from "./svg.js";
 import { CharacterData, Comment, Text } from "./character-data.js";
 import { HTMLFormElement, HTMLInputElement, HTMLTextAreaElement } from "./text-control.js";
@@ -517,7 +517,7 @@ if (!globalThis.__migoWebAdapterInjected) {
     // Constructors / classes
     HTMLElement, Element, Node, DocumentFragment, ShadowRoot, Document, HTMLDocument, DOMImplementation, CharacterData, Text, Comment,
     HTMLImageElement, HTMLCanvasElement, HTMLAudioElement,
-    HTMLMediaElement, HTMLVideoElement, HTMLStyleElement, HTMLLinkElement, HTMLTemplateElement, HTMLInputElement, HTMLTextAreaElement,
+    HTMLMediaElement, HTMLVideoElement, HTMLStyleElement, HTMLLinkElement, HTMLScriptElement, HTMLTemplateElement, HTMLInputElement, HTMLTextAreaElement,
     HTMLFormElement,
     SVGElement, SVGTextContentElement,
     EventTarget, Event, UIEvent, Touch, TouchEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, CompositionEvent, DeviceMotionEvent, GamepadEvent,
