@@ -153,7 +153,7 @@ function attributesOf(element) {
 // The markup of `node`'s children (the HTML fragment serialization algorithm, for the nodes the adapter makes): elements
 // with their attributes, text escaped -- except inside the raw-text elements, whose text is written as it is.
 export function serializeChildren(node) {
-  const children = Array.isArray(node.children) ? node.children : [];
+  const children = Array.isArray(node.childNodes) ? node.childNodes : [];
   const raw = RAW_TEXT.has(tagOf(node));
   let out = "";
   for (const child of children) {

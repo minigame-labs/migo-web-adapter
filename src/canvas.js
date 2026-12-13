@@ -6,7 +6,7 @@
 import { installPointerCapture } from "./pointer.js";
 import { ClassList } from "./class-list.js";
 import { removeStyleAttribute, setStyleAttribute, styleAttribute, styleDeclaration } from "./css-style.js";
-import { childNodeMembers, clientRects, insertAdjacentMembers, parentNodeMembers, selectorMembers, setTabIndex, tabIndexOf, treeAccessors } from "./element.js";
+import { childNodeMembers, clientRects, insertAdjacentMembers, parentNodeAccessors, parentNodeMembers, selectorMembers, setTabIndex, tabIndexOf, treeAccessors } from "./element.js";
 import { pointerLockMembers } from "./pointer-lock.js";
 import { boxOf } from "./layout.js";
 import { blurElement, focusElement } from "./focus.js";
@@ -192,6 +192,7 @@ function installElementMembers(c) {
     define(name, { value, writable: true });
   }
   for (const [name, descriptor] of Object.entries(treeAccessors)) define(name, descriptor);
+  for (const [name, descriptor] of Object.entries(parentNodeAccessors)) define(name, descriptor);
   define("hasAttribute", { value(name) { return typeof this.getAttribute === "function" && this.getAttribute(name) != null; }, writable: true });
   reflectAttributes(c);
   // Its layout: the CSS box a browser lays it out in, not its drawing buffer. The runtime's getters answered the buffer's

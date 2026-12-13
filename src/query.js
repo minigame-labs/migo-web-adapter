@@ -350,7 +350,7 @@ const parentOf = (node) => node.parentNode || null;
 // The element among a node's parent's children, in order; a node without a parent is alone among them.
 function elementSiblings(node) {
   const parent = node.parentNode;
-  const kids = parent && parent.children;
+  const kids = parent && parent.childNodes;
   if (!kids || typeof kids.length !== "number") return [node];
   const out = [];
   for (let i = 0; i < kids.length; i++) if (isElement(kids[i])) out.push(kids[i]);
@@ -455,7 +455,7 @@ function actuallyDisabled(el) {
   // `child` is the fieldset's child on the way up from el: el is in the fieldset's first legend when that is the legend.
   for (let child = el, node = el.parentNode; isElement(node); child = node, node = node.parentNode) {
     if (localName(node) !== "fieldset" || !hasAttribute(node, "disabled")) continue;
-    const firstLegend = Array.from(node.children || []).find((k) => isElement(k) && localName(k) === "legend");
+    const firstLegend = Array.from(node.childNodes || []).find((k) => isElement(k) && localName(k) === "legend");
     if (child !== firstLegend) return true;
   }
   return false;
@@ -495,7 +495,7 @@ function matchesPseudo(el, pseudo, ctx) {
       return index > 0 && nthMatches(pseudo.a, pseudo.b, index);
     }
     case "empty": {
-      const kids = el.children || [];
+      const kids = el.childNodes || [];
       for (let i = 0; i < kids.length; i++) {
         const k = kids[i];
         if (isElement(k) || ((k.nodeType === 3 || k.nodeType === 4) && String(k.data ?? k.textContent ?? "") !== "")) return false;
@@ -632,7 +632,7 @@ export function closest(el, selector) {
 
 /// Element descendants of `root` in document order.
 function* descendants(root) {
-  const kids = root.children || [];
+  const kids = root.childNodes || [];
   for (let i = 0; i < kids.length; i++) {
     if (!isElement(kids[i]) && kids[i].nodeType !== 11) continue;
     if (isElement(kids[i])) yield kids[i];

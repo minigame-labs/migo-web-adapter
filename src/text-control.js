@@ -60,11 +60,11 @@ const long = (value) => Number(value) | 0;
 
 function descendants(root) {
   const out = [];
-  const stack = [...(root.children || [])].reverse();
+  const stack = [...(root.childNodes || [])].reverse();
   while (stack.length) {
     const node = stack.pop();
     out.push(node);
-    if (node && node.children) for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
+    if (node && node.childNodes) for (let i = node.childNodes.length - 1; i >= 0; i--) stack.push(node.childNodes[i]);
   }
   return out;
 }
@@ -388,11 +388,11 @@ export class HTMLTextAreaElement extends TextControl {
   set defaultValue(value) { this.textContent = value; }
   get textContent() {
     let text = "";
-    for (const child of this.children) if (child && child.nodeType === 3) text += String(child.textContent ?? "");
+    for (const child of this.childNodes) if (child && child.nodeType === 3) text += String(child.textContent ?? "");
     return text;
   }
   set textContent(value) {
-    for (const child of this.children.slice()) this.removeChild(child);
+    for (const child of this.childNodes.slice()) this.removeChild(child);
     const text = nullToEmpty(value);
     if (text !== "") this.appendChild(globalThis.document.createTextNode(text));
   }

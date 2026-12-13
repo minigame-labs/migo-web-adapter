@@ -18,24 +18,24 @@ const { document } = globalThis;
 const probe = document.createElement("div");
 probe.innerHTML = "<elem></elem>";
 assert.equal(probe.childNodes.length, 1);
-assert.equal(probe.firstChild ? probe.firstChild.tagName : probe.children[0].tagName, "ELEM");
+assert.equal(probe.firstChild ? probe.firstChild.tagName : probe.childNodes[0].tagName, "ELEM");
 
 // Setting replaces the children; reading writes them back out.
 const div = document.createElement("div");
 div.appendChild(document.createElement("span"));
 div.innerHTML = 'Score: <b id="score" class="big">10</b> &amp; <br>more';
-assert.deepEqual(div.children.map((c) => (c.nodeType === 3 ? `#${c.textContent}` : c.tagName)), ["#Score: ", "B", "# & ", "BR", "#more"]);
+assert.deepEqual(div.childNodes.map((c) => (c.nodeType === 3 ? `#${c.textContent}` : c.tagName)), ["#Score: ", "B", "# & ", "BR", "#more"]);
 assert.equal(document.getElementById("score"), null, "a detached element is not in the document");
 document.body.appendChild(div);
-assert.equal(document.getElementById("score").textContent ?? document.getElementById("score").children[0].textContent, "10");
+assert.equal(document.getElementById("score").textContent ?? document.getElementById("score").childNodes[0].textContent, "10");
 assert.equal(div.innerHTML, 'Score: <b id="score" class="big">10</b> &amp; <br>more');
 div.innerHTML = "";
-assert.equal(div.children.length, 0);
+assert.equal(div.childNodes.length, 0);
 div.innerHTML = null;
 assert.equal(div.innerHTML, "");
 // The old children are detached.
 div.innerHTML = "<i>a</i>";
-const italic = div.children[0];
+const italic = div.childNodes[0];
 div.innerHTML = "plain";
 assert.equal(italic.parentNode, null);
 assert.equal(div.innerHTML, "plain");
@@ -62,14 +62,14 @@ const c = fragment.appendChild(document.createElement("code"));
 const list = document.createElement("ul");
 const last = list.appendChild(document.createElement("li"));
 assert.equal(list.appendChild(fragment), fragment);
-assert.deepEqual(list.children.map((n) => n.tagName), ["LI", "A", "CODE"]);
-assert.equal(fragment.children.length, 0);
+assert.deepEqual(list.childNodes.map((n) => n.tagName), ["LI", "A", "CODE"]);
+assert.equal(fragment.childNodes.length, 0);
 assert.equal(a.parentNode, list);
 const second = document.createDocumentFragment();
 second.appendChild(document.createElement("em"));
 second.appendChild(document.createElement("strong"));
 list.insertBefore(second, last);
-assert.deepEqual(list.children.map((n) => n.tagName), ["EM", "STRONG", "LI", "A", "CODE"]);
+assert.deepEqual(list.childNodes.map((n) => n.tagName), ["EM", "STRONG", "LI", "A", "CODE"]);
 assert.equal(c.parentNode, list);
 
 console.log("inner-html: ok");

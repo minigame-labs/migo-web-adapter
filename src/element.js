@@ -11,6 +11,7 @@ import EventTarget from "./event-target.js";
 import DOMException from "./dom-exception.js";
 import { hostImages } from "./image-registry.js";
 import { pointerLockMembers } from "./pointer-lock.js";
+import { htmlCollection } from "./html-collection.js";
 import { BASE_URI, setDocumentBase, withinPackage } from "./origin.js";
 import { parseHtmlFragment, serializeChildren } from "./html-fragment.js";
 import { reportException } from "./report.js";
@@ -83,7 +84,7 @@ function inserted(node) {
   maybeSetBase(node);
   const visit = (n, depth) => {
     maybeLoadStyleSheet(n);
-    if (depth < 64 && n && n.children) for (const child of n.children) if (child && child.nodeType !== 3) visit(child, depth + 1);
+    if (depth < 64 && n && n.childNodes) for (const child of n.childNodes) if (child && child.nodeType !== 3) visit(child, depth + 1);
   };
   visit(node, 0);
 }
@@ -205,8 +206,7 @@ function fireScriptEvent(node, type, error) {
 export class Node extends EventTarget {
   constructor() {
     super();
-    this.children = [];
-    this.childNodes = this.children;
+    this.childNodes = [];
     this.parentNode = null;
   }
 
@@ -250,12 +250,12 @@ export class Node extends EventTarget {
     if (!node) return null;
     // A DocumentFragment is not itself inserted: its children are, in order, and it is left empty.
     if (node.nodeType === 11) {
-      for (const child of node.children.slice()) this.appendChild(child);
+      for (const child of node.childNodes.slice()) this.appendChild(child);
       return node;
     }
     if (node.parentNode) node.parentNode.removeChild(node);
-    const previous = this.children.length ? this.children[this.children.length - 1] : null;
-    this.children.push(node);
+    const previous = this.childNodes.length ? this.childNodes[this.childNodes.length - 1] : null;
+    this.childNodes.push(node);
     node.parentNode = this;
     noteChildList(this, [node], [], previous, null);
     inserted(node);
@@ -263,11 +263,11 @@ export class Node extends EventTarget {
   }
 
   removeChild(node) {
-    const i = this.children.indexOf(node);
+    const i = this.childNodes.indexOf(node);
     if (i !== -1) {
-      const previous = i > 0 ? this.children[i - 1] : null;
-      const next = i + 1 < this.children.length ? this.children[i + 1] : null;
-      this.children.splice(i, 1);
+      const previous = i > 0 ? this.childNodes[i - 1] : null;
+      const next = i + 1 < this.childNodes.length ? this.childNodes[i + 1] : null;
+      this.childNodes.splice(i, 1);
       node.parentNode = null;
       noteChildList(this, [], [node], previous, next);
       styleSheetsChanged();
@@ -277,17 +277,17 @@ export class Node extends EventTarget {
 
   insertBefore(newNode, refNode) {
     if (!refNode) return this.appendChild(newNode);
-    const i = this.children.indexOf(refNode);
+    const i = this.childNodes.indexOf(refNode);
     if (i === -1) return this.appendChild(newNode);
     if (newNode && newNode.nodeType === 11) {
-      for (const child of newNode.children.slice()) this.insertBefore(child, refNode);
+      for (const child of newNode.childNodes.slice()) this.insertBefore(child, refNode);
       return newNode;
     }
     if (newNode.parentNode) newNode.parentNode.removeChild(newNode);
-    const at = this.children.indexOf(refNode);
-    this.children.splice(at, 0, newNode);
+    const at = this.childNodes.indexOf(refNode);
+    this.childNodes.splice(at, 0, newNode);
     newNode.parentNode = this;
-    noteChildList(this, [newNode], [], at > 0 ? this.children[at - 1] : null, refNode);
+    noteChildList(this, [newNode], [], at > 0 ? this.childNodes[at - 1] : null, refNode);
     inserted(newNode);
     return newNode;
   }
@@ -313,7 +313,7 @@ export class Node extends EventTarget {
     const copy = copyOf(this);
     if (this._ownerDocument !== undefined) copy.ownerDocument = this._ownerDocument;
     if (typeof this._cloningSteps === "function") this._cloningSteps(copy, children);
-    if (children) for (const child of this.children) placeClone(copy, child);
+    if (children) for (const child of this.childNodes) placeClone(copy, child);
     return copy;
   }
 
@@ -360,7 +360,7 @@ export class Node extends EventTarget {
   contains(node) {
     if (node == null) return false;
     if (node === this) return true;
-    for (const c of this.children) {
+    for (const c of this.childNodes) {
       if (c === node || (typeof c.contains === "function" && c.contains(node))) return true;
     }
     return false;
@@ -374,7 +374,7 @@ export class Node extends EventTarget {
 const isElementNode = (node) => !!node && node.nodeType === 1;
 const siblingsOf = (node) => {
   const parent = node.parentNode;
-  return parent && Array.isArray(parent.children) ? parent.children : null;
+  return parent && Array.isArray(parent.childNodes) ? parent.childNodes : null;
 };
 // "Clone a node" up to its kind's cloning steps: a fragment is a new empty one; an element is one of its kind, with its
 // tag (an SVG element keeps its case), carrying a copy of each of its attributes -- the class and id a page set as
@@ -398,14 +398,14 @@ function copyOf(node) {
 // Every kind of child has a cloneNode of its own: the runtime's canvases and images (canvas.js, image.js), text.
 function placeClone(parent, child) {
   const copy = child.cloneNode(true);
-  parent.children.push(copy);
+  parent.childNodes.push(copy);
   copy.parentNode = parent;
 }
 
 // The data of the Text nodes under `node`, in tree order (DOM's descendant text content); comments say nothing.
 function descendantText(node) {
   let text = "";
-  for (const child of node.children || []) {
+  for (const child of node.childNodes || []) {
     if (!child) continue;
     if (child.nodeType === 3) text += child.data;
     else if (child.nodeType === 1 || child.nodeType === 11) text += descendantText(child);
@@ -415,10 +415,10 @@ function descendantText(node) {
 
 // DOM's "replace all" with `node` (or nothing) within `parent`: every child out, `node` in, as one childList record.
 function replaceAll(parent, node) {
-  const removed = parent.children.splice(0);
+  const removed = parent.childNodes.splice(0);
   for (const child of removed) child.parentNode = null;
   if (node) {
-    parent.children.push(node);
+    parent.childNodes.push(node);
     node.parentNode = parent;
   }
   if (removed.length > 0 || node) noteChildList(parent, node ? [node] : [], removed, null, null);
@@ -439,20 +439,20 @@ export const selectorMembers = {
 };
 
 export const treeAccessors = {
-  firstChild: { get() { return (this.children && this.children[0]) || null; } },
-  lastChild: { get() { const c = this.children || []; return c[c.length - 1] || null; } },
+  firstChild: { get() { return (this.childNodes && this.childNodes[0]) || null; } },
+  lastChild: { get() { const c = this.childNodes || []; return c[c.length - 1] || null; } },
   nextSibling: { get() { const s = siblingsOf(this); const i = s ? s.indexOf(this) : -1; return i === -1 ? null : s[i + 1] || null; } },
   previousSibling: { get() { const s = siblingsOf(this); const i = s ? s.indexOf(this) : -1; return i <= 0 ? null : s[i - 1]; } },
-  firstElementChild: { get() { return (this.children || []).find(isElementNode) || null; } },
-  lastElementChild: { get() { return (this.children || []).findLast(isElementNode) || null; } },
-  childElementCount: { get() { return (this.children || []).filter(isElementNode).length; } },
+  firstElementChild: { get() { return (this.childNodes || []).find(isElementNode) || null; } },
+  lastElementChild: { get() { return (this.childNodes || []).findLast(isElementNode) || null; } },
+  childElementCount: { get() { return (this.childNodes || []).filter(isElementNode).length; } },
   nextElementSibling: {
     get() { const s = siblingsOf(this); const i = s ? s.indexOf(this) : -1; return i === -1 ? null : s.slice(i + 1).find(isElementNode) || null; },
   },
   previousElementSibling: {
     get() { const s = siblingsOf(this); const i = s ? s.indexOf(this) : -1; return i <= 0 ? null : s.slice(0, i).findLast(isElementNode) || null; },
   },
-  hasChildNodes: { value() { return !!this.children && this.children.length > 0; }, writable: true },
+  hasChildNodes: { value() { return !!this.childNodes && this.childNodes.length > 0; }, writable: true },
 };
 for (const [name, descriptor] of Object.entries(treeAccessors)) {
   Object.defineProperty(Node.prototype, name, { configurable: true, ...descriptor });
@@ -474,10 +474,8 @@ function adjacentPosition(method, where) {
 
 // A node that can hold children: the adapter's own, or a host canvas given the list a <canvas> has for its fallback content.
 function withChildren(node) {
-  if (!Array.isArray(node.children)) {
-    const children = [];
-    Object.defineProperty(node, "children", { value: children, configurable: true, writable: true });
-    if (!("childNodes" in node)) Object.defineProperty(node, "childNodes", { value: children, configurable: true, writable: true });
+  if (!Array.isArray(node.childNodes)) {
+    Object.defineProperty(node, "childNodes", { value: [], configurable: true, writable: true });
   }
   return node;
 }
@@ -490,11 +488,11 @@ const appendChildTo = (parent, child) =>
 // Where `position` puts nodes relative to `target`: the parent they go into and the node they go before (null: the end).
 // Null when the position is outside the target and it has no parent to hold them.
 function adjacentSlot(target, position) {
-  if (position === "afterbegin") return { parent: withChildren(target), before: withChildren(target).children[0] || null };
+  if (position === "afterbegin") return { parent: withChildren(target), before: withChildren(target).childNodes[0] || null };
   if (position === "beforeend") return { parent: withChildren(target), before: null };
   const parent = target.parentNode;
   if (!parent || parent.nodeType === 9) return null;
-  const siblings = withChildren(parent).children;
+  const siblings = withChildren(parent).childNodes;
   if (position === "beforebegin") return { parent, before: target };
   return { parent, before: siblings[siblings.indexOf(target) + 1] || null };
 }
@@ -521,7 +519,7 @@ function convertNodes(nodes) {
 // DOM's "replace": `node` (a fragment's children, in order) where `child` is in `parent`, and `child` out of it.
 function replaceIn(parent, child, node) {
   if (node === child) return;
-  const siblings = withChildren(parent).children;
+  const siblings = withChildren(parent).childNodes;
   let reference = siblings[siblings.indexOf(child) + 1] || null;
   if (reference === node) reference = siblings[siblings.indexOf(node) + 1] || null;
   Node.prototype.removeChild.call(parent, child);
@@ -531,24 +529,40 @@ function replaceIn(parent, child, node) {
 // The first sibling of `child`, going `step` (-1 earlier, 1 later) from it, that is not one of `nodes`: what a method
 // inserting `nodes` beside `child` is placed against, since `nodes` are moved out of the way first.
 function viableSibling(child, nodes, step) {
-  const siblings = withChildren(child.parentNode).children;
+  const siblings = withChildren(child.parentNode).childNodes;
   for (let i = siblings.indexOf(child) + step; i >= 0 && i < siblings.length; i += step) {
     if (!nodes.includes(siblings[i])) return siblings[i];
   }
   return null;
 }
 
+// `children` (DOM 4.2.6, ParentNode): the element children, as a live HTMLCollection, the same object each time. A node's
+// own list is `childNodes`, which holds the text and comments as well.
+export const parentNodeAccessors = {
+  children: {
+    get() {
+      if (!Object.prototype.hasOwnProperty.call(this, "_elementChildren")) {
+        const node = this;
+        Object.defineProperty(this, "_elementChildren", {
+          value: htmlCollection(() => (Array.isArray(node.childNodes) ? node.childNodes.filter(isElementNode) : [])),
+          configurable: true,
+        });
+      }
+      return this._elementChildren;
+    },
+  },
+};
 export const parentNodeMembers = {
   prepend(...nodes) {
     const node = convertNodes(nodes);
-    insertInSlot({ parent: withChildren(this), before: withChildren(this).children[0] || null }, node);
+    insertInSlot({ parent: withChildren(this), before: withChildren(this).childNodes[0] || null }, node);
   },
   append(...nodes) {
     insertInSlot({ parent: withChildren(this), before: null }, convertNodes(nodes));
   },
   replaceChildren(...nodes) {
     const node = convertNodes(nodes);
-    for (const child of withChildren(this).children.slice()) Node.prototype.removeChild.call(this, child);
+    for (const child of withChildren(this).childNodes.slice()) Node.prototype.removeChild.call(this, child);
     insertInSlot({ parent: this, before: null }, node);
   },
 };
@@ -559,7 +573,7 @@ export const childNodeMembers = {
     if (!parent) return;
     const previous = viableSibling(this, nodes, -1);
     const node = convertNodes(nodes);
-    const siblings = withChildren(parent).children;
+    const siblings = withChildren(parent).childNodes;
     insertInSlot({ parent, before: (previous ? siblings[siblings.indexOf(previous) + 1] : siblings[0]) || null }, node);
   },
   after(...nodes) {
@@ -636,7 +650,7 @@ export function tabIndexOf(element) {
   // A <summary> that is its <details>'s summary: the first <summary> child of one.
   const parent = element.parentNode;
   if (tag === "SUMMARY" && parent && String(parent.tagName || "").toUpperCase() === "DETAILS") {
-    const first = (parent.children || []).find((child) => String(child.tagName || "").toUpperCase() === "SUMMARY");
+    const first = (parent.childNodes || []).find((child) => String(child.tagName || "").toUpperCase() === "SUMMARY");
     if (first === element) return 0;
   }
   return -1;
@@ -745,7 +759,7 @@ export default class HTMLElement extends Element {
   get innerHTML() { return serializeChildren(this); }
 
   set innerHTML(markup) {
-    for (const child of this.children.slice()) this.removeChild(child);
+    for (const child of this.childNodes.slice()) this.removeChild(child);
     const html = markup === null || markup === undefined ? "" : String(markup);
     if (html) for (const node of parseHtmlFragment(html, globalThis.document, appendChildTo)) this.appendChild(node);
   }
@@ -851,6 +865,9 @@ for (const [name, value] of Object.entries({ ...insertAdjacentMembers, ...parent
 for (const [name, value] of Object.entries(parentNodeMembers)) {
   Object.defineProperty(DocumentFragment.prototype, name, { value, writable: true, configurable: true });
 }
+for (const target of [Element.prototype, DocumentFragment.prototype]) {
+  for (const [name, descriptor] of Object.entries(parentNodeAccessors)) Object.defineProperty(target, name, { configurable: true, ...descriptor });
+}
 
 // <style>: its text is its text children's, and setting `textContent` (a node's, above) or `innerHTML` replaces them with
 // one -- its content is CSS, not markup. style-sheets.js reads it while the element is in the document.
@@ -880,14 +897,14 @@ export class HTMLTemplateElement extends HTMLElement {
   // Its cloning steps (HTML 4.12.3): a deep copy's contents are copies of these contents.
   _cloningSteps(copy, children) {
     super._cloningSteps(copy, children);
-    if (children) for (const child of this._content.children) placeClone(copy._content, child);
+    if (children) for (const child of this._content.childNodes) placeClone(copy._content, child);
   }
 
   get innerHTML() { return serializeChildren(this._content); }
 
   set innerHTML(markup) {
     const content = this._content;
-    for (const child of content.children.slice()) content.removeChild(child);
+    for (const child of content.childNodes.slice()) content.removeChild(child);
     const html = markup === null || markup === undefined ? "" : String(markup);
     if (html) for (const node of parseHtmlFragment(html, globalThis.document, appendChildTo)) content.appendChild(node);
   }

@@ -54,7 +54,7 @@ export function shownCanvases(root) {
       shown.push(node);
       return;
     }
-    const children = node.children;
+    const children = node.childNodes;
     if (children && typeof children.length === "number") {
       for (let i = 0; i < children.length; i++) visit(children[i], depth + 1);
     }

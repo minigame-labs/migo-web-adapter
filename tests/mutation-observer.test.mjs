@@ -105,7 +105,7 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
   const host = document.createElement("div");
   const [a, b, c] = ["a", "b", "c"].map((id) => { const e = document.createElement("i"); e.id = id; host.appendChild(e); return e; });
   host.insertBefore(a, c);
-  assert.deepEqual(host.children.map((e) => e.id), ["b", "a", "c"]);
+  assert.deepEqual(host.childNodes.map((e) => e.id), ["b", "a", "c"]);
   void b;
 }
 

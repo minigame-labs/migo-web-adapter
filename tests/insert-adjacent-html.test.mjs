@@ -16,7 +16,7 @@ await import("../src/index.js");
 // The adapter's own: Node has a DOMException of its own, which the adapter leaves in place; the runtime has none.
 const { default: DOMException } = await import("../src/dom-exception.js");
 const { document } = globalThis;
-const tags = (node) => node.children.map((c) => (c.nodeType === 3 ? `#${c.textContent}` : c.tagName.toLowerCase() + (c.id ? `#${c.id}` : "")));
+const tags = (node) => node.childNodes.map((c) => (c.nodeType === 3 ? `#${c.textContent}` : c.tagName.toLowerCase() + (c.id ? `#${c.id}` : "")));
 
 // Defold's loader, as it writes it: the progress bar after the canvas the game draws to.
 const canvas = document.createElement("canvas");
@@ -30,8 +30,8 @@ canvas.insertAdjacentHTML("afterend", '<div id="defold-progress" class="canvas-a
 const progress = document.getElementById("defold-progress");
 const bar = document.getElementById("defold-progress-bar");
 assert.ok(progress && bar, "both elements the markup names are in the document");
-assert.equal(container.children.indexOf(progress), container.children.indexOf(canvas) + 1, "right after the canvas, before its next sibling");
-assert.equal(container.children[container.children.length - 1], after);
+assert.equal(container.childNodes.indexOf(progress), container.childNodes.indexOf(canvas) + 1, "right after the canvas, before its next sibling");
+assert.equal(container.childNodes[container.childNodes.length - 1], after);
 assert.equal(bar.parentNode, progress);
 assert.equal(progress.className, "canvas-app-progress");
 assert.equal(bar.style.transform, "scaleX(0.0)", "the style attribute is the element's declarations");
@@ -49,20 +49,20 @@ box.insertAdjacentHTML("beforeEnd", "<em id=three></em>");
 assert.deepEqual(tags(box), ["b#one", "#text", "u#two", "i", "em#three"], "positions are ASCII case-insensitive");
 box.insertAdjacentHTML("beforebegin", "<p id=before></p>");
 box.insertAdjacentHTML("afterend", "<p id=after></p>");
-const at = document.body.children.indexOf(box);
-assert.equal(document.body.children[at - 1].id, "before");
-assert.equal(document.body.children[at + 1].id, "after");
+const at = document.body.childNodes.indexOf(box);
+assert.equal(document.body.childNodes[at - 1].id, "before");
+assert.equal(document.body.childNodes[at + 1].id, "after");
 
 // Character references in text and attribute values; void elements take no children; `<div/>` stays open, as in HTML.
 const refs = document.createElement("div");
 refs.insertAdjacentHTML("beforeend", '<span title="a &amp; b &quot;c&quot; &#65;&#x42;">&lt;x&gt; &copy; &unknown; &#0;</span><br><input value=1><s>after</s><div/>inside');
-assert.equal(refs.children[0].getAttribute("title"), 'a & b "c" AB');
-assert.equal(refs.children[0].children[0].textContent, "<x> © &unknown; �");
+assert.equal(refs.childNodes[0].getAttribute("title"), 'a & b "c" AB');
+assert.equal(refs.childNodes[0].childNodes[0].textContent, "<x> © &unknown; �");
 assert.deepEqual(tags(refs), ["span", "br", "input", "s", "div"], "br and input are void: the <s> is their sibling");
-assert.deepEqual(tags(refs.children[4]), ["#inside"]);
+assert.deepEqual(tags(refs.childNodes[4]), ["#inside"]);
 refs.insertAdjacentHTML("beforeend", "<!-- a comment --><style>p > a { color: red }</style><textarea>&lt;kept&gt;</textarea>");
-assert.equal(refs.children[5].children[0].textContent, "p > a { color: red }", "style content is raw text");
-assert.equal(refs.children[6].children[0].textContent, "<kept>", "textarea content decodes references");
+assert.equal(refs.childNodes[5].childNodes[0].textContent, "p > a { color: red }", "style content is raw text");
+assert.equal(refs.childNodes[6].childNodes[0].textContent, "<kept>", "textarea content decodes references");
 
 // A script that arrives as markup never runs, wherever it goes.
 refs.insertAdjacentHTML("beforeend", '<script src="inserted.js"></script>');
@@ -77,20 +77,20 @@ assert.throws(() => box.insertAdjacentHTML("middle", "<b></b>"), (e) => e instan
 const loose = document.createElement("div");
 assert.throws(() => loose.insertAdjacentHTML("afterend", "<b></b>"), (e) => e instanceof DOMException && e.name === "NoModificationAllowedError");
 assert.doesNotThrow(() => loose.insertAdjacentHTML("beforeend", "<b></b>"));
-assert.equal(loose.children.length, 1);
+assert.equal(loose.childNodes.length, 1);
 
 // insertAdjacentElement and insertAdjacentText.
 const moved = document.createElement("section");
 assert.equal(box.insertAdjacentElement("afterbegin", moved), moved);
-assert.equal(box.children[0], moved);
+assert.equal(box.childNodes[0], moved);
 assert.equal(loose.insertAdjacentElement("beforebegin", document.createElement("p")), null, "no parent: nothing, and null");
 assert.throws(() => box.insertAdjacentElement("afterbegin", "<b></b>"), TypeError);
 box.insertAdjacentText("beforeend", "<not markup>");
-assert.equal(box.children[box.children.length - 1].textContent, "<not markup>");
+assert.equal(box.childNodes[box.childNodes.length - 1].textContent, "<not markup>");
 
 // A host canvas holds what goes inside it, as a <canvas> holds fallback content.
 canvas.insertAdjacentHTML("beforeend", "<p>no canvas support</p>");
-assert.equal(canvas.children.length, 1);
-assert.equal(canvas.children[0].parentNode, canvas);
+assert.equal(canvas.childNodes.length, 1);
+assert.equal(canvas.childNodes[0].parentNode, canvas);
 
 console.log("insert-adjacent-html: ok");

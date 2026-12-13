@@ -61,7 +61,7 @@ function selectValue(select) {
   }
   const options = [];
   const collect = (node) => {
-    for (const child of node.children || []) {
+    for (const child of node.childNodes || []) {
       if (String(child.tagName || "").toUpperCase() === "OPTION") options.push(child);
       else collect(child);
     }
@@ -76,7 +76,7 @@ function selectValue(select) {
 function formEntries(form) {
   const out = [];
   const walk = (node) => {
-    for (const child of node.children || []) {
+    for (const child of node.childNodes || []) {
       if (child.nodeType !== 1) continue;
       const tag = String(child.tagName || "").toUpperCase();
       const name = typeof child.getAttribute === "function" ? child.getAttribute("name") : null;

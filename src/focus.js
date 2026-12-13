@@ -97,7 +97,7 @@ function focusedByDefault(element) {
     case "SUMMARY": {
       const parent = element.parentNode;
       if (!parent || tag(parent) !== "DETAILS") return false;
-      return (parent.children || []).find((child) => tag(child) === "SUMMARY") === element;
+      return (parent.childNodes || []).find((child) => tag(child) === "SUMMARY") === element;
     }
   }
   const editable = attribute(element, "contenteditable");
