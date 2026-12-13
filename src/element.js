@@ -20,7 +20,7 @@ import {
 } from "./attributes.js";
 import { noteAttribute, noteChildList } from "./mutation-observer.js";
 import { blurElement, focusElement } from "./focus.js";
-import { isStyleSheetLink, sheetFor, styleSheetsChanged } from "./style-sheets.js";
+import { cascadedValue, isStyleSheetLink, sheetFor, styleSheetsChanged } from "./style-sheets.js";
 
 // Browser boot pages commonly load the engine/game via a `<script src>` that
 // webpack/rollup emit (e.g. Phaser/Egret HTML output: an index.html whose only
@@ -712,6 +712,24 @@ const reflectedByAccessor = (element, name) => {
   return false;
 };
 
+// The list getClientRects answers: the element's bounding box when it generates one, with `item()`.
+export function clientRects(element) {
+  const rects = [];
+  if (generatesBox(element)) rects.push(element.getBoundingClientRect());
+  Object.defineProperty(rects, "item", { value: (index) => rects[index >>> 0] ?? null });
+  return rects;
+}
+
+// Whether an element generates a box: it is in the page's document and neither it nor an ancestor is `display: none`.
+export function generatesBox(element) {
+  if (!element.isConnected) return false;
+  for (let node = element; node && node.nodeType === 1; node = node.parentNode) {
+    if (typeof node.hasAttribute === "function" && node.hasAttribute("hidden")) return false;
+    if (String(cascadedValue(node, "display")).trim().toLowerCase() === "none") return false;
+  }
+  return true;
+}
+
 export default class HTMLElement extends Element {
   constructor(tagName = "") {
     super();
@@ -808,6 +826,13 @@ export default class HTMLElement extends Element {
     const w = this.clientWidth, h = this.clientHeight;
     return { top: 0, left: 0, right: w, bottom: h, width: w, height: h, x: 0, y: 0 };
   }
+
+  // CSSOM View 7.1: the element's border boxes, a list with `item()`. There is one box here -- the bounding one -- and none for
+  // an element that generates none: not in the page's document, or itself or an ancestor `display: none` (or `hidden`, which the
+  // user agent's style sheet makes `display: none`). jQuery's `:visible`, `.show()`, `.hide()` and `.toggle()` ask it
+  // (`elem.offsetWidth || elem.offsetHeight || elem.getClientRects().length`), and a page that loads jQuery 3 and shows a
+  // control threw "getClientRects is not a function".
+  getClientRects() { return clientRects(this); }
 
   // Web Animations' `getAnimations()`: the animations running on the element (and with `{ subtree: true }`, on its
   // descendants). The adapter runs no CSS animation or transition and has no `animate()`, so there are none. Kuzushi's

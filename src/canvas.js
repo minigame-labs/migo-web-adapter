@@ -6,7 +6,7 @@
 import { installPointerCapture } from "./pointer.js";
 import { ClassList } from "./class-list.js";
 import { removeStyleAttribute, setStyleAttribute, styleAttribute, styleDeclaration } from "./css-style.js";
-import { childNodeMembers, insertAdjacentMembers, parentNodeMembers, selectorMembers, setTabIndex, tabIndexOf, treeAccessors } from "./element.js";
+import { childNodeMembers, clientRects, insertAdjacentMembers, parentNodeMembers, selectorMembers, setTabIndex, tabIndexOf, treeAccessors } from "./element.js";
 import { boxOf } from "./layout.js";
 import { blurElement, focusElement } from "./focus.js";
 import { datasetOf } from "./dataset.js";
@@ -219,6 +219,7 @@ function installElementMembers(c) {
     },
     writable: true,
   });
+  define("getClientRects", { value() { return clientRects(this); }, writable: true });
   define("focus", { value() { focusElement(this); }, writable: true });
   define("blur", { value() { blurElement(this); }, writable: true });
 }
