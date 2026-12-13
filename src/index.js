@@ -92,7 +92,24 @@ if (!globalThis.__migoWebAdapterInjected) {
   const canvas = new Canvas();
   canvas.id = "GameCanvas";
   setScreen(canvas);
-  globalThis.canvas = canvas;
+  // Published as `window.canvas` for the engines that look for it there -- and it is the page's to name or replace, as a
+  // browser's is: an element with id "canvas" is the bare identifier `canvas` (HTML, named access on the Window object), so a
+  // page that writes `canvas.width` over its `<canvas id="canvas">` means that element, not the screen. The Khronos suite's
+  // rendering/canvas-alpha-bug sized a 128 x 128 canvas's texture by `canvas.width` and got the screen's 720: a texture that
+  // is not a power of two, which WebGL 1 samples as black. An assignment (`var canvas = ...`, `window.canvas = x`) replaces
+  // it, as it does in a browser.
+  Object.defineProperty(globalThis, "canvas", {
+    configurable: true,
+    enumerable: true,
+    get() {
+      const page = globalThis.document;
+      const named = page && typeof page.getElementById === "function" ? page.getElementById("canvas") : null;
+      return named && String(named.tagName).toUpperCase() === "CANVAS" ? named : canvas;
+    },
+    set(value) {
+      Object.defineProperty(globalThis, "canvas", { value, writable: true, configurable: true, enumerable: true });
+    },
+  });
 
   // 2. Forward host touch events to the canvas + document + window.
   //    Browsers fire touch events on the target element AND they bubble to

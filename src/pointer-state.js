@@ -13,11 +13,13 @@
 // An element is designated with its ancestors as its events bubble through them (index.js): the screen, when the page
 // never attached it, through <body> and <html>.
 
+import { theScreen } from "./screen.js";
+
 let hovered = null;
 let active = null;
 
 const through = (target) => {
-  const screen = globalThis.canvas;
+  const screen = theScreen();
   const document = globalThis.document;
   return target === screen && !target.parentNode && document ? document.body : target.parentNode;
 };
