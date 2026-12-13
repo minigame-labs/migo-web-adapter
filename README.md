@@ -238,6 +238,7 @@ tests/
   visibility-events.test.mjs   app lifecycle -> DOM Page Visibility (document.hidden, visibilitychange)
   document-interface.test.mjs  Document / HTMLDocument: the document's interfaces, the visibility getters on Document.prototype
   dom-implementation.test.mjs  document.implementation: createHTMLDocument's inert document (jQuery 3's probe and parseHTML), adoptNode, importNode
+  client-rects.test.mjs        Element.getClientRects: one box for an element that generates one, none for a detached or display: none one (jQuery's :visible)
   dom-parser.test.mjs          XML trees, entities, namespaces, parsererror documents, serialization (cross-checked against jsdom)
 ```
 

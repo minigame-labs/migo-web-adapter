@@ -203,6 +203,7 @@ tests/
   visibility-events.test.mjs   应用生命周期 → DOM Page Visibility(document.hidden、visibilitychange)
   document-interface.test.mjs  Document / HTMLDocument：document 的接口，Document.prototype 上的可见性 getter
   dom-implementation.test.mjs  document.implementation：createHTMLDocument 的惰性文档（jQuery 3 的探测与 parseHTML）、adoptNode、importNode
+  client-rects.test.mjs        Element.getClientRects：生成盒子的元素一个，脱离文档或 display: none 的没有（jQuery 的 :visible）
 ```
 
 ## 运行测试
