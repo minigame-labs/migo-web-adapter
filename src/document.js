@@ -279,4 +279,137 @@ const document = {
 // An HTMLDocument, as the page's document is. Its own members above are the ones this adapter keeps per document.
 Object.setPrototypeOf(document, HTMLDocument.prototype);
 
+// DOMImplementation (DOM 4.5.1): `document.implementation`. createHTMLDocument makes a document that is in no window -- <html>
+// holding <head> and <body>, `defaultView` null, nothing in it runs or loads -- of the kind jQuery 3 makes while it loads, to see
+// whether innerHTML builds two <form>s, and again for every string it parses into elements, so that what it builds from the string
+// is inert until it is inserted into the page. Its tree is its own: the page's lookups never find what is in it. The page has the
+// one window and the one document (`new Document()` throws); this is a document of an HTML string's, not a page.
+const own = Symbol("DOMImplementation");
+
+function createInertDocument(title) {
+  const html = new HTMLElement("html");
+  const docHead = new HTMLElement("head");
+  const docBody = new HTMLElement("body");
+  html.appendChild(docHead);
+  html.appendChild(docBody);
+  const tree = { get children() { return [html]; } };
+  const target = new EventTarget();
+  // A node made for this document names it as its owner, as a node the page's document makes does.
+  const made = (node) => {
+    try { node.ownerDocument = doc; } catch { /* a node whose owner is fixed keeps it */ }
+    return node;
+  };
+  const doc = {
+    readyState: "complete",
+    defaultView: null,
+    documentElement: html,
+    head: docHead,
+    body: docBody,
+    location: null,
+    baseURI: "about:blank",
+    URL: "about:blank",
+    documentURI: "about:blank",
+    contentType: "text/html",
+    characterSet: "UTF-8",
+    charset: "UTF-8",
+    inputEncoding: "UTF-8",
+    compatMode: "CSS1Compat",
+    activeElement: null,
+    currentScript: null,
+    // A document with no browsing context is hidden.
+    get hidden() { return true; },
+    get visibilityState() { return "hidden"; },
+    get childNodes() { return [html]; },
+    get children() { return [html]; },
+    get firstChild() { return html; },
+    get lastChild() { return html; },
+    get firstElementChild() { return html; },
+    get lastElementChild() { return html; },
+    // The document's title is its <head>'s first <title>; assigning makes one when there is none.
+    get title() {
+      const found = byTagName(tree, "title")[0];
+      return found ? String(found.textContent).trim().replace(/\s+/g, " ") : "";
+    },
+    set title(value) {
+      let found = byTagName(tree, "title")[0];
+      if (!found) {
+        found = this.createElement("title");
+        docHead.appendChild(found);
+      }
+      found.textContent = String(value);
+    },
+    createElement(tag) { return made(document.createElement.call(this, tag)); },
+    createElementNS(ns, tag) { return made(document.createElementNS.call(this, ns, tag)); },
+    createTextNode(text) { return made(new Text(text)); },
+    createComment(data) { return made(new Comment(data)); },
+    createDocumentFragment() { return made(new DocumentFragment()); },
+    createAttribute(name) { return new Attr(String(name).toLowerCase()); },
+    createEvent(name) { return createEvent(name); },
+    importNode(node, deep) { return made(document.importNode(node, deep)); },
+    // Document.adoptNode (DOM 4.5): the node, out of the tree it was in, owned by this document.
+    adoptNode(node) {
+      if (!node || typeof node.cloneNode !== "function") {
+        throw new TypeError("Failed to execute 'adoptNode' on 'Document': parameter 1 is not of type 'Node'.");
+      }
+      if (node.nodeType === 9) {
+        throw new DOMException("Failed to execute 'adoptNode' on 'Document': The node provided is a document, which may not be adopted.", "NotSupportedError");
+      }
+      if (node.parentNode && typeof node.parentNode.removeChild === "function") node.parentNode.removeChild(node);
+      return made(node);
+    },
+    hasFocus() { return false; },
+    contains(node) {
+      if (node === null || node === undefined) return false;
+      return node === this || html === node || html.contains(node);
+    },
+    getElementById(id) { return byId(tree, id); },
+    getElementsByTagName(tag) { return byTagName(tree, tag); },
+    getElementsByName(name) { return byName(tree, name); },
+    getElementsByClassName(names) { return byClassName(tree, names); },
+    querySelector(selector) { return queryFirst(tree, selector, null); },
+    querySelectorAll(selector) { return queryAll(tree, selector, null); },
+    addEventListener(type, listener) { target.addEventListener(type, listener); },
+    removeEventListener(type, listener) { target.removeEventListener(type, listener); },
+    dispatchEvent(event) { return target.dispatchEvent(event); },
+  };
+  Object.setPrototypeOf(doc, HTMLDocument.prototype);
+  // `html` and what it holds are this document's.
+  made(html); made(docHead); made(docBody);
+  if (title !== undefined) {
+    const element = doc.createElement("title");
+    element.textContent = String(title);
+    docHead.appendChild(element);
+  }
+  return doc;
+}
+
+export class DOMImplementation {
+  constructor(token) {
+    if (token !== own) throw new TypeError("Illegal constructor");
+  }
+
+  // DOM 4.5.1: `title` is optional, and a <title> is made only when it is given.
+  createHTMLDocument(title) {
+    return createInertDocument(title === undefined ? undefined : String(title));
+  }
+
+  // The XML documents and doctypes this makes are the DOMParser's business (dom-parser.js), which builds an XML document from
+  // text, and no tree of nodes a script can edit.
+  createDocument() {
+    throw new DOMException("Failed to execute 'createDocument' on 'DOMImplementation': an XML document made from script is not supported here; DOMParser parses one.", "NotSupportedError");
+  }
+
+  createDocumentType(qualifiedName, publicId, systemId) {
+    if (arguments.length < 3) {
+      throw new TypeError(`Failed to execute 'createDocumentType' on 'DOMImplementation': 3 arguments required, but only ${arguments.length} present.`);
+    }
+    return { nodeType: 10, nodeName: String(qualifiedName), name: String(qualifiedName), publicId: String(publicId), systemId: String(systemId), ownerDocument: null };
+  }
+
+  // Always true, as DOM 4.5.1 has it: the method is there for content written before feature detection moved elsewhere.
+  hasFeature() { return true; }
+}
+
+Object.defineProperty(document, "implementation", { value: new DOMImplementation(own), enumerable: true, configurable: true });
+
 export default document;
