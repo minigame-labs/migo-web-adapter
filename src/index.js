@@ -32,6 +32,7 @@ import Image from "./image.js";
 import Canvas from "./canvas.js";
 import Audio from "./audio.js";
 import { Storage, localStorage, sessionStorage } from "./local-storage.js";
+import { windowEventHandlers } from "./event-handlers.js";
 import XMLHttpRequest from "./xhr.js";
 import WebSocket from "./websocket.js";
 import FileReader from "./file-reader.js";
@@ -483,10 +484,9 @@ if (!globalThis.__migoWebAdapterInjected) {
     // (Excalibur focuses the window when it starts).
     focus() {}, blur() {},
     getComputedStyle,
-    // A touch host's window has the touch handlers, as `document` already does here (navigator.maxTouchPoints is 5):
-    // `'ontouchstart' in window` is how engines tell a touch screen from a mouse.
-    ontouchstart: null, ontouchmove: null, ontouchend: null, ontouchcancel: null,
-    onunhandledrejection: null,
+    // Every handler attribute a window has (event-handlers.js), `null` until the page sets one -- the touch ones too:
+    // `'ontouchstart' in window` is how engines tell a touch screen from a mouse (navigator.maxTouchPoints is 5).
+    ...windowEventHandlers(globalThis),
     // BOM stubs
     navigator, location,
     // DOM
