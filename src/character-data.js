@@ -80,7 +80,7 @@ export class Text extends CharacterData {
 
   // The text of this node and the text nodes next to it, in order.
   get wholeText() {
-    const siblings = this.parentNode ? this.parentNode.children : [this];
+    const siblings = this.parentNode ? this.parentNode.childNodes : [this];
     let first = siblings.indexOf(this);
     while (first > 0 && siblings[first - 1] instanceof Text) first--;
     let text = "";
@@ -97,7 +97,7 @@ export class Text extends CharacterData {
     const rest = new Text(this.data.slice(at));
     const parent = this.parentNode;
     if (parent) {
-      const siblings = parent.children;
+      const siblings = parent.childNodes;
       const next = siblings[siblings.indexOf(this) + 1] || null;
       if (next) parent.insertBefore(rest, next);
       else parent.appendChild(rest);

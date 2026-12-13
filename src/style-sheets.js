@@ -128,7 +128,7 @@ export function isStyleSheetLink(element) {
 /// A <style>'s text: its text children's.
 export function styleText(element) {
   let text = "";
-  for (const child of element.children || []) if (child && child.nodeType === 3) text += String(child.textContent ?? "");
+  for (const child of element.childNodes || []) if (child && child.nodeType === 3) text += String(child.textContent ?? "");
   return text;
 }
 
@@ -175,7 +175,7 @@ function documentSheets() {
   sheets = [];
   const root = globalThis.document && globalThis.document.documentElement;
   const visit = (node, depth) => {
-    const children = node.children || [];
+    const children = node.childNodes || [];
     for (let i = 0; i < children.length; i++) {
       const child = children[i];
       if (!child || child.nodeType === 3) continue;

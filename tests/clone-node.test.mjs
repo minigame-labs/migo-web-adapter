@@ -38,30 +38,30 @@ await import("../src/index.js");
 const { document, DocumentFragment, MutationObserver, HTMLInputElement } = globalThis;
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 const shape = (node) => (node.nodeType === 3 ? `#${node.data}` : node.nodeType === 8 ? `<!${node.data}>`
-  : `${node.tagName}[${node.getAttributeNames().map((n) => `${n}=${node.getAttribute(n)}`).join(",")}](${node.children.map(shape).join(" ")})`);
+  : `${node.tagName}[${node.getAttributeNames().map((n) => `${n}=${node.getAttribute(n)}`).join(",")}](${node.childNodes.map(shape).join(" ")})`);
 
 // --- textContent ---------------------------------------------------------------------------------------------------
 const div = document.createElement("div");
 div.innerHTML = "<p>a<b>b</b></p>c<!--not text--><span></span>";
 assert.equal(div.textContent, "abc", "the Text descendants in tree order; a comment says nothing");
-assert.equal(div.children[0].textContent, "ab");
+assert.equal(div.childNodes[0].textContent, "ab");
 const frag = document.createDocumentFragment();
 frag.appendChild(document.createTextNode("x"));
 frag.appendChild(document.createElement("i")).textContent = "y";
 assert.equal(frag.textContent, "xy");
 assert.equal(document.textContent, null, "a document's is null");
 document.textContent = "ignored";
-assert.ok(document.body && document.documentElement.children.length > 0, "setting a document's does nothing");
+assert.ok(document.body && document.documentElement.childNodes.length > 0, "setting a document's does nothing");
 
 const records = [];
 const observer = new MutationObserver((list) => records.push(...list));
 observer.observe(div, { childList: true });
-const before = [...div.children];
+const before = [...div.childNodes];
 div.textContent = "score: 10";
-assert.equal(div.children.length, 1);
-assert.equal(div.children[0].nodeType, 3);
-assert.equal(div.children[0].data, "score: 10");
-assert.equal(div.children[0].parentNode, div);
+assert.equal(div.childNodes.length, 1);
+assert.equal(div.childNodes[0].nodeType, 3);
+assert.equal(div.childNodes[0].data, "score: 10");
+assert.equal(div.childNodes[0].parentNode, div);
 assert.ok(before.every((n) => n.parentNode === null), "the old children are out of the tree");
 assert.equal(div.innerHTML, "score: 10");
 await tick();
@@ -72,7 +72,7 @@ observer.disconnect();
 for (const empty of ["", null, undefined]) {
   div.textContent = "x";
   div.textContent = empty;
-  assert.equal(div.children.length, 0, `${String(empty)} leaves no children`);
+  assert.equal(div.childNodes.length, 0, `${String(empty)} leaves no children`);
   assert.equal(div.textContent, "");
 }
 div.textContent = 5;
@@ -85,7 +85,7 @@ assert.equal(t.data, "");
 const style = document.createElement("style");
 style.textContent = ".a { color: red }";
 assert.equal(style.textContent, ".a { color: red }");
-assert.equal(style.children.length, 1);
+assert.equal(style.childNodes.length, 1);
 assert.equal(style.innerHTML, ".a { color: red }");
 
 // --- cloneNode: elements -------------------------------------------------------------------------------------------
@@ -106,9 +106,9 @@ assert.ok(shallow.classList.contains("big"));
 assert.equal(shallow.getAttribute("data-kind"), "ace");
 assert.equal(shallow.dataset.kind, "ace");
 assert.equal(shallow.style.color, "red", "the inline style a page wrote through `style` is its style attribute");
-assert.equal(shallow.children.length, 0, "not deep: no children");
+assert.equal(shallow.childNodes.length, 0, "not deep: no children");
 assert.equal(shallow.parentNode, null, "a copy is in no tree");
-assert.equal(card.cloneNode(false).children.length, 0);
+assert.equal(card.cloneNode(false).childNodes.length, 0);
 
 const deep = card.cloneNode(true);
 assert.equal(shape(deep), shape(card));
@@ -116,7 +116,7 @@ assert.equal(deep.parentNode, null);
 assert.equal(deep.textContent, "Aceonetwo");
 const originals = [];
 const copies = [];
-const walk = (node, into) => { into.push(node); for (const c of node.children) walk(c, into); };
+const walk = (node, into) => { into.push(node); for (const c of node.childNodes) walk(c, into); };
 walk(card, originals);
 walk(deep, copies);
 assert.equal(copies.length, originals.length);
@@ -139,10 +139,10 @@ const path = svg.appendChild(document.createElementNS(SVG, "textPath"));
 path.setAttribute("href", "#p");
 const svgCopy = svg.cloneNode(true);
 assert.equal(svgCopy.namespaceURI, SVG);
-assert.equal(svgCopy.children[0].tagName, "textPath");
-assert.equal(svgCopy.children[0].namespaceURI, SVG);
-assert.equal(svgCopy.children[0].getAttribute("href"), "#p");
-assert.equal(svgCopy.children[0].constructor, path.constructor);
+assert.equal(svgCopy.childNodes[0].tagName, "textPath");
+assert.equal(svgCopy.childNodes[0].namespaceURI, SVG);
+assert.equal(svgCopy.childNodes[0].getAttribute("href"), "#p");
+assert.equal(svgCopy.childNodes[0].constructor, path.constructor);
 
 // --- cloning steps -------------------------------------------------------------------------------------------------
 const input = document.createElement("input");
@@ -194,22 +194,22 @@ assert.notEqual(stamped.firstElementChild, tpl.content.firstElementChild);
 const list = document.createElement("ul");
 list.appendChild(stamped);
 list.appendChild(tpl.content.cloneNode(true));
-assert.equal(list.children.length, 2);
-assert.equal(stamped.children.length, 0, "a fragment inserted is left empty");
-assert.equal(tpl.content.children.length, 1, "the template's contents are untouched");
-list.children[1].querySelector(".name").textContent = "second";
+assert.equal(list.childNodes.length, 2);
+assert.equal(stamped.childNodes.length, 0, "a fragment inserted is left empty");
+assert.equal(tpl.content.childNodes.length, 1, "the template's contents are untouched");
+list.childNodes[1].querySelector(".name").textContent = "second";
 assert.equal(list.textContent, "name0second0");
 assert.equal(tpl.content.textContent, "name0");
-assert.equal(tpl.content.cloneNode().children.length, 0);
+assert.equal(tpl.content.cloneNode().childNodes.length, 0);
 // The template element itself: a deep copy copies its contents, a shallow one does not.
 const tplDeep = tpl.cloneNode(true);
 assert.equal(tplDeep.content.firstElementChild.className, "row");
 assert.notEqual(tplDeep.content.firstElementChild, tpl.content.firstElementChild);
-assert.equal(tpl.cloneNode().content.children.length, 0);
+assert.equal(tpl.cloneNode().content.childNodes.length, 0);
 // importNode: the other way of stamping one out.
 const imported = document.importNode(tpl.content, true);
 assert.equal(imported.firstElementChild.querySelector("b").textContent, "0");
-assert.equal(document.importNode(tpl.content).children.length, 0);
+assert.equal(document.importNode(tpl.content).childNodes.length, 0);
 assert.throws(() => document.importNode(document), { name: "NotSupportedError" });
 assert.throws(() => document.cloneNode(), { name: "NotSupportedError" });
 
@@ -240,11 +240,11 @@ screen.setAttribute("class", "layer");
 screen.setAttribute("data-z", "2");
 assert.deepEqual(screen.getAttributeNames(), ["id", "class", "data-z"]);
 const holderCopy = holder.cloneNode(true);
-assert.equal(holderCopy.children.length, 2);
-assert.notEqual(holderCopy.children[0], img);
-assert.equal(holderCopy.children[0].getAttribute("data-frame"), "3");
-assert.equal(holderCopy.children[0].parentNode, holderCopy);
-const canvasCopy = holderCopy.children[1];
+assert.equal(holderCopy.childNodes.length, 2);
+assert.notEqual(holderCopy.childNodes[0], img);
+assert.equal(holderCopy.childNodes[0].getAttribute("data-frame"), "3");
+assert.equal(holderCopy.childNodes[0].parentNode, holderCopy);
+const canvasCopy = holderCopy.childNodes[1];
 assert.notEqual(canvasCopy, screen);
 assert.equal(canvasCopy.parentNode, holderCopy);
 assert.equal(canvasCopy.width, 640, "a sized canvas's width and height are attributes");

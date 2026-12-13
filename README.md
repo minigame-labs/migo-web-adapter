@@ -93,7 +93,7 @@ game that *also* imports the ESM entry.
 | Category | Names |
 |---|---|
 | BOM scalars | `innerWidth`, `innerHeight`, `outerWidth`, `outerHeight`, `screenWidth`, `screenHeight`, `devicePixelRatio` |
-| BOM objects | `screen`, `navigator`, `location`, `document`, `localStorage` |
+| BOM objects | `screen`, `navigator`, `location`, `document`, `localStorage`, `sessionStorage` |
 | Window self-references | `window`, `self`, `parent`, `top`; the global object is a `Window` (`window instanceof Window`, an interface whose constructor throws), with `focus()` / `blur()` that do nothing: the game's window is the focused one |
 | Constructors / classes | `Image`, `Audio`, `XMLHttpRequest`, `WebSocket`, `FileReader`, `HTMLElement`, `Element`, `Node`, `Document`, `HTMLDocument` (the document is an `HTMLDocument`; `hidden` and `visibilityState` are getters of `Document.prototype`, as Ebitengine reads them), `EventTarget`, `Event`, `TouchEvent`, `MouseEvent`, `WheelEvent`, `KeyboardEvent`, `CompositionEvent`, `DeviceMotionEvent`, `GamepadEvent`, `HTMLImageElement`, `HTMLCanvasElement`, `HTMLAudioElement`, `HTMLMediaElement`, `HTMLVideoElement` |
 | On-screen canvas | `globalThis.canvas` (also `document.getElementById("GameCanvas")`) |
@@ -107,6 +107,8 @@ game that *also* imports the ESM entry.
 | Random values | `crypto.getRandomValues(integerTypedArray)` (at most 65536 bytes; `TypeMismatchError` / `QuotaExceededError` as the Web Crypto API says) and `crypto.randomUUID()`, synchronous, from a ChaCha20 generator (RFC 8439, fast key erasure) keyed by 32 bytes of the platform's random source. That source answers through a callback: the key is asked for when the adapter loads and is there before the game's next task, and a call in the same task as the adapter's load throws `InvalidStateError` rather than return weaker bytes. Emscripten's `/dev/urandom` and `getentropy` (Godot's mbedTLS) read it. No `crypto.subtle` |
 | Loading | `XMLHttpRequest` (async; `responseType: "document"` and `responseXML` parse an XML response -- `null` for HTML and for XML that is not well-formed, as there is no HTML document parser) and `fetch` / `Headers` / `Request` / `Response` over three kinds of URL: the network (`migo.request`), `data:` and `blob:` URLs, and **the game package** -- a relative path (`assets/a.json`, `./a.png?v=3`) or an origin-relative one (`/assets/a.json`) is a file in the package, a missing one is a completed request with status 404. A request body can be a string, bytes, a `Blob`, `URLSearchParams` (urlencoded) or a `FormData` (multipart/form-data, its boundary in the Content-Type the request is given unless the page set one), and `response.formData()` reads a multipart or urlencoded body back. `Blob` / `File`, `FormData`, `URL.createObjectURL` (an `Image` can load one), `createImageBitmap(blob)`, `FileReader`, `TextEncoder` / `TextDecoder` (UTF-8, UTF-16LE, windows-1252, GBK), `AbortController` / `AbortSignal`; `EventTarget` takes `once`, `signal` and `handleEvent` objects. A response's `body` is a `ReadableStream` of its bytes, and a `Response` can be made of the page's own stream; `WritableStream`, `TransformStream`, `pipeTo` / `pipeThrough`, `blob.stream()`, and `CompressionStream` / `DecompressionStream` (gzip, deflate, deflate-raw) |
 | DOM pointer | `PointerEvent` (`pointerId`, `pointerType`, `isPrimary`, `pressure`, `width/height`, ...); `setPointerCapture` / `releasePointerCapture` / `hasPointerCapture` |
+| Pointer Lock | `element.requestPointerLock()` (a promise), `document.exitPointerLock()`, `document.pointerLockElement`, `pointerlockchange` / `pointerlockerror` -- on top of `migo.requestPointerLock` / `exitPointerLock` / `isPointerLocked`, present only where the host has them; while it holds, mouse events go to the locked element |
+| Named access | an element with an id is a property of the window (`<canvas id=c1>` is the identifier `c1`); every `on<event>` handler attribute of a window exists, `null` until set |
 | DOM touch | `Touch` (`identifier`, `target`, `clientX/Y`, `pageX/Y`, `screenX/Y`, `radiusX/Y`, `rotationAngle`, `force`); `TouchEvent.touches` / `targetTouches` / `changedTouches` are lists with `item(i)` |
 | DOM implementation | `document.implementation` (`DOMImplementation`): `createHTMLDocument(title)` makes a document in no window -- `<html>` with `<head>` and `<body>`, `defaultView` null, a tree of its own, `createElement`, `createDocumentFragment`, `innerHTML`, `adoptNode`, `importNode` -- the kind jQuery 3 makes while it loads and for every string it parses; `createDocumentType` and `hasFeature`. `createDocument` (an XML document made from script) is refused as not supported; `DOMParser` parses XML |
 | XML | `DOMParser` and `XMLSerializer`, for XML (`text/xml`, `application/xml`, `application/xhtml+xml`, `image/svg+xml`): a document, elements with attributes and namespaces, text, CDATA, comments and processing instructions; a document that is not well-formed answers a `<parsererror>` root, as browsers do. `text/html` is refused (`NotSupportedError`). Egret builds a parser while it loads and reads every XML asset with it; Cocos and Laya read `.fnt`, `.tmx` and `.plist` with the same pair |
@@ -137,7 +139,8 @@ game that *also* imports the ESM entry.
 | `document.createElement('canvas')` / `new Canvas()` | `migo.createCanvas()` |
 | `document.createElement('img')` / `new Image()` | `migo.createImage()` |
 | `new Audio(src)` | `migo.createInnerAudioContext()` |
-| `localStorage.{getItem, setItem, removeItem, clear}` | `migo.{get, set, remove, clear}StorageSync` |
+| `localStorage.{getItem, setItem, removeItem, clear}` (and a key as a property: `localStorage.score = 1`) | `migo.{get, set, remove, clear}StorageSync` |
+| `sessionStorage` | the process's memory; the same `Storage` interface |
 | `new XMLHttpRequest()` | `migo.request()` |
 | `new WebSocket(url)` | `migo.connectSocket()` |
 | `new FontFace(...).load()` / `document.fonts.load(font)` | `migo.loadFont()` |
@@ -220,7 +223,7 @@ src/
   screen.js         the screen canvas, held by the adapter (window.canvas is the page's to replace)
   style-sheets.js   the page's <style> and <link rel="stylesheet"> sheets, cascaded onto its elements
   audio.js          Audio() constructor → migo.createInnerAudioContext
-  local-storage.js  localStorage on top of migo.*StorageSync
+  local-storage.js  Storage, localStorage on top of migo.*StorageSync, sessionStorage
   xhr.js            XMLHttpRequest on top of migo.request
   websocket.js      WebSocket on top of migo.connectSocket
   file-reader.js    FileReader simple impl

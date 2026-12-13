@@ -31,7 +31,11 @@ import { reportException } from "./report.js";
 import Image from "./image.js";
 import Canvas from "./canvas.js";
 import Audio from "./audio.js";
-import localStorage from "./local-storage.js";
+import { Storage, localStorage, sessionStorage } from "./local-storage.js";
+import { windowEventHandlers } from "./event-handlers.js";
+import { installNamedProperties } from "./named-properties.js";
+import { installPointerLock } from "./pointer-lock.js";
+import { HTMLCollection } from "./html-collection.js";
 import XMLHttpRequest from "./xhr.js";
 import WebSocket from "./websocket.js";
 import FileReader from "./file-reader.js";
@@ -102,6 +106,8 @@ if (!globalThis.__migoWebAdapterInjected) {
   // and <body> where none does. Godot listens on its own <canvas id="canvas"> and nowhere else: sent to the screen,
   // every tap missed it and its Start button never started anything.
   const _elementAt = (x, y) => {
+    // While the pointer is locked every mouse event goes to the element that holds the lock (pointer-lock.js).
+    if (document.pointerLockElement) return document.pointerLockElement;
     const root = document.documentElement;
     if (!root) return canvas;
     const shown = shownCanvases(root);
@@ -483,10 +489,9 @@ if (!globalThis.__migoWebAdapterInjected) {
     // (Excalibur focuses the window when it starts).
     focus() {}, blur() {},
     getComputedStyle,
-    // A touch host's window has the touch handlers, as `document` already does here (navigator.maxTouchPoints is 5):
-    // `'ontouchstart' in window` is how engines tell a touch screen from a mouse.
-    ontouchstart: null, ontouchmove: null, ontouchend: null, ontouchcancel: null,
-    onunhandledrejection: null,
+    // Every handler attribute a window has (event-handlers.js), `null` until the page sets one -- the touch ones too:
+    // `'ontouchstart' in window` is how engines tell a touch screen from a mouse (navigator.maxTouchPoints is 5).
+    ...windowEventHandlers(globalThis),
     // BOM stubs
     navigator, location,
     // DOM
@@ -501,7 +506,7 @@ if (!globalThis.__migoWebAdapterInjected) {
     FocusEvent, InputEvent, SubmitEvent,
     Image, Audio,
     XMLHttpRequest, WebSocket, FileReader,
-    localStorage,
+    Storage, localStorage, sessionStorage,
     // window EventTarget surface (touch/resize/etc.). Games commonly do
     // `window.addEventListener('touchstart', ...)`.
     addEventListener: (type, listener, opts) => _winTarget.addEventListener(type, listener, opts),
@@ -530,7 +535,7 @@ if (!globalThis.__migoWebAdapterInjected) {
   // Attr and NamedNodeMap: what `element.attributes` holds (attributes.js). PerformanceTiming and PerformanceNavigation:
   // what `performance.timing` and `performance.navigation` are (navigation-timing.js).
   // The CSSOM's interfaces: a page adds a rule -- most often an @font-face -- through a <style>'s sheet (cssom.js).
-  const standard = { Attr, NamedNodeMap, PerformanceTiming, PerformanceNavigation, CSSStyleDeclaration, StyleSheet, CSSStyleSheet, StyleSheetList, CSSRuleList, CSSRule, CSSStyleRule, CSSGroupingRule, CSSMediaRule, CSSFontFaceRule, MediaList, TextEncoder, TextDecoder, Blob, File, FormData, AbortController, AbortSignal, Headers, Request, Response, fetch, DOMParser, XMLSerializer, Worker, FontFace, FontFaceSet, FontFaceSetLoadEvent, ReadableStream, ReadableStreamDefaultReader, WritableStream, WritableStreamDefaultWriter, TransformStream, CompressionStream, DecompressionStream, ProgressEvent, ScreenOrientation, ResizeObserver, ResizeObserverEntry, ResizeObserverSize, IntersectionObserver, IntersectionObserverEntry, MutationObserver, MutationRecord, CustomEvent, ErrorEvent, PromiseRejectionEvent, MessageChannel, MessagePort, MessageEvent, OffscreenCanvas };
+  const standard = { Attr, NamedNodeMap, HTMLCollection, PerformanceTiming, PerformanceNavigation, CSSStyleDeclaration, StyleSheet, CSSStyleSheet, StyleSheetList, CSSRuleList, CSSRule, CSSStyleRule, CSSGroupingRule, CSSMediaRule, CSSFontFaceRule, MediaList, TextEncoder, TextDecoder, Blob, File, FormData, AbortController, AbortSignal, Headers, Request, Response, fetch, DOMParser, XMLSerializer, Worker, FontFace, FontFaceSet, FontFaceSetLoadEvent, ReadableStream, ReadableStreamDefaultReader, WritableStream, WritableStreamDefaultWriter, TransformStream, CompressionStream, DecompressionStream, ProgressEvent, ScreenOrientation, ResizeObserver, ResizeObserverEntry, ResizeObserverSize, IntersectionObserver, IntersectionObserverEntry, MutationObserver, MutationRecord, CustomEvent, ErrorEvent, PromiseRejectionEvent, MessageChannel, MessagePort, MessageEvent, OffscreenCanvas };
   for (const name of Object.keys(standard)) {
     if (typeof globalThis[name] === "undefined") surface[name] = standard[name];
   }
@@ -598,6 +603,10 @@ if (!globalThis.__migoWebAdapterInjected) {
       // a host that forbids it keeps its own tag
     }
   }
+  installPointerLock(document);
+  // An element with an id is a property of the window: `<canvas id=c1>` is the identifier `c1` (named-properties.js).
+  // Not "GameCanvas", which document.getElementById answers for the screen as a convenience, not as a browser does.
+  installNamedProperties(globalThis, (name) => (name === "GameCanvas" ? null : document.getElementById(name)));
   if (!globalThis.window) globalThis.window = globalThis;
   if (!globalThis.self) globalThis.self = globalThis;
   if (!globalThis.parent) globalThis.parent = globalThis;

@@ -19,6 +19,7 @@ import { Attr } from "./attributes.js";
 import { createEvent } from "./events.js";
 import { adopted, styleSheetList } from "./style-sheets.js";
 import { byTagName, byClassName, byId, byName, queryAll, queryFirst } from "./query.js";
+import { htmlCollection } from "./html-collection.js";
 import { theScreen } from "./screen.js";
 import { HTMLFormElement, HTMLInputElement, HTMLTextAreaElement } from "./text-control.js";
 
@@ -124,11 +125,14 @@ const documentElement = new HTMLElement("html");
 documentElement.appendChild(head);
 documentElement.appendChild(body);
 
-// What the document's lookups walk: the document's children, which are its root element. query.js walks a root's
+// What the document's lookups walk: the document's child nodes, which are its root element. query.js walks a root's
 // descendants, so a lookup from <html> itself never found <html> (DOM 4.2.6: a document's descendants include it).
-const documentTree = { get children() { return [documentElement]; } };
+const documentTree = { get childNodes() { return [documentElement]; } };
+const documentChildren = htmlCollection(() => [documentElement]);
 
 const document = {
+  // The elements the document holds -- its root -- as the live collection a ParentNode has.
+  get children() { return documentChildren; },
   // Starts "loading"; index.js walks it "loading" → "interactive" (fires
   // DOMContentLoaded) → "complete" (fires window `load`) on a deferred
   // macrotask, mirroring how a browser drives a `<script defer>` page. Browser
@@ -292,7 +296,7 @@ function createInertDocument(title) {
   const docBody = new HTMLElement("body");
   html.appendChild(docHead);
   html.appendChild(docBody);
-  const tree = { get children() { return [html]; } };
+  const tree = { get childNodes() { return [html]; } };
   const target = new EventTarget();
   // A node made for this document names it as its owner, as a node the page's document makes does.
   const made = (node) => {

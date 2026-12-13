@@ -14,7 +14,7 @@ globalThis.migo = {
 await import("../src/index.js");
 const { default: DOMException } = await import("../src/dom-exception.js");
 const { document } = globalThis;
-const names = (node) => node.children.map((c) => (c.nodeType === 3 ? `"${c.textContent}"` : c.id));
+const names = (node) => node.childNodes.map((c) => (c.nodeType === 3 ? `"${c.textContent}"` : c.id));
 const make = (id) => Object.assign(document.createElement("span"), { id });
 
 // LittleJS's particle editor: a checkbox and a space before a label's text.
@@ -24,7 +24,7 @@ const checkbox = make("box");
 label.prepend(checkbox, " ");
 assert.deepEqual(names(label), ["box", '" "', '"Loop"'], "prepend puts its nodes first, in order, strings as text");
 assert.equal(checkbox.parentNode, label);
-assert.equal(label.children[1].nodeType, 3);
+assert.equal(label.childNodes[1].nodeType, 3);
 
 const parent = document.createElement("div");
 const [a, b, c, d] = ["a", "b", "c", "d"].map(make);
@@ -86,10 +86,10 @@ const holder = document.createElement("div");
 holder.append(canvas);
 canvas.after(make("hud"));
 canvas.before("label");
-assert.deepEqual(holder.children.map((n) => (n === canvas ? "canvas" : n.nodeType === 3 ? n.textContent : n.id)),
+assert.deepEqual(holder.childNodes.map((n) => (n === canvas ? "canvas" : n.nodeType === 3 ? n.textContent : n.id)),
   ["label", "canvas", "hud"], "a host canvas has before and after");
 canvas.append("fallback");
-assert.equal(canvas.children[0].textContent, "fallback", "and append, for its fallback content");
+assert.equal(canvas.childNodes[0].textContent, "fallback", "and append, for its fallback content");
 
 // The host's image: a child of the page's elements too.
 const image = document.createElement("img");
@@ -97,7 +97,7 @@ const shelf = document.createElement("div");
 shelf.append(image);
 image.after(make("caption"));
 image.before("before");
-assert.deepEqual(shelf.children.map((n) => (n === image ? "img" : n.nodeType === 3 ? n.textContent : n.id)),
+assert.deepEqual(shelf.childNodes.map((n) => (n === image ? "img" : n.nodeType === 3 ? n.textContent : n.id)),
   ["before", "img", "caption"], "a host image has before and after");
 assert.equal(image.nextSibling.id, "caption");
 assert.equal(image.previousSibling.textContent, "before");
@@ -105,7 +105,7 @@ assert.equal(shelf.contains(image), true);
 assert.equal(image.contains(image), true);
 image.remove();
 assert.equal(image.parentNode, null, "img.remove() takes it out");
-assert.deepEqual(shelf.children.map((n) => (n.nodeType === 3 ? n.textContent : n.id)), ["before", "caption"]);
+assert.deepEqual(shelf.childNodes.map((n) => (n.nodeType === 3 ? n.textContent : n.id)), ["before", "caption"]);
 image.remove();
 assert.equal(image.parentNode, null, "and is a no-op once it is out");
 

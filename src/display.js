@@ -44,8 +44,19 @@ function hidden(node) {
     || opacity === "0" || opacity === 0;
 }
 
-/// The canvases `root` shows, in document order: every canvas under it, leaving out a subtree that is not displayed
-/// (`display: none` on it or an ancestor) and a canvas that is not visible.
+// Where CSS stacks a canvas among the others: `z-index` orders the positioned ones, an integer above or below the
+// auto/0 of a canvas that sets none; the document order the visit gives stands among equals (the sort is stable). A
+// canvas that is not positioned has no z-index. LittleJS puts its 2D overlay canvas above its WebGL one with
+// `z-index: 1` and appends it first -- in document order the WebGL canvas covered the title text drawn on the overlay.
+function stackLevel(canvas) {
+  const position = String(cascadedValue(canvas, "position") || "static").trim().toLowerCase();
+  if (position === "static") return 0;
+  const level = Number.parseInt(String(cascadedValue(canvas, "zIndex") || cascadedValue(canvas, "z-index") || ""), 10);
+  return Number.isFinite(level) ? level : 0;
+}
+
+/// The canvases `root` shows, bottom to top: every canvas under it in document order, leaving out a subtree that is not
+/// displayed (`display: none` on it or an ancestor) and a canvas that is not visible, stacked by `z-index`.
 export function shownCanvases(root) {
   const shown = [];
   const visit = (node, depth) => {
@@ -54,13 +65,15 @@ export function shownCanvases(root) {
       shown.push(node);
       return;
     }
-    const children = node.children;
+    const children = node.childNodes;
     if (children && typeof children.length === "number") {
       for (let i = 0; i < children.length; i++) visit(children[i], depth + 1);
     }
   };
   visit(root, 0);
-  return shown;
+  if (shown.length < 2) return shown;
+  const levels = new Map(shown.map((canvas) => [canvas, stackLevel(canvas)]));
+  return shown.sort((a, b) => levels.get(a) - levels.get(b));
 }
 
 // A colour as the screen's context reads it, or null for one it does not parse or one with no alpha: the colour is
