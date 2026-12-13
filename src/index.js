@@ -14,7 +14,7 @@ import * as bom from "./bom.js";
 import { getComputedStyle } from "./computed-style.js";
 import navigator from "./navigator.js";
 import location from "./location.js";
-import document, { Document, HTMLDocument, setDocumentVisibility } from "./document.js";
+import document, { DOMImplementation, Document, HTMLDocument, setDocumentVisibility } from "./document.js";
 import HTMLElement, { Node, Element, DocumentFragment, ShadowRoot, HTMLImageElement, HTMLCanvasElement,
                        HTMLAudioElement, HTMLMediaElement, HTMLVideoElement, HTMLStyleElement, HTMLLinkElement,
                        HTMLTemplateElement } from "./element.js";
@@ -491,7 +491,7 @@ if (!globalThis.__migoWebAdapterInjected) {
     // DOM
     document,
     // Constructors / classes
-    HTMLElement, Element, Node, DocumentFragment, ShadowRoot, Document, HTMLDocument, CharacterData, Text, Comment,
+    HTMLElement, Element, Node, DocumentFragment, ShadowRoot, Document, HTMLDocument, DOMImplementation, CharacterData, Text, Comment,
     HTMLImageElement, HTMLCanvasElement, HTMLAudioElement,
     HTMLMediaElement, HTMLVideoElement, HTMLStyleElement, HTMLLinkElement, HTMLTemplateElement, HTMLInputElement, HTMLTextAreaElement,
     HTMLFormElement,
