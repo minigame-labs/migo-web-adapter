@@ -3,6 +3,7 @@
 // appendChild / removeChild / parentNode during canvas setup. We track
 // parent + children just well enough to make those calls non-throwing.
 
+import { renderedText, setInnerText } from "./inner-text.js";
 import { CSSStyleDeclaration, removeStyleAttribute, setStyleAttribute, styleAttribute } from "./css-style.js";
 import { pointerCaptureMethods } from "./pointer.js";
 import { ClassList } from "./class-list.js";
@@ -778,6 +779,12 @@ export default class HTMLElement extends Element {
     const html = markup === null || markup === undefined ? "" : String(markup);
     if (html) for (const node of parseHtmlFragment(html, globalThis.document, appendChildTo)) this.appendChild(node);
   }
+
+  // innerText (CSSOM View): the text the element renders, and setting it makes its text, a <br> at each line break
+  // (src/inner-text.js). It was a property nothing read: a score set through it never showed.
+  get innerText() { return renderedText(this); }
+
+  set innerText(value) { setInnerText(this, value); }
 
   // A script's cloning steps (HTML 4.12.1.1): the copy has already started if the script had, so a script that ran
   // does not run again when its copy is put in the document.
