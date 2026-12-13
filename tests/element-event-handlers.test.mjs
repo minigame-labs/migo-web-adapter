@@ -157,4 +157,21 @@ const make = (tag = "div") => { const el = document.createElement(tag); document
   assert.equal(calls, 1);
 }
 
+// A host image (the runtime's, what createElement("img") and the parser make) runs its own `on<event>` property as the image
+// decodes; the attribute's text is compiled into it: Feast Night writes `<img src=... onload="GAME()">` and starts from it.
+{
+  const holder = make();
+  globalThis.__started = 0;
+  holder.innerHTML = '<img id="started" src="data:image/png;base64,AAAA" onload="globalThis.__started += 1">';
+  const img = holder.querySelector("#started");
+  assert.equal(typeof img.onload, "function", "the attribute is the image's onload");
+  img.onload();
+  assert.equal(globalThis.__started, 1);
+  img.removeAttribute("onload");
+  assert.equal(img.onload, null);
+  reported.length = 0;
+  img.setAttribute("onerror", "this is not javascript (");
+  assert.equal(reported.length, 1, "text that does not compile is reported");
+}
+
 console.log("element event handlers ok");

@@ -8,6 +8,7 @@ import { withinPackage } from "./origin.js";
 import { hostImages } from "./image-registry.js";
 import { datasetOf } from "./dataset.js";
 import { NamedNodeMap, forgetAttributeNode } from "./attributes.js";
+import { compileHandler, isElementHandlerName } from "./element-event-handlers.js";
 import { childNodeMembers, selectorMembers, setTabIndex, tabIndexOf, treeAccessors } from "./element.js";
 import { removeStyleAttribute, setStyleAttribute, styleAttribute, styleDeclaration } from "./css-style.js";
 import { blurElement, focusElement } from "./focus.js";
@@ -89,6 +90,9 @@ function installElementMembers(image) {
       else if (key === "class") this.className = text;
       else if (key === "crossorigin") this.crossOrigin = text;
       else if (key === "style") setStyleAttribute(this, text);
+      // `<img onload="start()">`: the host image runs its own `on<event>` property (the runtime calls it as the image
+      // decodes), so the attribute's text is compiled into that.
+      else if (isElementHandlerName(key)) this[key] = compileHandler(text);
     },
     writable: true,
   });
@@ -114,6 +118,7 @@ function installElementMembers(image) {
       if (key === "id") this.id = "";
       else if (key === "class") this.className = "";
       else if (key === "style") removeStyleAttribute(this);
+      else if (isElementHandlerName(key)) this[key] = null;
     },
     writable: true,
   });
