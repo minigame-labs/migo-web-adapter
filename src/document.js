@@ -164,6 +164,22 @@ const document = {
 
   head,
   body,
+  // The document's title is the text of its first <title> element, whitespace collapsed (HTML 3.1.3); assigning makes a
+  // <title> in the head when there is none. A page's <title> is found by tag name -- the Khronos WebGL suite's
+  // glsl-generator.js reads `getElementsByTagName("title")[0].innerText` -- and `document.title = x` is how the lane's page
+  // builder (and any script) gives it one.
+  get title() {
+    const found = byTagName(documentTree, "title")[0];
+    return found ? String(found.textContent).trim().replace(/\s+/g, " ") : "";
+  },
+  set title(value) {
+    let found = byTagName(documentTree, "title")[0];
+    if (!found) {
+      found = document.createElement("title");
+      head.appendChild(found);
+    }
+    found.textContent = String(value);
+  },
   // The element with focus; `canvas.focus()` sets it.
   activeElement: body,
   // The classic script being executed (element.js sets it while one runs), else null.
