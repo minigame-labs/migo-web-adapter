@@ -184,6 +184,23 @@ function runClassicScript(code, path) {
   return (0, eval)(code);
 }
 
+/// An inline classic script, run now in the global scope with `document.currentScript` the element, as the parser runs one
+/// it has built: what `document.write` brings into the page (document-write.js). What it throws is reported.
+export function runInlineScript(node) {
+  const code = String(node.textContent ?? "");
+  if (code === "") return;
+  const doc = globalThis.document;
+  const previous = doc ? doc.currentScript : null;
+  if (doc) doc.currentScript = node;
+  try {
+    runClassicScript(code, "inline-script.js");
+  } catch (e) {
+    reportException(e);
+  } finally {
+    if (doc) doc.currentScript = previous == null ? null : previous;
+  }
+}
+
 // `type` as the element's property or its attribute: a page's markup sets the attribute, a loader the property.
 function isModuleScript(node) {
   const type = node.type !== undefined && node.type !== null && node.type !== ""
