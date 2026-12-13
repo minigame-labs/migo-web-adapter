@@ -4,6 +4,10 @@
 // is built on it, and ~90 of its texture pages made no progress without it) -- and to talk to another window, here
 // only to itself: the game's window is the one there is, its parent, its top and its opener's absence.
 //
+// The engine has a global of this name too: the open data context's `postMessage(message)`, installed with the mini-game platform's
+// names, and kept as `migo.postMessage`. The adapter puts the web's over it (index.js); a page that means the open data context
+// reaches it through `getOpenDataContext().postMessage` or `migo.postMessage`.
+//
 // `postMessage(message, targetOrigin, transfer)` and `postMessage(message, { targetOrigin, transfer })`: the message is
 // a structured clone (the objects in `transfer` moved into it; what cannot be cloned is a DataCloneError, thrown now),
 // `targetOrigin` is "*", "/" (the page's own origin, the default of the second form) or a URL whose origin must be the

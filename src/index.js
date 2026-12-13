@@ -541,8 +541,10 @@ if (!globalThis.__migoWebAdapterInjected) {
   // Standard globals a browser has and Migo's V8 does not. Published only when absent, so a host that has the real
   // ones (a browser, Node under test) keeps them.
   if (typeof globalThis.DOMException !== "function") surface.DOMException = DOMException;
-  // window.postMessage: a message to the window, a task of its own (window-post-message.js). Not over a host's own.
-  if (typeof globalThis.postMessage !== "function") {
+  // window.postMessage: a message to the window, a task of its own (window-post-message.js). The engine's global of that name is
+  // the open data context's `postMessage(message)`, which `migo.postMessage` keeps (a mini-game platform's name, not the web's):
+  // over that one, not over any other a host has.
+  if (typeof globalThis.postMessage !== "function" || (globalThis.migo && globalThis.migo.postMessage === globalThis.postMessage)) {
     surface.postMessage = windowPostMessage({
       window: globalThis,
       origin: ORIGIN,

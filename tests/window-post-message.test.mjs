@@ -17,7 +17,13 @@ import assert from "node:assert/strict";
 const reported = [];
 globalThis.reportError = (error) => reported.push(error);
 
+// The engine's own global of that name: the open data context's postMessage, the one `migo.postMessage` is (the adapter replaces it).
+const openDataPostMessage = function postMessage(message) { openDataPosts.push(message); };
+const openDataPosts = [];
+globalThis.postMessage = openDataPostMessage;
+
 globalThis.migo = {
+  postMessage: openDataPostMessage,
   getWindowInfo: () => ({ windowWidth: 400, windowHeight: 800, screenWidth: 400, screenHeight: 800, pixelRatio: 1 }),
   getSystemInfoSync: () => ({ platform: "android", system: "x", language: "en", version: "1", screenWidth: 400, screenHeight: 800, pixelRatio: 1 }),
   onWindowResize: () => {},
@@ -60,6 +66,16 @@ async function heard(body, { capture = false } = {}) {
 await check("the window has a postMessage", () => {
   assert.equal(typeof window.postMessage, "function");
   assert.equal(typeof postMessage, "function", "and the global scope's own name for it");
+});
+
+await check("the engine's open data postMessage is replaced as the window's, and stays migo's", async () => {
+  assert.notEqual(window.postMessage, openDataPostMessage);
+  assert.equal(migo.postMessage, openDataPostMessage);
+  window.postMessage("for the window", "*");
+  await task();
+  assert.deepEqual(openDataPosts, [], "the window's message did not go to the open data context");
+  migo.postMessage("for the open data context");
+  assert.deepEqual(openDataPosts, ["for the open data context"]);
 });
 
 await check("a message arrives in a task of its own, with the page's origin and the window as its source", async () => {
