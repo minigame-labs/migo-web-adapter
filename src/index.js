@@ -34,6 +34,7 @@ import Audio from "./audio.js";
 import { Storage, localStorage, sessionStorage } from "./local-storage.js";
 import { windowEventHandlers } from "./event-handlers.js";
 import { installNamedProperties } from "./named-properties.js";
+import { installPointerLock } from "./pointer-lock.js";
 import XMLHttpRequest from "./xhr.js";
 import WebSocket from "./websocket.js";
 import FileReader from "./file-reader.js";
@@ -104,6 +105,8 @@ if (!globalThis.__migoWebAdapterInjected) {
   // and <body> where none does. Godot listens on its own <canvas id="canvas"> and nowhere else: sent to the screen,
   // every tap missed it and its Start button never started anything.
   const _elementAt = (x, y) => {
+    // While the pointer is locked every mouse event goes to the element that holds the lock (pointer-lock.js).
+    if (document.pointerLockElement) return document.pointerLockElement;
     const root = document.documentElement;
     if (!root) return canvas;
     const shown = shownCanvases(root);
@@ -599,6 +602,7 @@ if (!globalThis.__migoWebAdapterInjected) {
       // a host that forbids it keeps its own tag
     }
   }
+  installPointerLock(document);
   // An element with an id is a property of the window: `<canvas id=c1>` is the identifier `c1` (named-properties.js).
   // Not "GameCanvas", which document.getElementById answers for the screen as a convenience, not as a browser does.
   installNamedProperties(globalThis, (name) => (name === "GameCanvas" ? null : document.getElementById(name)));

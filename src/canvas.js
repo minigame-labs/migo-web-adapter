@@ -7,6 +7,7 @@ import { installPointerCapture } from "./pointer.js";
 import { ClassList } from "./class-list.js";
 import { removeStyleAttribute, setStyleAttribute, styleAttribute, styleDeclaration } from "./css-style.js";
 import { childNodeMembers, clientRects, insertAdjacentMembers, parentNodeMembers, selectorMembers, setTabIndex, tabIndexOf, treeAccessors } from "./element.js";
+import { pointerLockMembers } from "./pointer-lock.js";
 import { boxOf } from "./layout.js";
 import { blurElement, focusElement } from "./focus.js";
 import { datasetOf } from "./dataset.js";
@@ -59,7 +60,8 @@ export default function Canvas() {
 // What a browser's <canvas> has and the runtime's host canvas does not, defined only where missing. Engines call these
 // without feature detection because a DOM element always has them: Babylon.js's pointer-down handler ends with
 // `canvas.focus()`, and the TypeError it threw there stopped every pointer observable of a Babylon scene. Things Migo
-// cannot do (pointer lock, fullscreen) are left absent so `'requestPointerLock' in canvas` stays honest.
+// cannot do (fullscreen) are left absent so `'requestFullscreen' in canvas` stays honest; a pointer lock is the host's to
+// take, and refused by a host that cannot (pointer-lock.js).
 // The id, class and style attributes are the canvas's `id`, `className` and `style`, as an element's are. The runtime's
 // canvas sizes itself by width and height and keeps any other attribute as a string of its own, so a canvas made from
 // markup -- `<canvas id="game" class="full">` through innerHTML or insertAdjacentHTML -- had no id to be found by and no
@@ -186,7 +188,7 @@ function installElementMembers(c) {
   define("className", { value: "", writable: true });
   define("classList", { get() { return this._classList || (this._classList = new ClassList(this)); } });
   define("contains", { value(other) { return other === this; }, writable: true });
-  for (const [name, value] of Object.entries({ ...insertAdjacentMembers, ...parentNodeMembers, ...childNodeMembers, ...selectorMembers })) {
+  for (const [name, value] of Object.entries({ ...insertAdjacentMembers, ...parentNodeMembers, ...childNodeMembers, ...selectorMembers, ...pointerLockMembers() })) {
     define(name, { value, writable: true });
   }
   for (const [name, descriptor] of Object.entries(treeAccessors)) define(name, descriptor);

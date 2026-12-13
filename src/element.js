@@ -10,6 +10,7 @@ import { byTagName, byClassName, byId, queryAll, queryFirst, matches, closest } 
 import EventTarget from "./event-target.js";
 import DOMException from "./dom-exception.js";
 import { hostImages } from "./image-registry.js";
+import { pointerLockMembers } from "./pointer-lock.js";
 import { BASE_URI, setDocumentBase, withinPackage } from "./origin.js";
 import { parseHtmlFragment, serializeChildren } from "./html-fragment.js";
 import { reportException } from "./report.js";
@@ -844,7 +845,7 @@ export default class HTMLElement extends Element {
   blur() { blurElement(this); }
   click() {}
 }
-for (const [name, value] of Object.entries({ ...insertAdjacentMembers, ...parentNodeMembers, ...childNodeMembers })) {
+for (const [name, value] of Object.entries({ ...insertAdjacentMembers, ...parentNodeMembers, ...childNodeMembers, ...pointerLockMembers() })) {
   Object.defineProperty(HTMLElement.prototype, name, { value, writable: true, configurable: true });
 }
 for (const [name, value] of Object.entries(parentNodeMembers)) {
