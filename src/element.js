@@ -941,7 +941,20 @@ export class HTMLTemplateElement extends HTMLElement {
 // type="x-shader/x-vertex">` -- and reads them by id; mguinea's js13k games read `getElementById("vertex-shader-static").text`
 // and stopped on `undefined`. `supports(type)` is what a page asks before using a script type: the two this adapter runs.
 export class HTMLScriptElement extends HTMLElement {
+  // `src` and `type` are the element's own attributes, reflected: the empty string while there is none, not undefined. A
+  // page walks `getElementsByTagName("script")` reading `script.src.length` to find where its scripts live (the Khronos WebGL
+  // suite's `finishTest`), and a script element that holds a shader has no src.
+  static reflectedAttributes = new Set(["src", "type"]);
+
   constructor() { super("script"); }
+
+  get src() { const value = this.getAttribute("src"); return value === null ? "" : value; }
+
+  set src(value) { this.setAttribute("src", value); }
+
+  get type() { const value = this.getAttribute("type"); return value === null ? "" : value; }
+
+  set type(value) { this.setAttribute("type", value); }
 
   get text() { return this.textContent; }
 
