@@ -15,6 +15,7 @@ import { FocusEvent } from "./events.js";
 import { tabindexValue } from "./element.js";
 import { isActuallyDisabled } from "./query.js";
 import { cascadedValue } from "./style-sheets.js";
+import { theScreen } from "./screen.js";
 
 /// `event` at `target`, then -- when it bubbles -- at each ancestor, the document and the window, as a browser's
 /// dispatch reaches them. Whether no listener cancelled it.
@@ -68,13 +69,13 @@ const attribute = (element, name) => (typeof element.getAttribute === "function"
 function parentOf(node) {
   if (node.parentNode) return node.parentNode;
   const document = globalThis.document;
-  return node === globalThis.canvas && document ? document.body : null;
+  return node === theScreen() && document ? document.body : null;
 }
 
 function inDocument(element) {
   const document = globalThis.document;
   if (!document) return false;
-  if (element === globalThis.canvas && !element.parentNode) return true;
+  if (element === theScreen() && !element.parentNode) return true;
   return typeof document.contains === "function" && document.contains(element);
 }
 
