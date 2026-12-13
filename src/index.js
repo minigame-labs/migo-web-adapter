@@ -33,6 +33,7 @@ import Canvas from "./canvas.js";
 import Audio from "./audio.js";
 import { Storage, localStorage, sessionStorage } from "./local-storage.js";
 import { windowEventHandlers } from "./event-handlers.js";
+import { installNamedProperties } from "./named-properties.js";
 import XMLHttpRequest from "./xhr.js";
 import WebSocket from "./websocket.js";
 import FileReader from "./file-reader.js";
@@ -598,6 +599,9 @@ if (!globalThis.__migoWebAdapterInjected) {
       // a host that forbids it keeps its own tag
     }
   }
+  // An element with an id is a property of the window: `<canvas id=c1>` is the identifier `c1` (named-properties.js).
+  // Not "GameCanvas", which document.getElementById answers for the screen as a convenience, not as a browser does.
+  installNamedProperties(globalThis, (name) => (name === "GameCanvas" ? null : document.getElementById(name)));
   if (!globalThis.window) globalThis.window = globalThis;
   if (!globalThis.self) globalThis.self = globalThis;
   if (!globalThis.parent) globalThis.parent = globalThis;
