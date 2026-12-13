@@ -111,6 +111,8 @@ function enterPageScope() {
 
 function maybeLoadScript(node) {
   if (!node || node.tagName !== "SCRIPT" || !node.src || node._migoLoaded) return;
+  const kind = scriptKind(node);
+  if (kind === null) return;
   node._migoLoaded = true;
   Promise.resolve().then(() => {
     const src = withinPackage(String(node.src));
@@ -132,7 +134,7 @@ function maybeLoadScript(node) {
       return;
     }
     enterPageScope();
-    if (isModuleScript(node)) {
+    if (kind === "module") {
       // A module script (`type="module"`, how a Vite build loads its game): the runtime's module loader evaluates it --
       // its imports, import.meta, top-level await -- relative to the package root, where the entry this adapter runs in
       // is. As HTML has it, `load` fires once the module ran, whether or not it threw, and what it threw is reported.
@@ -189,7 +191,7 @@ function runClassicScript(code, path) {
 /// it has built: what `document.write` brings into the page (document-write.js). What it throws is reported.
 export function runInlineScript(node) {
   const code = String(node.textContent ?? "");
-  if (code === "") return;
+  if (code === "" || scriptKind(node) !== "classic") return;
   const doc = globalThis.document;
   const previous = doc ? doc.currentScript : null;
   if (doc) doc.currentScript = node;
@@ -202,12 +204,29 @@ export function runInlineScript(node) {
   }
 }
 
-// `type` as the element's property or its attribute: a page's markup sets the attribute, a loader the property.
-function isModuleScript(node) {
-  const type = node.type !== undefined && node.type !== null && node.type !== ""
-    ? node.type
-    : typeof node.getAttribute === "function" ? node.getAttribute("type") : null;
-  return String(type || "").trim().toLowerCase() === "module";
+// What a <script> is, as HTML's "prepare the script element" decides it: a classic script, a module, or a data block that
+// is never run (a shader, JSON, a template -- read by id with `.text`). The type is its `type` attribute; with none, its
+// `language` one as "text/" + the value (the Khronos suite's `<script language="x-shader/x-vertex">` is text/x-shader/x-vertex,
+// not JavaScript); with neither, or an empty one, JavaScript. A JavaScript MIME type is matched by its essence -- parameters
+// (`;charset=utf-8`) and case do not count -- from the list the standard gives. The attribute is read, not the `type`
+// property: the property reflects it.
+const JAVASCRIPT_ESSENCES = new Set([
+  "application/ecmascript", "application/javascript", "application/x-ecmascript", "application/x-javascript",
+  "text/ecmascript", "text/javascript", "text/javascript1.0", "text/javascript1.1", "text/javascript1.2",
+  "text/javascript1.3", "text/javascript1.4", "text/javascript1.5", "text/jscript", "text/livescript",
+  "text/x-ecmascript", "text/x-javascript",
+]);
+export function scriptKind(node) {
+  const attribute = (name) => (node && typeof node.getAttribute === "function" ? node.getAttribute(name) : null);
+  const type = attribute("type");
+  const language = attribute("language");
+  let source;
+  if (type !== null) source = String(type).trim() === "" ? "text/javascript" : String(type).trim();
+  else if (language !== null) source = String(language).trim() === "" ? "text/javascript" : "text/" + String(language).trim();
+  else source = "text/javascript";
+  if (source.toLowerCase() === "module") return "module";
+  const essence = source.split(";")[0].trim().toLowerCase();
+  return JAVASCRIPT_ESSENCES.has(essence) ? "classic" : null;
 }
 
 // The element's `load` or `error` event: its handler and its listeners hear it, in the order they were added (an `on<type>`
