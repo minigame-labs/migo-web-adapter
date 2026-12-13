@@ -2,8 +2,9 @@
 // constructor exists), Babylon and Konva measure text on, LittleJS draws its tile atlases on, Lottie renders frames on.
 // It is a host canvas the runtime makes (migo.createCanvas, which after the screen's makes an offscreen one), so it is a
 // drawImage and texImage2D source and its contexts' `canvas` is itself, as an OffscreenCanvas's are in a browser; it has
-// convertToBlob, which a canvas element's surface does not. transferToImageBitmap is left absent: an ImageBitmap here is
-// made asynchronously (createImageBitmap), and `'transferToImageBitmap' in canvas` stays honest.
+// convertToBlob, which a canvas element's surface does not. transferToImageBitmap is the engine's own: an offscreen host
+// canvas has it, answering at once with an ImageBitmap the renderer made from a copy of the canvas, in the stream's
+// order (pdf.js decodes its images through it); the screen, an element, has none.
 import { Blob } from "./blob.js";
 import { installPageWebGLDefaults } from "./webgl-defaults.js";
 
