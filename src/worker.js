@@ -22,6 +22,7 @@ import { decodeDataUrl, packagePath } from "./resource.js";
 import { BASE_URI, ORIGIN, withinPackage } from "./origin.js";
 import EventTarget from "./event-target.js";
 import { cloneMessage } from "./message-channel.js";
+import { topLevelFunctionNames } from "./script-declarations.js";
 
 function decodeUtf8(bytes) {
   if (typeof TextDecoder === "function") return new TextDecoder().decode(bytes);
@@ -224,10 +225,19 @@ export default class Worker extends EventTarget {
   // The script with the scope's names in front of the game's: `onmessage = ...` and `postMessage(...)` written bare
   // reach the worker's, `fetch(...)` the game's. A `with` block is what gives a script that lookup order; it is why the
   // function is sloppy-mode, and a "use strict" at the top of the script is then a string, as it would be in a block.
-  // What the block still keeps from a global scope: a top-level `function`, `let`, `const` or `class` is the block's,
-  // seen by the rest of its script, not by another script or through `self`.
+  // A top-level `function` is a declaration of the block, which the `with` object never sees, so it is copied onto the
+  // worker's global object when the block is entered -- a function is initialised then, before the script's first
+  // statement, and the copy happens even when the script throws later -- as a global script's are: `importScripts`
+  // of a library, then a call to its `function contextCreation()` by name or through `self`. Which names to copy is
+  // read from the source (script-declarations.js); a name that turns out not to be a function there is left. What
+  // the block still keeps from a global scope: a top-level `let`, `const` or `class` is the block's, seen by the rest
+  // of its script, not by another script or through `self`; a function the script reassigns later is, for the other
+  // scripts, the one it declared.
   _evaluate(source) {
-    const run = new Function("__migoWorkerScope", "with (__migoWorkerScope) {\n" + source + "\n}");
+    const declared = topLevelFunctionNames(source)
+      .map((name) => `if (typeof ${name} === "function") this[${JSON.stringify(name)}] = ${name};`)
+      .join(" ");
+    const run = new Function("__migoWorkerScope", "with (__migoWorkerScope) {" + declared + "\n" + source + "\n}");
     run.call(this._scope, this._names);
   }
 

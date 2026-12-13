@@ -216,6 +216,81 @@ assert.equal(globalThis.SharedName, "the game's");
 delete globalThis.Decoder;
 delete globalThis.SharedName;
 
+// A top-level `function` of a script, or of one it imports, is a property of the worker's global object too, as a global
+// script's declarations are: the Khronos WebGL suite's `importScripts("canvas-tests-utils.js")` and then a call to its
+// `contextCreation(...)` by name was a ReferenceError ("contextCreation is not a function"), and so is every library a
+// worker `importScripts`, then calls. A function expression, a nested function and a function in a string are not.
+const functionLib = createObjectURL(new Blob([`
+  var counter = 0;
+  function contextCreation(kind) { counter += 1; return "context:" + kind; }
+  async function loadAsync() { return "async"; }
+  function* numbers() { yield 1; yield 2; }
+  var expression = function notDeclared() { return "expression"; };
+  function outer() { function inner() { return "inner"; } return inner(); }
+  var text = "function inString() {}";
+  { function inBlock() { return "block"; } }
+`]));
+const calling = new Worker("data:text/javascript," + encodeURIComponent(`
+  importScripts(${JSON.stringify(functionLib)});
+  function local() { return contextCreation("local"); }
+  onmessage = async () => postMessage([
+    contextCreation("webgl"), self.contextCreation === contextCreation, "contextCreation" in self,
+    await loadAsync(), [...numbers()], outer(), expression(), local(), self.local === local, typeof self.local,
+    typeof self.notDeclared, typeof self.inner, typeof self.inString, typeof self.inBlock, counter,
+    Object.keys(self).includes("contextCreation")]);
+`));
+const called = new Promise((resolve, reject) => {
+  calling.onmessage = resolve;
+  calling.onerror = (event) => reject(new Error("the worker threw: " + event.message));
+});
+calling.postMessage(0);
+assert.deepEqual((await called).data,
+  ["context:webgl", true, true, "async", [1, 2], "inner", "expression", "context:local", true, "function",
+    "undefined", "undefined", "undefined", "undefined", 2, true]);
+for (const name of ["contextCreation", "loadAsync", "numbers", "outer", "local"]) assert.equal(name in globalThis, false, `${name} is not the game's`);
+
+// Each worker's global object is its own: another worker does not see them.
+const alone = new Worker("data:text/javascript," + encodeURIComponent("onmessage = () => postMessage([typeof contextCreation, typeof self.contextCreation]);"));
+const alonePromise = nextMessage(alone);
+alone.postMessage(0);
+assert.deepEqual((await alonePromise).data, ["undefined", "undefined"]);
+
+// A function is initialised when the script starts, so one declared after a statement that throws is there for the
+// script that imported it, and one the importing script declares is there before its first line runs.
+const throwingLib = createObjectURL(new Blob(["throw new Error('stop'); function afterThrow() { return 'declared'; }"]));
+const throwing = new Worker("data:text/javascript," + encodeURIComponent(`
+  var early = typeof hoisted;
+  try { importScripts(${JSON.stringify(throwingLib)}); } catch (e) { var caught = e.message; }
+  function hoisted() { return 1; }
+  onmessage = () => postMessage([early, caught, typeof afterThrow, afterThrow && afterThrow()]);
+`));
+const thrown = nextMessage(throwing);
+throwing.postMessage(0);
+assert.deepEqual((await thrown).data, ["function", "stop", "function", "declared"]);
+
+// A later script that declares the name again is the one the others call.
+const firstLib = createObjectURL(new Blob(["function version() { return 1; }"]));
+const secondLib = createObjectURL(new Blob(["function version() { return 2; }"]));
+const redeclaring = new Worker("data:text/javascript," + encodeURIComponent(`
+  importScripts(${JSON.stringify(firstLib)});
+  var first = version();
+  importScripts(${JSON.stringify(secondLib)});
+  onmessage = () => postMessage([first, version(), self.version()]);
+`));
+const redeclared = nextMessage(redeclaring);
+redeclaring.postMessage(0);
+assert.deepEqual((await redeclared).data, [1, 2, 2]);
+
+// A function the worker declares in place of a platform name is the worker's, as a global function declaration
+// replaces a platform's own property.
+const replacing = new Worker("data:text/javascript," + encodeURIComponent(`
+  function btoa(text) { return "mine:" + text; }
+  onmessage = () => postMessage([btoa("x"), self.btoa("y")]);
+`));
+const replaced = nextMessage(replacing);
+replacing.postMessage(0);
+assert.deepEqual((await replaced).data, ["mine:x", "mine:y"]);
+
 // `in` agrees with what reads through `self`: the platform's names are there, as they are read; one the game defined
 // after the platform's were settled is not.
 globalThis.gameDefined = 1;
