@@ -79,6 +79,8 @@ import { createPointerBridge, installPointerCapture, pointerCaptureMethods } fro
 import { activated, setActivated, setHovered } from "./pointer-state.js";
 import { focusForPress, focusGeneration } from "./focus.js";
 import { setScreen } from "./screen.js";
+import { ORIGIN } from "./origin.js";
+import { windowPostMessage } from "./window-post-message.js";
 import { exposeInterfaces } from "./interfaces.js";
 
 if (!globalThis.__migoWebAdapterInjected) {
@@ -539,6 +541,18 @@ if (!globalThis.__migoWebAdapterInjected) {
   // Standard globals a browser has and Migo's V8 does not. Published only when absent, so a host that has the real
   // ones (a browser, Node under test) keeps them.
   if (typeof globalThis.DOMException !== "function") surface.DOMException = DOMException;
+  // window.postMessage: a message to the window, a task of its own (window-post-message.js). Not over a host's own.
+  if (typeof globalThis.postMessage !== "function") {
+    surface.postMessage = windowPostMessage({
+      window: globalThis,
+      origin: ORIGIN,
+      deliver(event) {
+        _winTarget.dispatchEvent(event);
+        const handler = globalThis.onmessage;
+        if (typeof handler === "function") handler.call(globalThis, event);
+      },
+    });
+  }
   if (typeof globalThis.atob !== "function") surface.atob = atob;
   if (typeof globalThis.btoa !== "function") surface.btoa = btoa;
   // Loaders assume these: TextDecoder for JSON and glTF, Blob and fetch for assets, AbortController for cancelling them.
