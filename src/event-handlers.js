@@ -5,7 +5,7 @@
 // object does not have is a ReferenceError ("onkeydown is not defined") -- the game stopped before its first frame.
 // The adapter's input already calls `window.on<type>` for what it dispatches (index.js); this only makes the names exist.
 
-const GLOBAL_EVENT_HANDLERS = [
+export const GLOBAL_EVENT_HANDLERS = [
   "abort", "animationcancel", "animationend", "animationiteration", "animationstart", "auxclick", "beforeinput",
   "beforematch", "beforetoggle", "blur", "cancel", "canplay", "canplaythrough", "change", "click", "close",
   "contentvisibilityautostatechange", "contextlost", "contextmenu", "contextrestored", "copy", "cuechange", "cut",
@@ -20,7 +20,7 @@ const GLOBAL_EVENT_HANDLERS = [
   "transitionstart", "volumechange", "waiting", "wheel",
 ];
 
-const WINDOW_EVENT_HANDLERS = [
+export const WINDOW_EVENT_HANDLERS = [
   "afterprint", "beforeprint", "beforeunload", "gamepadconnected", "gamepaddisconnected", "hashchange",
   "languagechange", "message", "messageerror", "offline", "online", "pagehide", "pagereveal", "pageshow", "pageswap",
   "popstate", "rejectionhandled", "storage", "unhandledrejection", "unload",

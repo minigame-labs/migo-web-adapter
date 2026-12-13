@@ -20,6 +20,7 @@ import { createEvent } from "./events.js";
 import { adopted, styleSheetList } from "./style-sheets.js";
 import { byTagName, byClassName, byId, byName, queryAll, queryFirst } from "./query.js";
 import { htmlCollection } from "./html-collection.js";
+import { documentWriteMembers } from "./document-write.js";
 import { theScreen } from "./screen.js";
 import { HTMLFormElement, HTMLInputElement, HTMLTextAreaElement } from "./text-control.js";
 
@@ -274,6 +275,9 @@ const document = {
   getElementsByClassName(names) { return byClassName(documentTree, names); },
   querySelector(selector) { return queryFirst(documentTree, selector, null); },
   querySelectorAll(selector) { return queryAll(documentTree, selector, null); },
+
+  // `write`, `writeln`, `open`, `close`: markup a script writes while the page loads goes in after it (document-write.js).
+  ...documentWriteMembers,
 
   addEventListener(type, listener) { _docTarget.addEventListener(type, listener); },
   removeEventListener(type, listener) { _docTarget.removeEventListener(type, listener); },

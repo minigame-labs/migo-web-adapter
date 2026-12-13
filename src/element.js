@@ -23,6 +23,8 @@ import {
 import { noteAttribute, noteChildList } from "./mutation-observer.js";
 import { blurElement, focusElement } from "./focus.js";
 import { cascadedValue, isStyleSheetLink, sheetFor, styleSheetsChanged } from "./style-sheets.js";
+import { defineElementEventHandlers, isElementHandlerName, setHandler, setHandlerAttribute } from "./element-event-handlers.js";
+import { Event } from "./events.js";
 
 // Browser boot pages commonly load the engine/game via a `<script src>` that
 // webpack/rollup emit (e.g. Phaser/Egret HTML output: an index.html whose only
@@ -182,6 +184,23 @@ function runClassicScript(code, path) {
   return (0, eval)(code);
 }
 
+/// An inline classic script, run now in the global scope with `document.currentScript` the element, as the parser runs one
+/// it has built: what `document.write` brings into the page (document-write.js). What it throws is reported.
+export function runInlineScript(node) {
+  const code = String(node.textContent ?? "");
+  if (code === "") return;
+  const doc = globalThis.document;
+  const previous = doc ? doc.currentScript : null;
+  if (doc) doc.currentScript = node;
+  try {
+    runClassicScript(code, "inline-script.js");
+  } catch (e) {
+    reportException(e);
+  } finally {
+    if (doc) doc.currentScript = previous == null ? null : previous;
+  }
+}
+
 // `type` as the element's property or its attribute: a page's markup sets the attribute, a loader the property.
 function isModuleScript(node) {
   const type = node.type !== undefined && node.type !== null && node.type !== ""
@@ -190,17 +209,13 @@ function isModuleScript(node) {
   return String(type || "").trim().toLowerCase() === "module";
 }
 
-// The element's `on<type>` handler, then its listeners; whatever either throws is reported, and the rest still run.
+// The element's `load` or `error` event: its handler and its listeners hear it, in the order they were added (an `on<type>`
+// handler is one of the listeners, element-event-handlers.js); whatever one throws is reported, and the rest still run.
 function fireScriptEvent(node, type, error) {
-  const handler = node["on" + type];
-  if (typeof handler === "function") {
-    try {
-      type === "error" ? handler.call(node, error) : handler.call(node);
-    } catch (e) {
-      reportException(e);
-    }
-  }
-  if (node.dispatchEvent) node.dispatchEvent({ type });
+  if (!node.dispatchEvent) return;
+  const event = new Event(type);
+  if (error !== undefined && error !== null) event.error = error;
+  node.dispatchEvent(event);
 }
 
 export class Node extends EventTarget {
@@ -788,6 +803,7 @@ export default class HTMLElement extends Element {
     if (key === "class") this.className = text;
     else if (key === "id") this.id = text;
     else if (key === "style") setStyleAttribute(this, text);
+    else if (isElementHandlerName(key)) setHandlerAttribute(this, key.slice(2), text);
     else if (/^[a-z_$][a-z0-9_$]*$/.test(key) && !reflectedByAccessor(this, key)) this[key] = text;
     if (key === "href" && this.tagName === "BASE" && this.parentNode) maybeSetBase(this);
     if ((key === "href" || key === "rel") && this.tagName === "LINK" && this.parentNode) maybeLoadStyleSheet(this);
@@ -812,6 +828,7 @@ export default class HTMLElement extends Element {
     if (key === "class") this.className = "";
     else if (key === "id") this.id = "";
     else if (key === "style") removeStyleAttribute(this);
+    else if (isElementHandlerName(key)) setHandler(this, key.slice(2), null);
     else if (/^[a-z_$][a-z0-9_$]*$/.test(key) && !reflectedByAccessor(this, key)) delete this[key];
   }
   hasAttribute(name) { return this.getAttribute(name) !== null; }
@@ -865,6 +882,8 @@ for (const [name, value] of Object.entries({ ...insertAdjacentMembers, ...parent
 for (const [name, value] of Object.entries(parentNodeMembers)) {
   Object.defineProperty(DocumentFragment.prototype, name, { value, writable: true, configurable: true });
 }
+// `onclick`, `onkeydown`, ... of every element: the handler is one of its listeners (element-event-handlers.js).
+defineElementEventHandlers(HTMLElement.prototype);
 for (const target of [Element.prototype, DocumentFragment.prototype]) {
   for (const [name, descriptor] of Object.entries(parentNodeAccessors)) Object.defineProperty(target, name, { configurable: true, ...descriptor });
 }
@@ -1006,7 +1025,6 @@ export class HTMLMediaElement extends HTMLElement {
     setTimeout(() => {
       this.error = { code: MEDIA_ERR_SRC_NOT_SUPPORTED, message: "no playback for this media element" };
       const event = { type: "error", target: this, currentTarget: this };
-      if (typeof this.onerror === "function") this.onerror(event);
       this.dispatchEvent(event);
     }, 0);
   }
