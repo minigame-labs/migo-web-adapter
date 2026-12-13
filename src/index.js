@@ -31,7 +31,7 @@ import { reportException } from "./report.js";
 import Image from "./image.js";
 import Canvas from "./canvas.js";
 import Audio from "./audio.js";
-import localStorage from "./local-storage.js";
+import { Storage, localStorage, sessionStorage } from "./local-storage.js";
 import XMLHttpRequest from "./xhr.js";
 import WebSocket from "./websocket.js";
 import FileReader from "./file-reader.js";
@@ -501,7 +501,7 @@ if (!globalThis.__migoWebAdapterInjected) {
     FocusEvent, InputEvent, SubmitEvent,
     Image, Audio,
     XMLHttpRequest, WebSocket, FileReader,
-    localStorage,
+    Storage, localStorage, sessionStorage,
     // window EventTarget surface (touch/resize/etc.). Games commonly do
     // `window.addEventListener('touchstart', ...)`.
     addEventListener: (type, listener, opts) => _winTarget.addEventListener(type, listener, opts),

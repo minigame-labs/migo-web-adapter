@@ -93,7 +93,7 @@ game that *also* imports the ESM entry.
 | Category | Names |
 |---|---|
 | BOM scalars | `innerWidth`, `innerHeight`, `outerWidth`, `outerHeight`, `screenWidth`, `screenHeight`, `devicePixelRatio` |
-| BOM objects | `screen`, `navigator`, `location`, `document`, `localStorage` |
+| BOM objects | `screen`, `navigator`, `location`, `document`, `localStorage`, `sessionStorage` |
 | Window self-references | `window`, `self`, `parent`, `top`; the global object is a `Window` (`window instanceof Window`, an interface whose constructor throws), with `focus()` / `blur()` that do nothing: the game's window is the focused one |
 | Constructors / classes | `Image`, `Audio`, `XMLHttpRequest`, `WebSocket`, `FileReader`, `HTMLElement`, `Element`, `Node`, `Document`, `HTMLDocument` (the document is an `HTMLDocument`; `hidden` and `visibilityState` are getters of `Document.prototype`, as Ebitengine reads them), `EventTarget`, `Event`, `TouchEvent`, `MouseEvent`, `WheelEvent`, `KeyboardEvent`, `CompositionEvent`, `DeviceMotionEvent`, `GamepadEvent`, `HTMLImageElement`, `HTMLCanvasElement`, `HTMLAudioElement`, `HTMLMediaElement`, `HTMLVideoElement` |
 | On-screen canvas | `globalThis.canvas` (also `document.getElementById("GameCanvas")`) |
@@ -137,7 +137,8 @@ game that *also* imports the ESM entry.
 | `document.createElement('canvas')` / `new Canvas()` | `migo.createCanvas()` |
 | `document.createElement('img')` / `new Image()` | `migo.createImage()` |
 | `new Audio(src)` | `migo.createInnerAudioContext()` |
-| `localStorage.{getItem, setItem, removeItem, clear}` | `migo.{get, set, remove, clear}StorageSync` |
+| `localStorage.{getItem, setItem, removeItem, clear}` (and a key as a property: `localStorage.score = 1`) | `migo.{get, set, remove, clear}StorageSync` |
+| `sessionStorage` | the process's memory; the same `Storage` interface |
 | `new XMLHttpRequest()` | `migo.request()` |
 | `new WebSocket(url)` | `migo.connectSocket()` |
 | `new FontFace(...).load()` / `document.fonts.load(font)` | `migo.loadFont()` |
@@ -220,7 +221,7 @@ src/
   screen.js         the screen canvas, held by the adapter (window.canvas is the page's to replace)
   style-sheets.js   the page's <style> and <link rel="stylesheet"> sheets, cascaded onto its elements
   audio.js          Audio() constructor → migo.createInnerAudioContext
-  local-storage.js  localStorage on top of migo.*StorageSync
+  local-storage.js  Storage, localStorage on top of migo.*StorageSync, sessionStorage
   xhr.js            XMLHttpRequest on top of migo.request
   websocket.js      WebSocket on top of migo.connectSocket
   file-reader.js    FileReader simple impl
