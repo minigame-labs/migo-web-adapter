@@ -38,6 +38,7 @@ import { installNamedProperties } from "./named-properties.js";
 import { installPointerLock } from "./pointer-lock.js";
 import { HTMLCollection } from "./html-collection.js";
 import { NodeList } from "./node-list.js";
+import { installPrefixedAliases } from "./prefixed-aliases.js";
 import XMLHttpRequest from "./xhr.js";
 import WebSocket from "./websocket.js";
 import FileReader from "./file-reader.js";
@@ -643,6 +644,8 @@ if (!globalThis.__migoWebAdapterInjected) {
   // 6. What the window shows: the canvases in the document (display.js). The page's frame callbacks run here, so the
   //    screen can show a canvas the engine put in the document once they have drawn.
   installDisplay(globalThis, document);
+  // The prefixed names a browser keeps beside the standard ones, over the functions installed by now (prefixed-aliases.js).
+  installPrefixedAliases(globalThis, Element.prototype);
   // A resize of the window is a size an observed element may have changed with (resize-observer.js).
   globalThis.addEventListener("resize", requestResizeCheck);
   globalThis.addEventListener("resize", requestIntersectionCheck);
