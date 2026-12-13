@@ -28,6 +28,7 @@ import { OffscreenCanvas } from "./offscreen-canvas.js";
 import { GamepadEvent, connectGamepadEvents } from "./gamepad.js";
 import { PromiseRejectionEvent, connectUnhandledRejections } from "./promise-rejection.js";
 import { reportException } from "./report.js";
+import { connectUncaughtErrors } from "./uncaught-errors.js";
 import Image from "./image.js";
 import Canvas from "./canvas.js";
 import Audio from "./audio.js";
@@ -463,6 +464,21 @@ if (!globalThis.__migoWebAdapterInjected) {
     if (typeof handler === "function") {
       try {
         if (handler.call(globalThis, event) === false) event.preventDefault();
+      } catch (error) {
+        reportException(error);
+      }
+    }
+  });
+
+  // 2d. An exception nothing caught: `error` at the window, then its handler attribute, called as that one is --
+  //     (message, filename, lineno, colno, error) -- and cancelling the event when it returns true (uncaught-errors.js).
+  connectUncaughtErrors((event) => {
+    event.target = globalThis;
+    _winTarget.dispatchEvent(event);
+    const handler = globalThis.onerror;
+    if (typeof handler === "function") {
+      try {
+        if (handler.call(globalThis, event.message, event.filename, event.lineno, event.colno, event.error) === true) event.preventDefault();
       } catch (error) {
         reportException(error);
       }
