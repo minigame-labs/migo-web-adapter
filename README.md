@@ -88,6 +88,10 @@ calls accumulate and execute in declaration order; the same
 `__migoWebAdapterInjected` sentinel makes the bundle safe to combine with a
 game that *also* imports the ESM entry.
 
+The bundle takes the ECMAScript built-ins (`Map`, `Set`, `Date`, `Error`, ...) once, when it is evaluated, and its code
+uses those: a game's own top-level `class Map` is a binding of the page's global scope, which a bare `Map` in the
+adapter's code would otherwise find first. (The ESM entry has no such protection; the runtime injects the bundle.)
+
 ## What gets exposed on `globalThis`
 
 | Category | Names |
