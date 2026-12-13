@@ -6,7 +6,7 @@
 import { CSSStyleDeclaration, removeStyleAttribute, setStyleAttribute, styleAttribute } from "./css-style.js";
 import { pointerCaptureMethods } from "./pointer.js";
 import { ClassList } from "./class-list.js";
-import { byTagName, byClassName, byId, queryAll, queryFirst, matches, closest } from "./query.js";
+import { byTagName, byClassName, byId, queryAllStatic, queryFirst, matches, closest } from "./query.js";
 import EventTarget from "./event-target.js";
 import DOMException from "./dom-exception.js";
 import { hostImages } from "./image-registry.js";
@@ -366,7 +366,7 @@ export class Node extends EventTarget {
   getElementsByClassName(names) { return byClassName(this, names); }
   getElementById(id) { return byId(this, id); }
   querySelector(selector) { return queryFirst(this, selector); }
-  querySelectorAll(selector) { return queryAll(this, selector); }
+  querySelectorAll(selector) { return queryAllStatic(this, selector); }
   matches(selector) { return matches(this, selector); }
   closest(selector) { return closest(this, selector); }
 
@@ -448,7 +448,7 @@ export const selectorMembers = {
   getElementsByTagName(name) { return byTagName(this, name); },
   getElementsByClassName(names) { return byClassName(this, names); },
   querySelector(selector) { return queryFirst(this, selector); },
-  querySelectorAll(selector) { return queryAll(this, selector); },
+  querySelectorAll(selector) { return queryAllStatic(this, selector); },
   matches(selector) { return matches(this, selector); },
   closest(selector) { return closest(this, selector); },
 };

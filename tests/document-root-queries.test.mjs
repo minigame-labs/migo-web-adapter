@@ -30,7 +30,7 @@ assert.equal(style.parentNode, root);
 
 assert.equal(document.querySelector("html"), root);
 assert.equal(document.querySelector(":root"), root);
-assert.deepEqual(document.querySelectorAll("html, body"), [root, document.body], "in document order");
+assert.deepEqual([...document.querySelectorAll("html, body")], [root, document.body], "in document order");
 assert.equal(document.querySelector("html > body"), document.body);
 assert.equal(document.getElementsByTagName("html")[0], root);
 assert.equal(document.getElementsByTagName("*")[0], root, "the root first");

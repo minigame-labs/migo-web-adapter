@@ -20,6 +20,8 @@
 // select is not nothing.
 
 import { isActivated, isHovered } from "./pointer-state.js";
+import { htmlCollection } from "./html-collection.js";
+import { nodeList, staticNodeList } from "./node-list.js";
 
 const exception = (message, name) => new (globalThis.DOMException || Error)(message, name);
 
@@ -658,43 +660,50 @@ export function queryFirst(root, selector, scope = root) {
   return null;
 }
 
+// `querySelectorAll` (DOM 4.2.6): a static NodeList -- the elements as they were when it was asked.
+export function queryAllStatic(root, selector, scope = root) {
+  return staticNodeList(queryAll(root, selector, scope));
+}
+
+// `getElementsByTagName` and `getElementsByClassName` (DOM 4.2.10): a live HTMLCollection of the descendants that match,
+// which follows the tree as it changes -- `while (list.length) list[0].classList.remove("x")` ends -- and walks it again at
+// each access.
 export function byTagName(root, name) {
   const wanted = String(name).toLowerCase();
-  const out = [];
-  for (const el of descendants(root)) {
-    if (wanted === "*" || localName(el) === wanted) out.push(el);
-  }
-  return withItem(out);
+  return htmlCollection(() => {
+    const out = [];
+    for (const el of descendants(root)) {
+      if (wanted === "*" || localName(el) === wanted) out.push(el);
+    }
+    return out;
+  });
 }
 
 export function byClassName(root, names) {
   const wanted = String(names).split(/[ \t\n\r\f]+/).filter(Boolean);
-  const out = [];
-  if (wanted.length === 0) return withItem(out);
-  for (const el of descendants(root)) {
-    const have = classesOf(el);
-    if (wanted.every((cls) => have.includes(cls))) out.push(el);
-  }
-  return withItem(out);
+  return htmlCollection(() => {
+    const out = [];
+    if (wanted.length === 0) return out;
+    for (const el of descendants(root)) {
+      const have = classesOf(el);
+      if (wanted.every((cls) => have.includes(cls))) out.push(el);
+    }
+    return out;
+  });
 }
 
-/// getElementsByName (HTML 3.1.5): the elements whose name attribute is exactly `name`.
+/// getElementsByName (HTML 3.1.5): a live NodeList of the elements whose name attribute is exactly `name`.
 export function byName(root, name) {
   const wanted = String(name);
-  const out = [];
-  for (const el of descendants(root)) if (attributeOf(el, "name") === wanted) out.push(el);
-  return out;
+  return nodeList(() => {
+    const out = [];
+    for (const el of descendants(root)) if (attributeOf(el, "name") === wanted) out.push(el);
+    return out;
+  });
 }
 
 export function byId(root, id) {
   const wanted = String(id);
   for (const el of descendants(root)) if (idOf(el) === wanted) return el;
   return null;
-}
-
-// An HTMLCollection is array-like with item() and namedItem(); this is an array with those.
-function withItem(list) {
-  Object.defineProperty(list, "item", { value: (i) => list[i] || null });
-  Object.defineProperty(list, "namedItem", { value: (name) => list.find((el) => el.id === name || (el.getAttribute && el.getAttribute("name") === name)) || null });
-  return list;
 }

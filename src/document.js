@@ -18,7 +18,7 @@ import { FontFaceSet } from "./font-face.js";
 import { Attr } from "./attributes.js";
 import { createEvent } from "./events.js";
 import { adopted, styleSheetList } from "./style-sheets.js";
-import { byTagName, byClassName, byId, byName, queryAll, queryFirst } from "./query.js";
+import { byTagName, byClassName, byId, byName, queryAllStatic, queryFirst } from "./query.js";
 import { htmlCollection } from "./html-collection.js";
 import { documentWriteMembers } from "./document-write.js";
 import { theScreen } from "./screen.js";
@@ -274,7 +274,7 @@ const document = {
   getElementsByName(name) { return byName(documentTree, name); },
   getElementsByClassName(names) { return byClassName(documentTree, names); },
   querySelector(selector) { return queryFirst(documentTree, selector, null); },
-  querySelectorAll(selector) { return queryAll(documentTree, selector, null); },
+  querySelectorAll(selector) { return queryAllStatic(documentTree, selector, null); },
 
   // `write`, `writeln`, `open`, `close`: markup a script writes while the page loads goes in after it (document-write.js).
   ...documentWriteMembers,
@@ -375,7 +375,7 @@ function createInertDocument(title) {
     getElementsByName(name) { return byName(tree, name); },
     getElementsByClassName(names) { return byClassName(tree, names); },
     querySelector(selector) { return queryFirst(tree, selector, null); },
-    querySelectorAll(selector) { return queryAll(tree, selector, null); },
+    querySelectorAll(selector) { return queryAllStatic(tree, selector, null); },
     addEventListener(type, listener) { target.addEventListener(type, listener); },
     removeEventListener(type, listener) { target.removeEventListener(type, listener); },
     dispatchEvent(event) { return target.dispatchEvent(event); },
