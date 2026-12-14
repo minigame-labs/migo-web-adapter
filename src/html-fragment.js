@@ -151,7 +151,7 @@ function attributesOf(element) {
 }
 
 // The markup of `node`'s children (the HTML fragment serialization algorithm, for the nodes the adapter makes): elements
-// with their attributes, text escaped -- except inside the raw-text elements, whose text is written as it is.
+// with their attributes, text escaped -- except inside the raw-text elements, whose text is written as it is -- and comments.
 export function serializeChildren(node) {
   const children = Array.isArray(node.childNodes) ? node.childNodes : [];
   const raw = RAW_TEXT.has(tagOf(node));
@@ -159,13 +159,19 @@ export function serializeChildren(node) {
   for (const child of children) {
     if (!child) continue;
     if (child.nodeType === 3) out += raw ? String(child.textContent ?? "") : escapeText(child.textContent ?? "");
-    else if (child.nodeType === 1 && typeof child.tagName === "string") {
-      const tag = child.tagName.toLowerCase();
-      out += `<${tag}${attributesOf(child)}>`;
-      // A <template>'s markup is its contents'.
-      if (!VOID.has(tag)) out += `${serializeChildren(tag === "template" && child.content ? child.content : child)}</${tag}>`;
-    }
+    else if (child.nodeType === 8) out += `<!--${child.data ?? child.textContent ?? ""}-->`;
+    else if (child.nodeType === 1 && typeof child.tagName === "string") out += serializeNode(child);
   }
+  return out;
+}
+
+// The markup of an element and what it holds: `outerHTML`.
+export function serializeNode(element) {
+  // An HTML element is written in lower case; a foreign one (SVG's `linearGradient`) as it is named.
+  const tag = !element.namespaceURI || element.namespaceURI === "http://www.w3.org/1999/xhtml" ? element.tagName.toLowerCase() : element.tagName;
+  let out = `<${tag}${attributesOf(element)}>`;
+  // A <template>'s markup is its contents'.
+  if (!VOID.has(tag)) out += `${serializeChildren(tag === "template" && element.content ? element.content : element)}</${tag}>`;
   return out;
 }
 

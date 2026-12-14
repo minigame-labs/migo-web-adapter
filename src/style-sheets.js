@@ -315,7 +315,10 @@ function specified(element, key) {
   const declared = declaredFor(element);
   if (declared.important.has(key)) return declared.important.get(key);
   if (hasOwn) return own;
-  return declared.normal.has(key) ? declared.normal.get(key) : "";
+  if (declared.normal.has(key)) return declared.normal.get(key);
+  // The user agent's style sheet, under every author declaration: `[hidden] { display: none }` (HTML 15.3.1).
+  if (key === "display" && element && typeof element.getAttribute === "function" && element.getAttribute("hidden") !== null) return "none";
+  return "";
 }
 
 /// A custom property's value for an element: its own, else its parent's -- custom properties inherit.
@@ -382,6 +385,8 @@ export function cascadedStyle(element) {
       if ((typeof v === "string" && v !== "") || typeof v === "number") keys.add(key);
     }
   }
+  // The user agent's `[hidden]` rule (specified) gives a value to a property no author declared.
+  if (typeof element.getAttribute === "function" && element.getAttribute("hidden") !== null) keys.add("display");
   for (const key of keys) {
     const value = cascadedValue(element, key);
     if (value !== "") out[key] = value;

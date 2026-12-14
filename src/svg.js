@@ -18,6 +18,7 @@ export class SVGElement extends HTMLElement {
   }
 
   get namespaceURI() { return SVG_NAMESPACE; }
+  get localName() { return this.tagName; }
 }
 
 // One offscreen 2D context for all the measuring, made when first needed.

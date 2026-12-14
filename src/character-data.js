@@ -7,7 +7,7 @@
 //
 // Every change goes through "replace data" (4.10), as the specification has it: a characterData record for the
 // observers, then the text a <style> holds read again when the node is one of its children.
-import { Node, HTMLStyleElement } from "./element.js";
+import { Node, HTMLStyleElement, childNodeMembers } from "./element.js";
 import DOMException from "./dom-exception.js";
 import { noteCharacterData } from "./mutation-observer.js";
 import { styleSheetsChanged } from "./style-sheets.js";
@@ -71,6 +71,11 @@ export class CharacterData extends Node {
     this.#data = old.slice(0, offset) + data + old.slice(offset + Math.min(count, old.length - offset));
     if (this.parentNode instanceof HTMLStyleElement) styleSheetsChanged();
   }
+}
+
+// ChildNode (DOM 4.2.8): `before`, `after` and `replaceWith` of a text or comment node, as an element has them.
+for (const name of ["before", "after", "replaceWith"]) {
+  Object.defineProperty(CharacterData.prototype, name, { value: childNodeMembers[name], writable: true, configurable: true });
 }
 
 export class Text extends CharacterData {

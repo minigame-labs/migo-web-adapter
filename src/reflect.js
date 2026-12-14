@@ -1,0 +1,108 @@
+// The content attributes of HTMLElement that are properties too (HTML 3.2.6, 3.2.7, 6): `title`, `lang`, `dir`, `hidden`,
+// `draggable`, `spellcheck`, `translate`, `inert`, `accessKey`, `autocapitalize`, `autofocus`, `nonce`, `inputMode`,
+// `enterKeyHint`, `contentEditable` and `isContentEditable`. An element had none of them as a property -- a `title` a script
+// set was a bare expando that a style sheet's `[title]` and `getAttribute("title")` never saw, and one it read from markup was
+// `undefined` -- so a tooltip, a `hidden` toggle, or `el.dir = "rtl"` did nothing a page could observe.
+//
+// Each reads and writes the attribute: a string one as it is, a boolean one by its presence, an enumerated one as the keyword
+// the attribute names, or its default. They are accessors on the prototype and listed in `reflectedAttributes`, which tells
+// setAttribute (element.js) that the property is the attribute's own and not a copy of it.
+
+const string = (name) => ({
+  get() { const value = this.getAttribute(name); return value === null ? "" : value; },
+  set(value) { this.setAttribute(name, value); },
+});
+
+const boolean = (name) => ({
+  get() { return this.getAttribute(name) !== null; },
+  set(value) { if (value) this.setAttribute(name, ""); else this.removeAttribute(name); },
+});
+
+// An enumerated attribute whose getter answers its keyword, lower-cased, when the attribute names one, and else `missing`.
+const enumerated = (name, keywords, missing = "") => ({
+  get() {
+    const value = this.getAttribute(name);
+    const keyword = value === null ? null : value.toLowerCase();
+    return keyword !== null && keywords.includes(keyword) ? keyword : missing;
+  },
+  set(value) { this.setAttribute(name, value); },
+});
+
+// `draggable` is the keyword true or false; with neither it is true for an <img> and for an <a> with an `href`.
+const draggable = {
+  get() {
+    const value = (this.getAttribute("draggable") || "").toLowerCase();
+    if (value === "true") return true;
+    if (value === "false") return false;
+    return this.tagName === "IMG" || (this.tagName === "A" && this.getAttribute("href") !== null);
+  },
+  set(value) { this.setAttribute("draggable", value ? "true" : "false"); },
+};
+
+// `spellcheck` is true unless the attribute says false (the default follows the parent, which the adapter takes as true).
+const spellcheck = {
+  get() { return (this.getAttribute("spellcheck") || "").toLowerCase() !== "false"; },
+  set(value) { this.setAttribute("spellcheck", value ? "true" : "false"); },
+};
+
+const translate = {
+  get() { return (this.getAttribute("translate") || "").toLowerCase() !== "no"; },
+  set(value) { this.setAttribute("translate", value ? "yes" : "no"); },
+};
+
+const EDITING = ["true", "false", "plaintext-only"];
+const contentEditable = {
+  get() {
+    const value = this.getAttribute("contenteditable");
+    if (value === null) return "inherit";
+    const keyword = value.toLowerCase();
+    if (keyword === "" || keyword === "true") return "true";
+    return EDITING.includes(keyword) ? keyword : "inherit";
+  },
+  set(value) {
+    const keyword = String(value).toLowerCase();
+    if (keyword === "inherit") { this.removeAttribute("contenteditable"); return; }
+    if (!EDITING.includes(keyword)) throw new SyntaxError(`Failed to set the 'contentEditable' property on 'HTMLElement': The value provided ('${value}') is not one of 'true', 'false', 'plaintext-only', or 'inherit'.`);
+    this.setAttribute("contenteditable", keyword);
+  },
+};
+
+// Whether the element is editable: it says so, or the nearest ancestor that says anything does.
+const isContentEditable = {
+  get() {
+    for (let node = this; node && node.nodeType === 1; node = node.parentNode) {
+      const state = node.contentEditable;
+      if (state === "true" || state === "plaintext-only") return true;
+      if (state === "false") return false;
+    }
+    return false;
+  },
+};
+
+const reflected = {
+  title: string("title"),
+  lang: string("lang"),
+  dir: enumerated("dir", ["ltr", "rtl", "auto"]),
+  hidden: boolean("hidden"),
+  inert: boolean("inert"),
+  autofocus: boolean("autofocus"),
+  accessKey: string("accesskey"),
+  autocapitalize: enumerated("autocapitalize", ["none", "off", "on", "sentences", "words", "characters"]),
+  nonce: string("nonce"),
+  inputMode: enumerated("inputmode", ["none", "text", "tel", "url", "email", "numeric", "decimal", "search"]),
+  enterKeyHint: enumerated("enterkeyhint", ["enter", "done", "go", "next", "previous", "search", "send"]),
+  draggable,
+  spellcheck,
+  translate,
+  contentEditable,
+  isContentEditable,
+};
+
+/// The properties on `HTMLElement`'s prototype, and their names (lower case) on the class for setAttribute.
+export function installReflectedAttributes(HTMLElement) {
+  for (const [name, descriptor] of Object.entries(reflected)) {
+    Object.defineProperty(HTMLElement.prototype, name, { configurable: true, ...descriptor });
+  }
+  const names = new Set(Object.keys(reflected).map((name) => name.toLowerCase()));
+  HTMLElement.reflectedAttributes = names;
+}
