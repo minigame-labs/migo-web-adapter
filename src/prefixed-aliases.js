@@ -17,7 +17,7 @@ const ALIASES = [
 ];
 
 // Install the aliases on `target` (the window) and `Element.prototype`'s `webkitMatchesSelector`.
-export function installPrefixedAliases(target, elementPrototype) {
+export function installPrefixedAliases(target, elementPrototype, document) {
   for (const [prefixed, standard] of ALIASES) {
     if (typeof target[prefixed] !== "undefined" || typeof target[standard] === "undefined") continue;
     try {
@@ -35,5 +35,26 @@ export function installPrefixedAliases(target, elementPrototype) {
       enumerable: false,
       configurable: true,
     });
+  }
+  // The Fullscreen API's and the Page Visibility API's old names (a browser keeps them): the methods are the standard
+  // functions, the state is read through the standard accessors.
+  if (elementPrototype && typeof elementPrototype.requestFullscreen === "function") {
+    for (const prefixed of ["webkitRequestFullscreen", "webkitRequestFullScreen"]) {
+      if (typeof elementPrototype[prefixed] === "undefined") {
+        Object.defineProperty(elementPrototype, prefixed, { value: elementPrototype.requestFullscreen, writable: true, enumerable: false, configurable: true });
+      }
+    }
+  }
+  if (document) {
+    for (const [prefixed, standard] of [["webkitExitFullscreen", "exitFullscreen"], ["webkitCancelFullScreen", "exitFullscreen"]]) {
+      if (typeof document[prefixed] === "undefined" && typeof document[standard] === "function") {
+        Object.defineProperty(document, prefixed, { value: document[standard], writable: true, enumerable: false, configurable: true });
+      }
+    }
+    for (const [prefixed, standard] of [["webkitFullscreenElement", "fullscreenElement"], ["webkitCurrentFullScreenElement", "fullscreenElement"], ["webkitFullscreenEnabled", "fullscreenEnabled"], ["webkitIsFullScreen", "fullscreen"], ["webkitHidden", "hidden"], ["webkitVisibilityState", "visibilityState"]]) {
+      if (typeof document[prefixed] === "undefined" && typeof document[standard] !== "undefined") {
+        Object.defineProperty(document, prefixed, { get() { return document[standard]; }, enumerable: false, configurable: true });
+      }
+    }
   }
 }
