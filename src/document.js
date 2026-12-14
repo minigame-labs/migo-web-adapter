@@ -12,7 +12,7 @@ import { SVG_NAMESPACE, createSVGElement } from "./svg.js";
 import Audio from "./audio.js";
 import location from "./location.js";
 import { documentBaseURI } from "./origin.js";
-import EventTarget from "./event-target.js";
+import { getWindowTarget, runEventHandler } from "./event-target.js";
 import DOMException from "./dom-exception.js";
 import { FontFaceSet } from "./font-face.js";
 import { Attr } from "./attributes.js";
@@ -23,8 +23,6 @@ import { htmlCollection } from "./html-collection.js";
 import { documentWriteMembers } from "./document-write.js";
 import { theScreen } from "./screen.js";
 import { HTMLFormElement, HTMLInputElement, HTMLTextAreaElement } from "./text-control.js";
-
-const _docTarget = new EventTarget();
 
 // The document's visibility state (Page Visibility): "visible" or "hidden". index.js sets it from the app's show and
 // hide, before it fires `visibilitychange`.
@@ -60,6 +58,17 @@ export class Document extends Node {
   // DOCUMENT_NODE.
   get nodeType() { return 9; }
   get nodeName() { return "#document"; }
+
+  // An event at the document goes on to the window -- the page's, which is the only document with one -- except `load`, which
+  // stops at the document (DOM 2.9, the window is not in a load event's path).
+  _eventParent(event) {
+    return this.defaultView && event && event.type !== "load" ? getWindowTarget() : null;
+  }
+
+  // Its `on<type>` property, which a page sets, runs with its listeners.
+  _runHandler(event) {
+    runEventHandler(this, event);
+  }
 }
 
 export class HTMLDocument extends Document {
@@ -296,9 +305,6 @@ const document = {
   // `write`, `writeln`, `open`, `close`: markup a script writes while the page loads goes in after it (document-write.js).
   ...documentWriteMembers,
 
-  addEventListener(type, listener) { _docTarget.addEventListener(type, listener); },
-  removeEventListener(type, listener) { _docTarget.removeEventListener(type, listener); },
-  dispatchEvent(event) { return _docTarget.dispatchEvent(event); },
 };
 
 // An HTMLDocument, as the page's document is. Its own members above are the ones this adapter keeps per document.
@@ -318,7 +324,6 @@ function createInertDocument(title) {
   html.appendChild(docHead);
   html.appendChild(docBody);
   const tree = { get childNodes() { return [html]; } };
-  const target = new EventTarget();
   // A node made for this document names it as its owner, as a node the page's document makes does.
   const made = (node) => {
     try { node.ownerDocument = doc; } catch { /* a node whose owner is fixed keeps it */ }
@@ -393,9 +398,6 @@ function createInertDocument(title) {
     getElementsByClassName(names) { return byClassName(tree, names); },
     querySelector(selector) { return queryFirst(tree, selector, null); },
     querySelectorAll(selector) { return queryAllStatic(tree, selector, null); },
-    addEventListener(type, listener) { target.addEventListener(type, listener); },
-    removeEventListener(type, listener) { target.removeEventListener(type, listener); },
-    dispatchEvent(event) { return target.dispatchEvent(event); },
   };
   Object.setPrototypeOf(doc, HTMLDocument.prototype);
   // `html` and what it holds are this document's.

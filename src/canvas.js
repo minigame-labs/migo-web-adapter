@@ -3,6 +3,7 @@
 // height, toDataURL). migo.createCanvas() already does that, so we just
 // expose a constructor wrapper for the `new Canvas()` form.
 
+import EventTarget, { runEventHandler } from "./event-target.js";
 import { installPointerCapture } from "./pointer.js";
 import { ClassList } from "./class-list.js";
 import { removeStyleAttribute, setStyleAttribute, styleAttribute, styleDeclaration } from "./css-style.js";
@@ -29,13 +30,8 @@ export default function Canvas() {
     c.width = 300;
     c.height = 150;
   }
-  // Engines may want addEventListener on the canvas (touch input). Forward
-  // those to the global touch event source set up by index.js.
-  if (typeof c.addEventListener !== "function") {
-    c.addEventListener = () => {};
-    c.removeEventListener = () => {};
-    c.dispatchEvent = () => {};
-  }
+  // A canvas is an EventTarget a page adds listeners to (touch, pointer, keyboard input) and dispatches events at.
+  installEventTarget(c);
   // Its WebGL contexts are a page's: antialiased unless the page says otherwise (webgl-defaults.js).
   installPageWebGLDefaults(c);
   // Pointer capture is bookkeeping here (every event goes to the one canvas) but engines call it.
@@ -149,6 +145,27 @@ function reflectAttributes(c) {
       return copy;
     },
   });
+}
+
+// The runtime's canvas has an EventTarget of its own -- one flat list of listeners, no options -- that cannot take part in a
+// dispatch through the page: no capture or bubble pass, `once`, `passive` or `signal`, and an event at it goes no further than it.
+// The canvas gets the adapter's in its place, with what it kept (a listener added before) moved over, and its `on<type>`
+// property, which the runtime calls after its listeners, run in the same place in the canvas's turn. A screen no page attached
+// has <body> for a parent, where the page's hit test lands.
+function installEventTarget(c) {
+  const kept = c._listeners;
+  const define = (name, value) => Object.defineProperty(c, name, { value, writable: true, configurable: true, enumerable: false });
+  define("_listeners", Object.create(null));
+  for (const name of ["addEventListener", "removeEventListener", "dispatchEvent", "_runListeners", "_callListeners", "_reportException"]) define(name, EventTarget.prototype[name]);
+  define("_eventParent", function _eventParent() {
+    if (this.parentNode) return this.parentNode;
+    const document = globalThis.document;
+    return this === theScreen() && document ? document.body || null : null;
+  });
+  define("_runHandler", function _runHandler(event) { runEventHandler(this, event); });
+  if (kept) {
+    for (const type of Object.keys(kept)) for (const listener of kept[type]) c.addEventListener(type, listener);
+  }
 }
 
 function installElementMembers(c) {

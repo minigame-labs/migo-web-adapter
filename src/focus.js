@@ -17,19 +17,10 @@ import { isActuallyDisabled } from "./query.js";
 import { cascadedValue } from "./style-sheets.js";
 import { theScreen } from "./screen.js";
 
-/// `event` at `target`, then -- when it bubbles -- at each ancestor, the document and the window, as a browser's
-/// dispatch reaches them. Whether no listener cancelled it.
+/// `event` at `target`, which goes up through the ancestors, the document and the window when it bubbles, as a browser's
+/// dispatch does. Whether no listener cancelled it.
 export function fire(target, event) {
-  event.target = target;
   target.dispatchEvent(event);
-  if (event.bubbles) {
-    for (let node = target.parentNode; node; node = node.parentNode) {
-      if (typeof node.dispatchEvent === "function") node.dispatchEvent(event);
-    }
-    const document = globalThis.document;
-    if (document && document !== target && typeof document.dispatchEvent === "function") document.dispatchEvent(event);
-    if (typeof globalThis.dispatchEvent === "function") globalThis.dispatchEvent(event);
-  }
   return !event.defaultPrevented;
 }
 

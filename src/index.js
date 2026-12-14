@@ -21,7 +21,8 @@ import HTMLElement, { Node, Element, DocumentFragment, ShadowRoot, HTMLImageElem
 import { SVGElement, SVGTextContentElement } from "./svg.js";
 import { CharacterData, Comment, Text } from "./character-data.js";
 import { HTMLFormElement, HTMLInputElement, HTMLTextAreaElement } from "./text-control.js";
-import EventTarget from "./event-target.js";
+import EventTarget, { runEventHandler, setWindowTarget } from "./event-target.js";
+import { markTrusted } from "./event-state.js";
 import { Event, UIEvent, TouchEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, CompositionEvent, DeviceMotionEvent, ProgressEvent, CustomEvent, ErrorEvent, FocusEvent, InputEvent, SubmitEvent, keyCharCode } from "./events.js";
 import { MessageChannel, MessagePort, MessageEvent } from "./message-channel.js";
 import { OffscreenCanvas } from "./offscreen-canvas.js";
@@ -116,6 +117,11 @@ if (!globalThis.__migoWebAdapterInjected) {
   //    document AND window, so games listen on any of the three. Migo's
   //    globalThis has no native EventTarget, so back `window` with our own.
   const _winTarget = new EventTarget();
+  // It stands for the global object in a dispatch: the target, the current target and the `this` of a listener are the window.
+  _winTarget._eventSelf = globalThis;
+  // Its `on<type>` properties run with its listeners (event-target.js).
+  _winTarget._runHandler = (event) => runEventHandler(globalThis, event);
+  setWindowTarget(_winTarget);
 
   // Dispatch a real (cancelable) Event to canvas + document + window + the
   // `on<type>` sinks engines sometimes set directly. Returns whether a listener
@@ -151,21 +157,10 @@ if (!globalThis.__migoWebAdapterInjected) {
   const _contactTargets = new Map();
 
   const _emit = (ev, target = canvas) => {
-    ev.target = target;
+    markTrusted(ev);
+    // The target, then its ancestors -- for a screen no one attached, <body> and <html>, where the page's hit test lands --
+    // then the document and the window, as a browser's dispatch walks them: the events that bubble reach all of them.
     target.dispatchEvent && target.dispatchEvent(ev);
-    // Bubbling, as a browser does: the target's ancestors -- or, for a screen
-    // no one attached, <body> and <html>, where the page's hit test lands --
-    // then document and window.
-    const first = target === canvas ? canvas.parentNode || document.body : target.parentNode;
-    for (let node = first; node; node = node.parentNode) {
-      node.dispatchEvent(ev);
-    }
-    document.dispatchEvent(ev);
-    _winTarget.dispatchEvent(ev);
-    const sink = document["on" + ev.type];
-    if (typeof sink === "function") try { sink(ev); } catch {}
-    const wsink = globalThis["on" + ev.type];
-    if (typeof wsink === "function") try { wsink(ev); } catch {}
     return ev.defaultPrevented;
   };
 
@@ -247,7 +242,7 @@ if (!globalThis.__migoWebAdapterInjected) {
     if (press && press.decision === "suppressed") return;
     if (!(press && press.pointerPrevented && type !== "click")) {
       const ev = new MouseEvent(type, {
-        bubbles: true,
+        bubbles: type !== "mouseenter" && type !== "mouseleave",
         cancelable: true,
         clientX: src.x,
         clientY: src.y,
@@ -462,7 +457,6 @@ if (!globalThis.__migoWebAdapterInjected) {
     const ev = new Event("visibilitychange", { bubbles: true, cancelable: false });
     ev.target = document;
     document.dispatchEvent(ev);
-    if (typeof document.onvisibilitychange === "function") try { document.onvisibilitychange(ev); } catch {}
   };
   if (typeof migo.onHide === "function") migo.onHide(() => _setVisibility(true));
   if (typeof migo.onShow === "function") migo.onShow(() => _setVisibility(false));
@@ -472,8 +466,6 @@ if (!globalThis.__migoWebAdapterInjected) {
   //     exactly one target.
   connectGamepadEvents((event) => {
     _winTarget.dispatchEvent(event);
-    const sink = globalThis["on" + event.type];
-    if (typeof sink === "function") try { sink(event); } catch {}
   });
 
   // 2c. A promise rejected with no handler: `unhandledrejection` at the window, then its handler attribute
@@ -481,14 +473,6 @@ if (!globalThis.__migoWebAdapterInjected) {
   connectUnhandledRejections((event) => {
     event.target = globalThis;
     _winTarget.dispatchEvent(event);
-    const handler = globalThis.onunhandledrejection;
-    if (typeof handler === "function") {
-      try {
-        if (handler.call(globalThis, event) === false) event.preventDefault();
-      } catch (error) {
-        reportException(error);
-      }
-    }
   });
 
   // 2d. An exception nothing caught: `error` at the window, then its handler attribute, called as that one is --
@@ -496,14 +480,6 @@ if (!globalThis.__migoWebAdapterInjected) {
   connectUncaughtErrors((event) => {
     event.target = globalThis;
     _winTarget.dispatchEvent(event);
-    const handler = globalThis.onerror;
-    if (typeof handler === "function") {
-      try {
-        if (handler.call(globalThis, event.message, event.filename, event.lineno, event.colno, event.error) === true) event.preventDefault();
-      } catch (error) {
-        reportException(error);
-      }
-    }
   });
 
   // 3. Publish the BOM/DOM surface on globalThis. Properties go through
@@ -567,8 +543,6 @@ if (!globalThis.__migoWebAdapterInjected) {
       origin: ORIGIN,
       deliver(event) {
         _winTarget.dispatchEvent(event);
-        const handler = globalThis.onmessage;
-        if (typeof handler === "function") handler.call(globalThis, event);
       },
     });
   }
@@ -697,9 +671,6 @@ if (!globalThis.__migoWebAdapterInjected) {
     document.readyState = state;
     const ev = { type: "readystatechange", target: document, currentTarget: document };
     document.dispatchEvent(ev);
-    if (typeof document.onreadystatechange === "function") {
-      try { document.onreadystatechange(ev); } catch {}
-    }
   };
   // Each step is a moment of `performance.timing` (navigation-timing.js).
   const _fireDomLifecycle = () => {
@@ -719,8 +690,6 @@ if (!globalThis.__migoWebAdapterInjected) {
     noteDocumentMoment("loadEventStart");
     _winTarget.dispatchEvent(load);     // window 'load' listeners
     document.dispatchEvent(load);        // and document, for engines that listen there
-    if (typeof globalThis.onload === "function") { try { globalThis.onload(load); } catch {} }
-    if (typeof document.onload === "function") { try { document.onload(load); } catch {} }
     noteDocumentMoment("loadEventEnd");
   };
   // 7b. The members of every interface the global scope holds, enumerable as WebIDL has them (interfaces.js).
