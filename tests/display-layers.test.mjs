@@ -82,10 +82,11 @@ await import("../src/index.js");
 const { document } = globalThis;
 await new Promise((resolve) => setTimeout(resolve, 20));     // DOMContentLoaded has fired
 
-// The game's scene: the screen, sized to the window at 3x.
+// The game's scene: the screen, 3 screen pixels to a CSS pixel across and 2 down (a game that sizes its canvas to a
+// shape of its own), so the two axes are scaled apart.
 const scene = document.createElement("canvas");
 assert.equal(scene, globalThis.canvas, "the first canvas made once the document is ready is the screen");
-scene.width = 1170; scene.height = 2532;
+scene.width = 1170; scene.height = 1688;
 scene.getContext("2d");
 document.body.appendChild(scene);
 frame();
@@ -93,14 +94,20 @@ assert.deepEqual(layers, [], "the screen alone: no layers");
 assert.deepEqual(draws, [], "and nothing drawn into it");
 
 // Its title, positioned over it: presented over its CSS box, in the screen's pixels, at its opacity, by the nearest
-// pixel as `image-rendering: pixelated` asks.
+// pixel as `image-rendering: pixelated` asks. A game that runs from a timer alone, with no frame callback, has it found
+// by a timer task once the quarter second since the last look has passed, and a rendering update asked for.
 const title = document.createElement("canvas");
 assert.notEqual(title, scene);
 title.width = 130; title.height = 50;
 title.style.cssText = "position: absolute; left: 0; top: 100px; width: 390px; height: 150px; opacity: 0.5; image-rendering: pixelated";
 document.body.appendChild(title);
-frame();
-assert.deepEqual(layers, [["present", title.n, 0, 0, 300, 1170, 450, 0.5, false]]);
+frames.length = 0;
+await new Promise((resolve) => setTimeout(resolve, 300));
+assert.ok(frames.length > 0, "a timer task finds the layer and asks for a rendering update");
+layers.length = 0;
+draws.length = 0;
+runHostFrame();
+assert.deepEqual(layers, [["present", title.n, 0, 0, 200, 1170, 300, 0.5, false]], "which presents it");
 assert.deepEqual(draws, [], "nothing is drawn into the screen: its pixels are the page's");
 
 // An interface above both, smoothed; the title stays the lowest.
@@ -110,8 +117,8 @@ hud.style.cssText = "position: absolute; left: 30px; top: 40px; width: 100px; he
 document.body.appendChild(hud);
 frame();
 assert.deepEqual(layers, [
-  ["present", title.n, 0, 0, 300, 1170, 450, 0.5, false],
-  ["present", hud.n, 1, 90, 120, 300, 300, 1, true],
+  ["present", title.n, 0, 0, 200, 1170, 300, 0.5, false],
+  ["present", hud.n, 1, 90, 80, 300, 200, 1, true],
 ], "lowest first, each with its order");
 
 // One stacked under the screen is not shown: the screen's frame covers the window.
@@ -126,7 +133,7 @@ assert.deepEqual(layers.map((call) => call[1]), [title.n, hud.n], "a canvas unde
 title.style.display = "none";
 frame();
 assert.deepEqual(layers, [
-  ["present", hud.n, 0, 90, 120, 300, 300, 1, true],
+  ["present", hud.n, 0, 90, 80, 300, 200, 1, true],
   ["withdraw", title.n],
 ]);
 title.style.display = "";
@@ -146,8 +153,8 @@ frame();
 assert.deepEqual(layers.sort(), [["withdraw", hud.n], ["withdraw", title.n]].sort(), "every layer withdrawn");
 const composited = draws.filter((call) => call[0] === "draw");
 assert.deepEqual(composited, [
-  ["draw", title.n, 0, 300, 1170, 450, 0.5, false],
-  ["draw", hud.n, 90, 120, 300, 300, 1, true],
+  ["draw", title.n, 0, 200, 1170, 300, 0.5, false],
+  ["draw", hud.n, 90, 80, 300, 200, 1, true],
 ], "composited into the screen, the pixelated one by the nearest pixel");
 
 // A runtime without layers: the screen alone, nothing thrown.
