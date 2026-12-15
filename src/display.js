@@ -146,19 +146,33 @@ export function installDisplay(win, document) {
   // Present `above` -- the canvases stacked over the screen, lowest first -- as layers over the screen's frame, each
   // over its CSS box in the screen's pixels; withdraw those that were and no longer are. A placement that has not
   // changed is not sent again (the runtime keeps the last).
+  //
+  // The runtime shows the screen over the whole window whatever box CSS gives it, so a layer is placed as it stands to
+  // the screen: relative to the screen's CSS box when the page sized the screen by CSS (The Cursed Mirror gives both
+  // its canvases the same 16:9 box, centred, and its interface lines up with its scene only so), relative to the window
+  // when it did not (a screen with no CSS size is the window, as the platform has it).
   const presentLayers = (above, screen) => {
     const now = new Set();
     if (above.length > 0) {
       const innerWidth = win.innerWidth || screen.width;
       const innerHeight = win.innerHeight || screen.height;
-      const sx = screen.width / innerWidth;
-      const sy = screen.height / innerHeight;
+      const sized = (name) => {
+        const value = cascadedValue(screen, name);
+        return value !== undefined && value !== null && String(value).trim() !== "" && String(value).trim().toLowerCase() !== "auto";
+      };
+      let frame = { left: 0, top: 0, width: innerWidth, height: innerHeight };
+      if (sized("width") || sized("height")) {
+        const box = boxOf(screen, innerWidth, innerHeight);
+        if (box.width > 0 && box.height > 0) frame = box;
+      }
+      const sx = screen.width / frame.width;
+      const sy = screen.height / frame.height;
       for (let order = 0; order < above.length; order++) {
         const canvas = above[order];
         if (typeof canvas._presentAsLayer !== "function") continue;
         const box = boxOf(canvas, innerWidth, innerHeight);
-        canvas._presentAsLayer(order, box.left * sx, box.top * sy, box.width * sx, box.height * sy, opacityOf(canvas),
-          smoothOf(canvas));
+        canvas._presentAsLayer(order, (box.left - frame.left) * sx, (box.top - frame.top) * sy, box.width * sx,
+          box.height * sy, opacityOf(canvas), smoothOf(canvas));
         now.add(canvas);
       }
     }

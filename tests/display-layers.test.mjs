@@ -145,6 +145,35 @@ await new Promise((resolve) => setTimeout(resolve, 0));
 assert.ok(frames.length > 0, "a timer task is followed by a rendering update while layers are presented");
 runHostFrame();
 
+// A screen the page sized by CSS -- The Cursed Mirror's shape: both canvases 1920 x 1080 with the same box, 16:9 and
+// centred, wider than the window -- is shown over the whole window, and a layer is placed as it stands to the screen's
+// box: one with the same box covers the screen exactly, one 10 CSS pixels in is 10 of the box's pixels in.
+title.style.display = "none";
+frame();
+for (const canvas of [scene, hud]) {
+  canvas.width = 1920; canvas.height = 1080;
+  canvas.style.cssText = "position: absolute; top: 0; left: -360px; width: 1110px; height: 624px";
+}
+hud.style.zIndex = "1";
+frame();
+assert.deepEqual(layers, [["present", hud.n, 0, 0, 0, 1920, 1080, 1, true]], "the same box as the screen's covers it");
+hud.style.left = "-350px"; hud.style.top = "10px";
+frame();
+const k = 1920 / 1110;
+assert.deepEqual(layers, [["present", hud.n, 0, 10 * k, 10 * (1080 / 624), 1920, 1080, 1, true]],
+  "an offset in the screen's box, in the screen's pixels");
+// Back to the window's frame: a screen with no CSS size -- `auto` is none -- is the window.
+scene.width = 1170; scene.height = 1688;
+scene.style.cssText = "width: auto; height: auto";
+hud.width = 100; hud.height = 100;
+hud.style.cssText = "position: absolute; left: 30px; top: 40px; width: 100px; height: 100px; z-index: 5";
+title.style.display = "";
+frame();
+assert.deepEqual(layers, [
+  ["present", title.n, 0, 0, 200, 1170, 300, 0.5, false],
+  ["present", hud.n, 1, 90, 80, 300, 200, 1, true],
+]);
+
 // The screen taken out of the document: the canvases are composited into it as before -- the layers withdrawn -- each
 // smoothed as its `image-rendering` says.
 document.body.removeChild(under);
