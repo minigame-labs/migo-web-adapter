@@ -15,6 +15,7 @@ import { getComputedStyle } from "./computed-style.js";
 import navigator from "./navigator.js";
 import location, { history } from "./location.js";
 import { windowMembers } from "./window-members.js";
+import { htmlInterfaces } from "./html-interfaces.js";
 import { HashChangeEvent, PopStateEvent } from "./history.js";
 import document, { DOMImplementation, Document, HTMLDocument, setDocumentVisibility } from "./document.js";
 import HTMLElement, { Node, Element, DocumentFragment, ShadowRoot, HTMLImageElement, HTMLCanvasElement,
@@ -534,6 +535,7 @@ if (!globalThis.__migoWebAdapterInjected) {
     HTMLImageElement, HTMLCanvasElement, HTMLAudioElement,
     HTMLMediaElement, HTMLVideoElement, HTMLStyleElement, HTMLLinkElement, HTMLScriptElement, HTMLTemplateElement, HTMLInputElement, HTMLTextAreaElement,
     HTMLFormElement,
+    ...htmlInterfaces(),
     SVGElement, SVGTextContentElement,
     EventTarget, Event, UIEvent, Touch, TouchEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, CompositionEvent, DeviceMotionEvent, GamepadEvent,
     FocusEvent, InputEvent, SubmitEvent, PopStateEvent, HashChangeEvent,

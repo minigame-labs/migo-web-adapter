@@ -3,7 +3,8 @@
 // members non-enumerable, so `for (const name in element)` listed none of an element's methods, and `for (const name in
 // document.body.style)` -- the loop a library reads a style's properties by, to find the one the platform prefixes --
 // none of a style's. The members this adapter keeps to itself are named with a leading underscore and stay hidden, and
-// so does `constructor`; symbol-keyed members (`@@iterator`, the class string) are WebIDL's non-enumerable ones.
+// so does `constructor`; symbol-keyed members (`@@iterator`, the class string) are WebIDL's non-enumerable ones, and the class string
+// is given here to the interfaces that did not define it.
 //
 // The engine does the same for the interfaces it defines (exposeInterfaces, 98_global_scope_shared.js), before this
 // adapter runs; this is the pass for the ones the adapter defines. Applied once, to the interfaces the global scope
@@ -40,6 +41,15 @@ export function exposeInterfaces(scope, except = []) {
     if (typeof interfaceObject !== "function" || Function.prototype.toString.call(interfaceObject).includes("[native code]")) continue;
     exposeMembers(interfaceObject, true);
     const prototype = interfaceObject.prototype;
-    if (typeof prototype === "object" && prototype !== null) exposeMembers(prototype, false);
+    if (typeof prototype === "object" && prototype !== null) {
+      exposeMembers(prototype, false);
+      // The class string (WebIDL 3.7.3): `Object.prototype.toString.call(element)` is "[object HTMLDivElement]", the name
+      // libraries tell a DOM object by -- an element from a plain object, an event from an error -- where this was
+      // "[object Object]" for every one that did not set its own. An interface under another name (`webkitURL`) is the
+      // one it is an alias of, and keeps that name.
+      if (interfaceObject.name === name && !Object.prototype.hasOwnProperty.call(prototype, Symbol.toStringTag)) {
+        Object.defineProperty(prototype, Symbol.toStringTag, { value: name, configurable: true });
+      }
+    }
   }
 }

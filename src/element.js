@@ -653,7 +653,7 @@ export const insertAdjacentMembers = {
     if (!slot) {
       throw new DOMException("Failed to execute 'insertAdjacentHTML' on 'Element': The element has no parent.", "NoModificationAllowedError");
     }
-    for (const node of parseHtmlFragment(String(text), globalThis.document, appendChildTo)) insertInSlot(slot, node);
+    for (const node of parseHtmlFragment(String(text), globalThis.document, appendChildTo, slot.parent)) insertInSlot(slot, node);
   },
   insertAdjacentElement(position, element) {
     const where = adjacentPosition("insertAdjacentElement", position);
@@ -814,7 +814,7 @@ export default class HTMLElement extends Element {
   set innerHTML(markup) {
     for (const child of this.childNodes.slice()) this.removeChild(child);
     const html = markup === null || markup === undefined ? "" : String(markup);
-    if (html) for (const node of parseHtmlFragment(html, globalThis.document, appendChildTo)) this.appendChild(node);
+    if (html) for (const node of parseHtmlFragment(html, globalThis.document, appendChildTo, this)) this.appendChild(node);
   }
 
   // innerText (CSSOM View): the text the element renders, and setting it makes its text, a <br> at each line break
@@ -873,7 +873,7 @@ export default class HTMLElement extends Element {
     if (!parent) return;
     if (parent.nodeType === 9) throw new DOMException("Failed to set the 'outerHTML' property on 'Element': This element's parent is of type '#document', which is not an element node.", "NoModificationAllowedError");
     const html = markup === null || markup === undefined ? "" : String(markup);
-    this.replaceWith(...(html ? parseHtmlFragment(html, globalThis.document, appendChildTo) : []));
+    this.replaceWith(...(html ? parseHtmlFragment(html, globalThis.document, appendChildTo, parent) : []));
   }
 
   // Attributes are strings in a map of their own; the ones engines also read as properties are mirrored (class -> className,

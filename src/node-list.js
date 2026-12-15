@@ -89,9 +89,10 @@ const handler = {
   },
 };
 
-// A list over `source`, which answers the current nodes each time it is called.
-export function nodeList(source) {
-  const target = new NodeList(CREATE, source);
+// A list over `source`, which answers the current nodes each time it is called; `Kind` is the interface it is (NodeList, or
+// one that extends it, as RadioNodeList does).
+export function nodeList(source, Kind = NodeList) {
+  const target = new Kind(CREATE, source);
   const list = new Proxy(target, handler);
   sources.set(list, source);
   return list;

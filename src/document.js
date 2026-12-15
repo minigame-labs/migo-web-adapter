@@ -25,6 +25,7 @@ import { htmlCollection } from "./html-collection.js";
 import { documentWriteMembers } from "./document-write.js";
 import { theScreen } from "./screen.js";
 import { HTMLFormElement, HTMLInputElement, HTMLTextAreaElement } from "./text-control.js";
+import { makeElement } from "./html-interfaces.js";
 
 // The document's visibility state (Page Visibility): "visible" or "hidden". index.js sets it from the app's show and
 // hide, before it fires `visibilitychange`.
@@ -82,8 +83,8 @@ export class HTMLDocument extends Document {
 // The page's element tree: <html> holding <head> and <body>. Engines measure
 // against it -- Phaser on iOS appends a 100vh probe to documentElement to read
 // the viewport height -- so it is an element, not the window.
-const head = new HTMLElement("head");
-const body = new HTMLElement("body");
+const head = makeElement("head");
+const body = makeElement("body");
 
 // The screen, handed to a canvas the page makes once its document is ready, can turn out to be a feature probe:
 // PixiJS 8 checks for WebGL with a canvas of its own -- made through its DOM adapter, which sizes it, then a context
@@ -133,7 +134,7 @@ function releaseScreenFromProbes(screen, doc) {
   };
 }
 
-const documentElement = new HTMLElement("html");
+const documentElement = makeElement("html");
 documentElement.appendChild(head);
 documentElement.appendChild(body);
 
@@ -246,7 +247,7 @@ const document = {
     if (t === "link") return new HTMLLinkElement();
     if (t === "script") return new HTMLScriptElement();
     if (t === "template") return new HTMLTemplateElement();
-    return new HTMLElement(tag);
+    return makeElement(tag);
   },
 
   // SVG's namespace makes SVG elements (svg.js: their own case, their namespace, the text measuring lottie-web reads
@@ -327,9 +328,9 @@ Object.setPrototypeOf(document, HTMLDocument.prototype);
 const own = Symbol("DOMImplementation");
 
 function createInertDocument(title) {
-  const html = new HTMLElement("html");
-  const docHead = new HTMLElement("head");
-  const docBody = new HTMLElement("body");
+  const html = makeElement("html");
+  const docHead = makeElement("head");
+  const docBody = makeElement("body");
   html.appendChild(docHead);
   html.appendChild(docBody);
   const tree = { get childNodes() { return [html]; } };

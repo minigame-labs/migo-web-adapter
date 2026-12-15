@@ -45,9 +45,12 @@ function setAttribute(element, name, value) {
   }
 }
 
+const SECTIONS = ["tbody", "thead", "tfoot"];
+
 // The nodes `html` describes, in order, each with its descendants; made with `document`'s factories and joined with
-// `appendChildTo(parent, child)` (a host canvas has no appendChild of its own).
-export function parseHtmlFragment(html, document, appendChildTo = (parent, child) => parent.appendChild(child)) {
+// `appendChildTo(parent, child)` (a host canvas has no appendChild of its own). `context` is the element they will be the
+// children of (HTML's fragment parsing context element): a <tr> parsed into a <table>'s innerHTML is in a table.
+export function parseHtmlFragment(html, document, appendChildTo = (parent, child) => parent.appendChild(child), context = null) {
   const s = String(html);
   const roots = [];
   const open = [];
@@ -55,6 +58,33 @@ export function parseHtmlFragment(html, document, appendChildTo = (parent, child
     const parent = open[open.length - 1];
     if (parent) appendChildTo(parent, node);
     else roots.push(node);
+  };
+  const current = () => tagOf(open.length ? open[open.length - 1] : context);
+  // Closes the innermost open element of `tags`, and what it holds; none is closed past one of `stops`.
+  const closeInnermost = (tags, stops) => {
+    for (let k = open.length - 1; k >= 0; k--) {
+      const tag = tagOf(open[k]);
+      if (tags.includes(tag)) { open.length = k; return; }
+      if (stops.includes(tag)) return;
+    }
+  };
+  const implied = (tag) => { const element = document.createElement(tag); append(element); open.push(element); };
+  // The table structure HTML's tree builder supplies (13.2.6.4.9-15): a row is in a section -- a <tr> started in a <table>
+  // gets a <tbody>, a cell started in a table or a section gets its row -- and a cell, row or section started while one is
+  // open closes it, so `<tr><td>a<td>b` is a row of two cells, not a cell in a cell. A table's markup with the section
+  // left out, the way most is written, made rows that were the table's children, which `table.tBodies` and a style for
+  // `tbody tr` never found.
+  const tableStructure = (name) => {
+    if (name === "td" || name === "th") {
+      closeInnermost(["td", "th"], ["tr", "table", ...SECTIONS]);
+      if (current() === "table") implied("tbody");
+      if (SECTIONS.includes(current())) implied("tr");
+    } else if (name === "tr") {
+      closeInnermost(["tr"], ["table", ...SECTIONS]);
+      if (current() === "table") implied("tbody");
+    } else if (SECTIONS.includes(name)) {
+      closeInnermost(SECTIONS, ["table"]);
+    }
   };
   const text = (data) => { if (data) append(document.createTextNode(data)); };
   let i = 0;
@@ -114,6 +144,7 @@ export function parseHtmlFragment(html, document, appendChildTo = (parent, child
       }
       if (!attributes.some(([n]) => n === attrName)) attributes.push([attrName, value]);
     }
+    tableStructure(name);
     const element = document.createElement(name);
     if (name === "script") element._migoLoaded = true;
     for (const [n, v] of attributes) setAttribute(element, n, v);

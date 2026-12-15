@@ -303,7 +303,7 @@ document.body.appendChild(form);
   login.requestSubmit();
   assert.deepEqual(seen, [button, null]);
   assert.throws(() => login.requestSubmit(user), TypeError);
-  assert.deepEqual(login.elements, [user, pass, button]);
+  assert.deepEqual([...login.elements], [user, pass, button]);
   assert.equal(user.form, login);
   document.body.removeChild(login);
 }
