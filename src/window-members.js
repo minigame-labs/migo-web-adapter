@@ -21,7 +21,7 @@ function requestIdleCallback(callback, options) {
   const timeout = options && typeof options === "object" && Number(options.timeout) > 0 ? Number(options.timeout) : 0;
   const queued = Date.now();
   const run = () => {
-    if (!idle.delete(id)) return;
+    idle.delete(id);
     const start = Date.now();
     const didTimeout = timeout > 0 && start - queued >= timeout;
     callback({ didTimeout, timeRemaining: () => (didTimeout ? 0 : Math.max(0, 50 - (Date.now() - start))) });

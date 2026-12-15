@@ -43,6 +43,11 @@ test("document.cookie: set, read, replace, remove by expiry and max-age, ignore 
   document.cookie = "c=; max-age=0";
   document.cookie = "a=; max-age=-5";
   assert.equal(document.cookie, "nameless");
+  document.cookie = "x=1";
+  document.cookie = "y=2";
+  document.cookie = "x=; max-age=0";
+  document.cookie = "x=3";
+  assert.equal(document.cookie, "nameless; y=2; x=3", "a cookie removed and set again is a new one, after the others");
 });
 
 test("the properties of the document's markup", () => {
