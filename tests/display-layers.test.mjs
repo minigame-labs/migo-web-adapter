@@ -1,0 +1,167 @@
+// The canvases a page stacks above the screen are presented by the runtime as layers over the screen's frame
+// (src/display.js). The page's first canvas made once the document is ready is the screen; a second one, positioned
+// over it by CSS (a title, an interface), is presented over its CSS box, at its opacity, smoothly or by the nearest
+// pixel (`image-rendering`), in stacking order -- and nothing is drawn into the screen, whose pixels are the page's.
+// A canvas under the screen is not shown; one hidden or removed is withdrawn; when the screen is no longer among the
+// page's canvases they are composited into it as before, each smoothed as its `image-rendering` says.
+
+import assert from "node:assert/strict";
+
+const reported = [];
+globalThis.reportError = (error) => reported.push(error.message);
+
+const made = [];
+const frames = [];
+const draws = [];
+const layers = [];
+let hostIds = 0;
+let layersSupported = true;
+
+function hostCanvas() {
+  const canvas = {
+    n: made.length, width: 0, height: 0, style: {},
+    getContext(kind) {
+      if (this._context) return this._contextKind === kind ? this._context : null;
+      this._contextKind = kind;
+      this._context = kind === "2d" ? recordingContext(this) : { kind };
+      return this._context;
+    },
+    toDataURL: () => "data:,",
+  };
+  // The runtime's layer hooks (runtime-v8's Canvas), recorded; the window canvas refuses them, as the runtime does.
+  if (layersSupported) {
+    canvas._presentAsLayer = function (order, left, top, width, height, opacity, smooth) {
+      if (this.n === 0) throw new TypeError("The window canvas is not presented as a layer");
+      layers.push(["present", this.n, order, left, top, width, height, opacity, smooth]);
+    };
+    canvas._withdrawLayer = function () { layers.push(["withdraw", this.n]); };
+  }
+  made.push(canvas);
+  return canvas;
+}
+
+function recordingContext(canvas) {
+  return {
+    canvas,
+    fillStyle: "#000000",
+    globalAlpha: 1,
+    imageSmoothingEnabled: true,
+    globalCompositeOperation: "source-over",
+    setTransform() {},
+    clearRect(x, y, w, h) { draws.push(["clear", x, y, w, h]); },
+    fillRect(x, y, w, h) { draws.push(["fill", x, y, w, h]); },
+    drawImage(source, sx, sy, sw, sh, dx, dy, dw, dh) {
+      draws.push(["draw", source.n, dx, dy, dw, dh, this.globalAlpha, this.imageSmoothingEnabled]);
+    },
+  };
+}
+
+globalThis.migo = {
+  getWindowInfo: () => ({ windowWidth: 390, windowHeight: 844, screenWidth: 390, screenHeight: 844, pixelRatio: 3 }),
+  getSystemInfoSync: () => ({ platform: "android", system: "Android 14", language: "en", version: "1.0.0", screenWidth: 390, screenHeight: 844, pixelRatio: 3 }),
+  onWindowResize: () => {},
+  createImage: () => ({}),
+  createCanvas: hostCanvas,
+  onTouchStart: () => {}, onTouchMove: () => {}, onTouchEnd: () => {}, onTouchCancel: () => {},
+};
+globalThis.requestAnimationFrame = (callback) => { frames.push(callback); return ++hostIds; };
+globalThis.cancelAnimationFrame = () => {};
+const runHostFrame = (time = 16) => {
+  const due = frames.splice(0);
+  for (const callback of due) callback(time);
+  return due.length;
+};
+const frame = () => {
+  requestAnimationFrame(() => {});
+  layers.length = 0;
+  draws.length = 0;
+  runHostFrame();
+};
+
+await import("../src/index.js");
+const { document } = globalThis;
+await new Promise((resolve) => setTimeout(resolve, 20));     // DOMContentLoaded has fired
+
+// The game's scene: the screen, sized to the window at 3x.
+const scene = document.createElement("canvas");
+assert.equal(scene, globalThis.canvas, "the first canvas made once the document is ready is the screen");
+scene.width = 1170; scene.height = 2532;
+scene.getContext("2d");
+document.body.appendChild(scene);
+frame();
+assert.deepEqual(layers, [], "the screen alone: no layers");
+assert.deepEqual(draws, [], "and nothing drawn into it");
+
+// Its title, positioned over it: presented over its CSS box, in the screen's pixels, at its opacity, by the nearest
+// pixel as `image-rendering: pixelated` asks.
+const title = document.createElement("canvas");
+assert.notEqual(title, scene);
+title.width = 130; title.height = 50;
+title.style.cssText = "position: absolute; left: 0; top: 100px; width: 390px; height: 150px; opacity: 0.5; image-rendering: pixelated";
+document.body.appendChild(title);
+frame();
+assert.deepEqual(layers, [["present", title.n, 0, 0, 300, 1170, 450, 0.5, false]]);
+assert.deepEqual(draws, [], "nothing is drawn into the screen: its pixels are the page's");
+
+// An interface above both, smoothed; the title stays the lowest.
+const hud = document.createElement("canvas");
+hud.width = 100; hud.height = 100;
+hud.style.cssText = "position: absolute; left: 30px; top: 40px; width: 100px; height: 100px; z-index: 5";
+document.body.appendChild(hud);
+frame();
+assert.deepEqual(layers, [
+  ["present", title.n, 0, 0, 300, 1170, 450, 0.5, false],
+  ["present", hud.n, 1, 90, 120, 300, 300, 1, true],
+], "lowest first, each with its order");
+
+// One stacked under the screen is not shown: the screen's frame covers the window.
+const under = document.createElement("canvas");
+under.width = 10; under.height = 10;
+under.style.cssText = "position: absolute; z-index: -1";
+document.body.appendChild(under);
+frame();
+assert.deepEqual(layers.map((call) => call[1]), [title.n, hud.n], "a canvas under the screen is not a layer");
+
+// Hidden, a layer is withdrawn and the others close up.
+title.style.display = "none";
+frame();
+assert.deepEqual(layers, [
+  ["present", hud.n, 0, 90, 120, 300, 300, 1, true],
+  ["withdraw", title.n],
+]);
+title.style.display = "";
+
+// A timer's callback asks for a rendering update while there are layers: a game that draws its interface from
+// setInterval has it presented.
+frames.length = 0;
+await new Promise((resolve) => setTimeout(resolve, 0));
+assert.ok(frames.length > 0, "a timer task is followed by a rendering update while layers are presented");
+runHostFrame();
+
+// The screen taken out of the document: the canvases are composited into it as before -- the layers withdrawn -- each
+// smoothed as its `image-rendering` says.
+document.body.removeChild(under);
+document.body.removeChild(scene);
+frame();
+assert.deepEqual(layers.sort(), [["withdraw", hud.n], ["withdraw", title.n]].sort(), "every layer withdrawn");
+const composited = draws.filter((call) => call[0] === "draw");
+assert.deepEqual(composited, [
+  ["draw", title.n, 0, 300, 1170, 450, 0.5, false],
+  ["draw", hud.n, 90, 120, 300, 300, 1, true],
+], "composited into the screen, the pixelated one by the nearest pixel");
+
+// A runtime without layers: the screen alone, nothing thrown.
+layersSupported = false;
+const plain = hostCanvas();
+plain.width = 10; plain.height = 10;
+document.body.removeChild(title);
+document.body.removeChild(hud);
+document.body.appendChild(scene);
+plain.style.cssText = "position: absolute";
+document.body.appendChild(plain);
+reported.length = 0;
+frame();
+assert.deepEqual(layers, [], "no hooks, no layers");
+assert.deepEqual(reported, [], "and nothing reported");
+
+console.log("display-layers ok");

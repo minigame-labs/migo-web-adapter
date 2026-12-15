@@ -27,6 +27,15 @@ import { cascadedValue } from "./style-sheets.js";
 // frame running in the next one (as the HTML specification's "run the animation frame callbacks" takes the list at
 // the start), then the composite.
 //
+// A page whose canvas is the screen and that stacks more canvases above it -- a game's scene on the canvas it made
+// first, its title or interface on a second, positioned over the first by CSS -- has the screen among the canvases it
+// shows, and the screen's pixels are the page's own: compositing into them would paint over what the page drew there
+// and keep what it did not redraw. The canvases above the screen are presented by the runtime instead, as layers over
+// the screen's frame (the canvas's `_presentAsLayer`, composited when the frame is presented, as a browser's compositor
+// does): each stretched over its CSS box, at its CSS opacity, smoothly or -- `image-rendering: pixelated` -- by the
+// nearest pixel, in stacking order. Nothing is drawn into the screen. A canvas stacked below the screen is not shown:
+// the screen's frame covers the window. A runtime without layers shows the screen alone, as before.
+//
 // A frame is also asked for after a timer's callback, when the document has canvases the screen shows by compositing:
 // a timer's callback is a task, and the HTML event loop gives the page a rendering update after its tasks. Games that
 // run their loop on setInterval and never ask for a frame -- jakesgordon's Breakout and Pong, and their era -- drew
@@ -96,6 +105,15 @@ function rootBackground(ctx, document) {
   return colour(document.documentElement) || colour(document.body);
 }
 
+// CSS `image-rendering`: whether a canvas drawn larger than its pixels is smoothed, or scaled by the nearest pixel
+// (`pixelated`, `crisp-edges` and their older names) -- how a pixel-art game keeps its pixels square.
+const NEAREST = new Set(["pixelated", "crisp-edges", "-moz-crisp-edges", "-webkit-optimize-contrast", "optimizespeed",
+  "optimize-contrast"]);
+function smoothOf(canvas) {
+  const value = cascadedValue(canvas, "imageRendering") || cascadedValue(canvas, "image-rendering") || "";
+  return !NEAREST.has(String(value).trim().toLowerCase());
+}
+
 function opacityOf(canvas) {
   const value = cascadedValue(canvas, "opacity");
   if (value === undefined || value === null || value === "") return 1;
@@ -116,17 +134,50 @@ export function installDisplay(win, document) {
   let nextId = 1;
   let pending = null;
   let screenContext = null;
-  // Whether the document's canvases are what the screen shows -- learnt by each composite, and rechecked at most every
-  // quarter second while it is not (a canvas appended later is found), so a timer does not walk the tree each time.
+  // Whether the document's canvases are what the screen shows, and whether the screen is one of them with others
+  // stacked above it -- learnt by each composite, and rechecked at most every quarter second while neither (a canvas
+  // appended later is found), so a timer does not walk the tree each time.
   let compositing = null;
+  let layering = false;
   let checkedAt = 0;
+  // The canvases presented as layers over the screen's frame, to be withdrawn when they no longer are.
+  let layered = new Set();
+
+  // Present `above` -- the canvases stacked over the screen, lowest first -- as layers over the screen's frame, each
+  // over its CSS box in the screen's pixels; withdraw those that were and no longer are. A placement that has not
+  // changed is not sent again (the runtime keeps the last).
+  const presentLayers = (above, screen) => {
+    const now = new Set();
+    if (above.length > 0) {
+      const innerWidth = win.innerWidth || screen.width;
+      const innerHeight = win.innerHeight || screen.height;
+      const sx = screen.width / innerWidth;
+      const sy = screen.height / innerHeight;
+      for (let order = 0; order < above.length; order++) {
+        const canvas = above[order];
+        if (typeof canvas._presentAsLayer !== "function") continue;
+        const box = boxOf(canvas, innerWidth, innerHeight);
+        canvas._presentAsLayer(order, box.left * sx, box.top * sy, box.width * sx, box.height * sy, opacityOf(canvas),
+          smoothOf(canvas));
+        now.add(canvas);
+      }
+    }
+    for (const canvas of layered) {
+      if (!now.has(canvas) && typeof canvas._withdrawLayer === "function") canvas._withdrawLayer();
+    }
+    layered = now;
+  };
 
   const composite = () => {
     const screen = theScreen();
     if (!screen || !document.documentElement) return;
     const shown = shownCanvases(document.documentElement);
-    compositing = shown.length > 0 && !shown.includes(screen);
+    const at = shown.indexOf(screen);
+    compositing = shown.length > 0 && at < 0;
+    const above = at < 0 ? [] : shown.slice(at + 1);
+    layering = above.length > 0;
     checkedAt = Date.now();
+    presentLayers(above, screen);
     if (!compositing) return;
     if (!screenContext) {
       // The screen is the page's only if nothing claimed it; one an engine draws into with WebGL is its own.
@@ -155,6 +206,7 @@ export function installDisplay(win, document) {
       const box = boxOf(canvas, innerWidth, innerHeight);
       if (!(box.width > 0 && box.height > 0)) continue;
       ctx.globalAlpha = opacityOf(canvas);
+      ctx.imageSmoothingEnabled = smoothOf(canvas);
       ctx.drawImage(canvas, 0, 0, canvas.width, canvas.height, box.left * sx, box.top * sy, box.width * sx, box.height * sy);
     }
     ctx.globalAlpha = 1;
@@ -192,15 +244,18 @@ export function installDisplay(win, document) {
   setIntersectionRenderingUpdate(requestRenderingUpdate);
 
   const composited = () => {
-    if (compositing === null || (!compositing && Date.now() - checkedAt >= 250)) {
+    if (compositing === null || (!compositing && !layering && Date.now() - checkedAt >= 250)) {
       const screen = theScreen();
       const shown = screen && document.documentElement ? shownCanvases(document.documentElement) : [];
-      compositing = shown.length > 0 && !shown.includes(screen);
+      const at = shown.indexOf(screen);
+      compositing = shown.length > 0 && at < 0;
+      layering = at >= 0 && at < shown.length - 1;
       checkedAt = Date.now();
     }
-    return compositing;
+    return compositing || layering;
   };
-  // A timer's callback, then the rendering update the task gives the page when it has canvases to composite.
+  // A timer's callback, then the rendering update the task gives the page when it has canvases to composite or to
+  // present as layers.
   const afterTask = (callback) => function timerTask(...args) {
     try {
       return callback.apply(this, args);

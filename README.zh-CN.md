@@ -149,6 +149,8 @@ new BABYLON.Engine(canvas, true);
 new pc.Application(canvas, { graphicsDeviceOptions: { deviceTypes: ['webgl2'] } });
 ```
 
+屏幕画布在页面文档里、页面又用 CSS 在它上面叠了别的画布时(游戏场景画在屏幕上,标题或界面画在定位到它上方的第二块画布上),这些画布由运行时在呈现那一帧时作为图层叠在屏幕的帧上:各自铺满 CSS 盒子,按 `opacity` 透明,平滑缩放,或在 `image-rendering: pixelated` / `crisp-edges` 时按最近像素缩放,按层叠顺序,与浏览器合成器的显示方式一致。不往屏幕里画任何东西,屏幕的像素仍归页面;隐藏、移除或不再位于屏幕之上的画布会撤下,叠在屏幕下面的画布不显示(屏幕盖住整个窗口)。有图层时,定时器任务之后同样会安排一次渲染更新。上面的合成也遵循 `image-rendering`。
+
 触摸会以 DOM `TouchEvent` 的形式送达画布、`document` 和 `window`,其中 `Touch` 对象带有 `target`(画布)、`screenX/Y` 和接触椭圆;Phaser 场景级的 `input.on('pointerdown')` 依赖这个 `target`。
 
 **Pointer Events。** `PointerEvent` 存在,每个触摸和鼠标事件之前都会先收到它的指针事件,顺序按规范:`pointerover`、`pointerenter`、`pointerdown`,然后才是 `touchstart`/`mousedown`;`pointermove`;`pointerup`、`pointerout`、`pointerleave`;`pointercancel`。触摸的 `pointerType` 是 `"touch"`,id 为宿主的 identifier + 2,最先按下的接触是 primary;鼠标是指针 1。取消 `pointerdown` 会阻止该接触的兼容鼠标事件(不影响 `click`),与浏览器一致。所有元素都有 `setPointerCapture` / `releasePointerCapture` / `hasPointerCapture`(接触结束时捕获自动释放)。Babylon.js 和 three.js 的 OrbitControls 只监听指针事件;Pixi 在 `PointerEvent` 存在时切换到指针事件。画布还拥有浏览器画布一定有的元素成员(`focus`、`blur`、`tagName`、`ownerDocument`、`isConnected` 等),因为 Babylon 的 pointer-down 处理函数以 `canvas.focus()` 结尾;Migo 做不到的(`requestPointerLock`、`requestFullscreen`)保持缺失,让特性检测保持诚实。
@@ -209,6 +211,7 @@ tests/
   document-interface.test.mjs  Document / HTMLDocument：document 的接口，Document.prototype 上的可见性 getter
   dom-implementation.test.mjs  document.implementation：createHTMLDocument 的惰性文档（jQuery 3 的探测与 parseHTML）、adoptNode、importNode
   client-rects.test.mjs        Element.getClientRects：生成盒子的元素一个，脱离文档或 display: none 的没有（jQuery 的 :visible）
+  display-layers.test.mjs      叠在屏幕上方的画布作为运行时图层呈现(盒子、不透明度、image-rendering、顺序),隐藏即撤下;屏幕下方的不显示
   dom-rect.test.mjs            getBoundingClientRect 给 DOMRect、getClientRects 给 DOMRectList、观察器条目给 DOMRectReadOnly；运行时没有时给普通对象
 ```
 
