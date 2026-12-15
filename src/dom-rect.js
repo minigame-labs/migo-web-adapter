@@ -60,7 +60,6 @@ export class DOMRectList {
   }
 }
 Object.defineProperty(DOMRectList.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
-Object.defineProperty(DOMRectList.prototype, Symbol.toStringTag, { value: "DOMRectList", configurable: true });
 
 export function domRectList(rects) {
   return new DOMRectList(CREATE, rects);
