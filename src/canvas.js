@@ -3,6 +3,7 @@
 // height, toDataURL). migo.createCanvas() already does that, so we just
 // expose a constructor wrapper for the `new Canvas()` form.
 
+import { domRect } from "./dom-rect.js";
 import EventTarget, { runEventHandler } from "./event-target.js";
 import { requestFullscreen } from "./fullscreen.js";
 import { installPointerCapture } from "./pointer.js";
@@ -240,7 +241,7 @@ function installElementMembers(c) {
   layout("getBoundingClientRect", {
     value() {
       const { left, top, width, height } = box(this);
-      return { x: left, y: top, left, top, right: left + width, bottom: top + height, width, height, toJSON() { return { ...this }; } };
+      return domRect(left, top, width, height);
     },
     writable: true,
   });

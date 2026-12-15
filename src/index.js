@@ -42,6 +42,7 @@ import { installNamedProperties } from "./named-properties.js";
 import { installPointerLock } from "./pointer-lock.js";
 import { HTMLCollection } from "./html-collection.js";
 import { NodeList } from "./node-list.js";
+import { DOMRectList } from "./dom-rect.js";
 import { installPrefixedAliases } from "./prefixed-aliases.js";
 import XMLHttpRequest from "./xhr.js";
 import WebSocket from "./websocket.js";
@@ -582,7 +583,7 @@ if (!globalThis.__migoWebAdapterInjected) {
   // Attr and NamedNodeMap: what `element.attributes` holds (attributes.js). PerformanceTiming and PerformanceNavigation:
   // what `performance.timing` and `performance.navigation` are (navigation-timing.js).
   // The CSSOM's interfaces: a page adds a rule -- most often an @font-face -- through a <style>'s sheet (cssom.js).
-  const standard = { Attr, NamedNodeMap, HTMLCollection, NodeList, PerformanceTiming, PerformanceNavigation, CSSStyleDeclaration, StyleSheet, CSSStyleSheet, StyleSheetList, CSSRuleList, CSSRule, CSSStyleRule, CSSGroupingRule, CSSMediaRule, CSSFontFaceRule, MediaList, TextEncoder, TextDecoder, Blob, File, FormData, AbortController, AbortSignal, Headers, Request, Response, fetch, DOMParser, XMLSerializer, Worker, FontFace, FontFaceSet, FontFaceSetLoadEvent, ReadableStream, ReadableStreamDefaultReader, WritableStream, WritableStreamDefaultWriter, TransformStream, CompressionStream, DecompressionStream, ProgressEvent, ScreenOrientation, ResizeObserver, ResizeObserverEntry, ResizeObserverSize, IntersectionObserver, IntersectionObserverEntry, MutationObserver, MutationRecord, CustomEvent, ErrorEvent, PromiseRejectionEvent, MessageChannel, MessagePort, MessageEvent, OffscreenCanvas };
+  const standard = { Attr, NamedNodeMap, HTMLCollection, NodeList, DOMRectList, PerformanceTiming, PerformanceNavigation, CSSStyleDeclaration, StyleSheet, CSSStyleSheet, StyleSheetList, CSSRuleList, CSSRule, CSSStyleRule, CSSGroupingRule, CSSMediaRule, CSSFontFaceRule, MediaList, TextEncoder, TextDecoder, Blob, File, FormData, AbortController, AbortSignal, Headers, Request, Response, fetch, DOMParser, XMLSerializer, Worker, FontFace, FontFaceSet, FontFaceSetLoadEvent, ReadableStream, ReadableStreamDefaultReader, WritableStream, WritableStreamDefaultWriter, TransformStream, CompressionStream, DecompressionStream, ProgressEvent, ScreenOrientation, ResizeObserver, ResizeObserverEntry, ResizeObserverSize, IntersectionObserver, IntersectionObserverEntry, MutationObserver, MutationRecord, CustomEvent, ErrorEvent, PromiseRejectionEvent, MessageChannel, MessagePort, MessageEvent, OffscreenCanvas };
   for (const name of Object.keys(standard)) {
     if (typeof globalThis[name] === "undefined") surface[name] = standard[name];
   }

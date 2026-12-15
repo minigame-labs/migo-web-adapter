@@ -3,6 +3,7 @@
 // appendChild / removeChild / parentNode during canvas setup. We track
 // parent + children just well enough to make those calls non-throwing.
 
+import { domRect, domRectList } from "./dom-rect.js";
 import { renderedText, setInnerText } from "./inner-text.js";
 import { CSSStyleDeclaration, removeStyleAttribute, setStyleAttribute, styleAttribute } from "./css-style.js";
 import { pointerCaptureMethods } from "./pointer.js";
@@ -780,12 +781,9 @@ const reflectedByAccessor = (element, name) => {
   return false;
 };
 
-// The list getClientRects answers: the element's bounding box when it generates one, with `item()`.
+// The list getClientRects answers, a DOMRectList: the element's bounding box when it generates one.
 export function clientRects(element) {
-  const rects = [];
-  if (generatesBox(element)) rects.push(element.getBoundingClientRect());
-  Object.defineProperty(rects, "item", { value: (index) => rects[index >>> 0] ?? null });
-  return rects;
+  return domRectList(generatesBox(element) ? [element.getBoundingClientRect()] : []);
 }
 
 // Whether an element generates a box: it is in the page's document and neither it nor an ancestor is `display: none`.
@@ -941,8 +939,7 @@ export default class HTMLElement extends Element {
   hasAttributes() { return attributeNames(this).length > 0; }
 
   getBoundingClientRect() {
-    const w = this.clientWidth, h = this.clientHeight;
-    return { top: 0, left: 0, right: w, bottom: h, width: w, height: h, x: 0, y: 0 };
+    return domRect(0, 0, this.clientWidth, this.clientHeight);
   }
 
   // CSSOM View 7.1: the element's border boxes, a list with `item()`. There is one box here -- the bounding one -- and none for
