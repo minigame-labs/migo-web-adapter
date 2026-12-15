@@ -4,6 +4,7 @@
 // expose a constructor wrapper for the `new Canvas()` form.
 
 import EventTarget, { runEventHandler } from "./event-target.js";
+import { requestFullscreen } from "./fullscreen.js";
 import { installPointerCapture } from "./pointer.js";
 import { ClassList } from "./class-list.js";
 import { removeStyleAttribute, setStyleAttribute, styleAttribute, styleDeclaration } from "./css-style.js";
@@ -163,6 +164,7 @@ function installEventTarget(c) {
     return this === theScreen() && document ? document.body || null : null;
   });
   define("_runHandler", function _runHandler(event) { runEventHandler(this, event); });
+  define("requestFullscreen", requestFullscreen);
   if (kept) {
     for (const type of Object.keys(kept)) for (const listener of kept[type]) c.addEventListener(type, listener);
   }

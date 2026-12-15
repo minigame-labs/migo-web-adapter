@@ -13,7 +13,9 @@
 import * as bom from "./bom.js";
 import { getComputedStyle } from "./computed-style.js";
 import navigator from "./navigator.js";
-import location from "./location.js";
+import location, { history } from "./location.js";
+import { windowMembers } from "./window-members.js";
+import { HashChangeEvent, PopStateEvent } from "./history.js";
 import document, { DOMImplementation, Document, HTMLDocument, setDocumentVisibility } from "./document.js";
 import HTMLElement, { Node, Element, DocumentFragment, ShadowRoot, HTMLImageElement, HTMLCanvasElement,
                        HTMLAudioElement, HTMLMediaElement, HTMLVideoElement, HTMLStyleElement, HTMLLinkElement,
@@ -136,6 +138,9 @@ if (!globalThis.__migoWebAdapterInjected) {
   const _elementAt = (x, y) => {
     // While the pointer is locked every mouse event goes to the element that holds the lock (pointer-lock.js).
     if (document.pointerLockElement) return document.pointerLockElement;
+    return _hit(x, y);
+  };
+  const _hit = (x, y) => {
     const root = document.documentElement;
     if (!root) return canvas;
     const shown = shownCanvases(root);
@@ -152,6 +157,20 @@ if (!globalThis.__migoWebAdapterInjected) {
     }
     return document.body || canvas;
   };
+  // `document.elementFromPoint(x, y)` and `elementsFromPoint`: what the window shows there, as an event at the point would
+  // find it, and what holds it up to <html>; null where the point is outside the window (CSSOM View 6.1).
+  const _inside = (x, y) => Number.isFinite(x) && Number.isFinite(y) && x >= 0 && y >= 0 && x < (globalThis.innerWidth || canvas.width) && y < (globalThis.innerHeight || canvas.height);
+  Object.defineProperties(document, {
+    elementFromPoint: { configurable: true, enumerable: true, writable: true, value: (x, y) => (_inside(Number(x), Number(y)) ? _hit(Number(x), Number(y)) : null) },
+    elementsFromPoint: {
+      configurable: true, enumerable: true, writable: true,
+      value: (x, y) => {
+        if (!_inside(Number(x), Number(y))) return [];
+        const hit = _hit(Number(x), Number(y));
+        return [...new Set([hit, document.body, document.documentElement])];
+      },
+    },
+  });
   // A touch's events go to the element it began on, as do a touch pointer's (it is captured implicitly); each mouse
   // event goes to the element under it. Keyed "t<identifier>" for touches, "p<pointerId>" for touch pointers.
   const _contactTargets = new Map();
@@ -509,6 +528,7 @@ if (!globalThis.__migoWebAdapterInjected) {
     navigator, location,
     // DOM
     document,
+    ...windowMembers(history),
     // Constructors / classes
     HTMLElement, Element, Node, DocumentFragment, ShadowRoot, Document, HTMLDocument, DOMImplementation, CharacterData, Text, Comment,
     HTMLImageElement, HTMLCanvasElement, HTMLAudioElement,
@@ -516,7 +536,7 @@ if (!globalThis.__migoWebAdapterInjected) {
     HTMLFormElement,
     SVGElement, SVGTextContentElement,
     EventTarget, Event, UIEvent, Touch, TouchEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, CompositionEvent, DeviceMotionEvent, GamepadEvent,
-    FocusEvent, InputEvent, SubmitEvent,
+    FocusEvent, InputEvent, SubmitEvent, PopStateEvent, HashChangeEvent,
     Image, Audio,
     XMLHttpRequest, WebSocket, FileReader,
     Storage, localStorage, sessionStorage,
@@ -652,8 +672,9 @@ if (!globalThis.__migoWebAdapterInjected) {
   //    screen can show a canvas the engine put in the document once they have drawn.
   installDisplay(globalThis, document);
   // The prefixed names a browser keeps beside the standard ones, over the functions installed by now (prefixed-aliases.js).
-  installPrefixedAliases(globalThis, Element.prototype);
+  installPrefixedAliases(globalThis, Element.prototype, document);
   // A resize of the window is a size an observed element may have changed with (resize-observer.js).
+  globalThis.visualViewport.followWindow();
   globalThis.addEventListener("resize", requestResizeCheck);
   globalThis.addEventListener("resize", requestIntersectionCheck);
 

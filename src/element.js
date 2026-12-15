@@ -17,6 +17,7 @@ import { BASE_URI, setDocumentBase, withinPackage } from "./origin.js";
 import { parseHtmlFragment, serializeChildren, serializeNode } from "./html-fragment.js";
 import { installNodeMembers, treeParent } from "./node-members.js";
 import { installReflectedAttributes } from "./reflect.js";
+import { requestFullscreen } from "./fullscreen.js";
 import { reportException } from "./report.js";
 import { datasetOf } from "./dataset.js";
 import {
@@ -739,6 +740,9 @@ export class Element extends Node {
 
   get tabIndex() { return tabIndexOf(this); }
   set tabIndex(value) { setTabIndex(this, value); }
+
+  // The Fullscreen API's side of an element (fullscreen.js).
+  requestFullscreen() { return requestFullscreen.call(this); }
 }
 
 // DocumentFragment (DOM 4.7): a node with no parent that holds others until it is inserted, when its children are moved

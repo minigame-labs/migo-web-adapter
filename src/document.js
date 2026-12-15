@@ -11,6 +11,8 @@ import Canvas from "./canvas.js";
 import { SVG_NAMESPACE, createSVGElement } from "./svg.js";
 import Audio from "./audio.js";
 import location from "./location.js";
+import { documentMembers } from "./document-members.js";
+import { GLOBAL_EVENT_HANDLERS } from "./event-handlers.js";
 import { documentBaseURI } from "./origin.js";
 import { getWindowTarget, runEventHandler } from "./event-target.js";
 import DOMException from "./dom-exception.js";
@@ -306,6 +308,13 @@ const document = {
   ...documentWriteMembers,
 
 };
+
+Object.defineProperties(document, documentMembers(documentTree, documentElement));
+// Its event handler properties, each null until a page sets it: the ones every element has and the document's own. A browser's
+// document has them all, and a page that tests for one -- `"onvisibilitychange" in document` -- decides on that.
+for (const type of [...GLOBAL_EVENT_HANDLERS, "readystatechange", "visibilitychange", "fullscreenchange", "fullscreenerror", "pointerlockchange", "pointerlockerror", "freeze", "resume", "prerenderingchange"]) {
+  if (!(("on" + type) in document)) document["on" + type] = null;
+}
 
 // An HTMLDocument, as the page's document is. Its own members above are the ones this adapter keeps per document.
 Object.setPrototypeOf(document, HTMLDocument.prototype);

@@ -26,6 +26,10 @@ const sandbox = {
   queueMicrotask,
   setTimeout,
   clearTimeout,
+  // The runtime installs URL and URLSearchParams itself (runtime-v8's `url` extension, part of its core), before any
+  // script runs; the adapter's location and history are built on them as it loads.
+  URL,
+  URLSearchParams,
   migo: {
     getWindowInfo: () => ({ windowWidth: 750, windowHeight: 1334, screenWidth: 750, screenHeight: 1334, pixelRatio: 2 }),
     getSystemInfoSync: () => ({ platform: "ios", system: "iOS 17", language: "en-US", version: "1.0.0", screenWidth: 750, screenHeight: 1334, pixelRatio: 2 }),

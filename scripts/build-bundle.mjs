@@ -22,7 +22,9 @@ const root = resolve(__dirname, "..");
 // tests/page-classes-shadow-intrinsics.test.mjs declares a class under each name and runs the adapter.
 //
 // `eval` is not here (a direct eval is not a function call), nor `undefined`, `NaN` and `Infinity` (they cannot be
-// redeclared); a name the host lacks is undefined, as `typeof` would have said.
+// redeclared); a name the host lacks is undefined, as `typeof` would have said. Beside ECMAScript's are the platform's
+// `URL` and `URLSearchParams`, which the runtime installs before any script runs (runtime-v8's `url` extension) and the
+// adapter's code parses every address with -- location, history, an anchor's parts -- long after the page has loaded.
 const intrinsics = [
   "Object", "Function", "Array", "Number", "Boolean", "String", "Symbol", "BigInt", "Date", "Promise", "RegExp",
   "Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "EvalError", "URIError", "AggregateError",
@@ -30,7 +32,7 @@ const intrinsics = [
   "ArrayBuffer", "SharedArrayBuffer", "DataView", "Int8Array", "Uint8Array", "Uint8ClampedArray", "Int16Array",
   "Uint16Array", "Int32Array", "Uint32Array", "Float32Array", "Float64Array", "BigInt64Array", "BigUint64Array",
   "Atomics", "Intl", "parseInt", "parseFloat", "isNaN", "isFinite", "encodeURIComponent", "decodeURIComponent",
-  "encodeURI", "decodeURI", "escape", "unescape",
+  "encodeURI", "decodeURI", "escape", "unescape", "URL", "URLSearchParams",
 ];
 
 await build({
