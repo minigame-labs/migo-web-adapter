@@ -39,10 +39,6 @@ function fire(type) {
   const event = new Event(type, { bubbles: true });
   event.target = document;
   document.dispatchEvent(event);
-  const handler = document["on" + type];
-  if (typeof handler === "function") {
-    try { handler.call(document, event); } catch (error) { reportException(error); }
-  }
 }
 
 function fail(reject, message, name) {

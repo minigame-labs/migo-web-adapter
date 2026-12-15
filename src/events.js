@@ -2,31 +2,62 @@
 // pointer, mouse, wheel, keyboard), with the fields and methods engines read on a browser's.
 
 import DOMException from "./dom-exception.js";
+import { AT_TARGET, BUBBLING_PHASE, CAPTURING_PHASE, NONE, peekState, stateOf } from "./event-state.js";
 
 export class Event {
   constructor(type, init = {}) {
-    this.type = type;
+    if (arguments.length === 0) throw new TypeError("Failed to construct 'Event': 1 argument required, but only 0 present.");
+    init = init === null || init === undefined ? {} : init;
+    this.type = String(type);
     this.bubbles = !!init.bubbles;
     this.cancelable = !!init.cancelable;
+    this.composed = !!init.composed;
     this.target = null;
     this.currentTarget = null;
     this.timeStamp = Date.now();
     this.defaultPrevented = false;
   }
-  preventDefault() { if (this.cancelable) this.defaultPrevented = true; }
-  stopPropagation() {}
-  // The listeners after the current one on the same target are skipped (EventTarget.dispatchEvent reads the flag).
-  stopImmediatePropagation() { this._stopImmediate = true; }
+  // The phase of the dispatch the event is in (DOM 2.2): 0 before and after it, 1 going down the path, 2 at the target, 3
+  // coming back up.
+  get eventPhase() { const state = peekState(this); return state ? state.phase : NONE; }
+  // Whether the user agent made it -- the runtime, for what the user did -- and not a script.
+  get isTrusted() { const state = peekState(this); return state ? state.trusted : false; }
+  // The old name of `target`.
+  get srcElement() { return this.target; }
+  // The nodes the event passes through, from the target to the window, while it is dispatched; none after.
+  composedPath() { const state = peekState(this); return state && state.path ? state.path.slice() : []; }
+  // A listener added `passive` promises not to cancel the event: its preventDefault() does nothing.
+  preventDefault() {
+    const state = peekState(this);
+    if (this.cancelable && !(state && state.passive)) this.defaultPrevented = true;
+  }
+  // The event goes no further than the node whose listener called it; the listeners after it on that node still run.
+  stopPropagation() { stateOf(this).stop = true; }
+  // The listeners after the current one on the same target are skipped, and the event goes no further.
+  stopImmediatePropagation() { const state = stateOf(this); state.stop = true; state.stopImmediate = true; }
+  // The old spellings: `cancelBubble = true` is stopPropagation(), and `returnValue = false` is preventDefault().
+  get cancelBubble() { const state = peekState(this); return !!(state && state.stop); }
+  set cancelBubble(value) { if (value) this.stopPropagation(); }
+  get returnValue() { return !this.defaultPrevented; }
+  set returnValue(value) { if (!value) this.preventDefault(); }
   // DOM 2's way to make an event: document.createEvent("Event"), then this, then dispatchEvent. It is initialised again
-  // as a fresh event: the stop flags and the canceled flag cleared, the target forgotten.
+  // as a fresh event: the stop flags and the canceled flag cleared, the target forgotten. (Not while it is dispatched.)
   initEvent(type, bubbles = false, cancelable = false) {
+    const state = peekState(this);
+    if (state && state.dispatching) return;
+    if (state) { state.stop = false; state.stopImmediate = false; }
     this.type = String(type);
     this.bubbles = !!bubbles;
     this.cancelable = !!cancelable;
     this.defaultPrevented = false;
-    this._stopImmediate = false;
     this.target = null;
     this.currentTarget = null;
+  }
+}
+
+for (const [name, value] of [["NONE", NONE], ["CAPTURING_PHASE", CAPTURING_PHASE], ["AT_TARGET", AT_TARGET], ["BUBBLING_PHASE", BUBBLING_PHASE]]) {
+  for (const holder of [Event, Event.prototype]) {
+    Object.defineProperty(holder, name, { value, configurable: true });
   }
 }
 

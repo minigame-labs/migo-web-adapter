@@ -273,6 +273,15 @@ export class Node extends EventTarget {
     return false;
   }
 
+  // The node an event goes to after this one (DOM "get the parent"): the parent, and for the page's <html>, whose place under
+  // the document the adapter keeps beside the tree, the document.
+  _eventParent() {
+    const parent = this.parentNode;
+    if (parent) return parent;
+    const doc = globalThis.document;
+    return doc && this === doc.documentElement ? doc : null;
+  }
+
   // The root of the tree this node is in: the document when it is attached under it, else the topmost ancestor
   // (the node itself when it has none). three.js's OrbitControls asks it to find where to listen for pointer-up.
   getRootNode() {
