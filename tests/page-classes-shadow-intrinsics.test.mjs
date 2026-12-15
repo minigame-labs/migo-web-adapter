@@ -21,6 +21,12 @@ import { dirname, resolve } from "node:path";
 const bundlePath = resolve(dirname(fileURLToPath(import.meta.url)), "../dist/migo-web-adapter.bundle.js");
 const bundleSrc = readFileSync(bundlePath, "utf8");
 
+// The runtime's Geometry Interfaces rectangles (runtime-v8's geometry module), as far as the adapter uses them.
+class DOMRectReadOnly {
+  constructor(x = 0, y = 0, width = 0, height = 0) { Object.assign(this, { x, y, width, height }); }
+}
+class DOMRect extends DOMRectReadOnly {}
+
 // A fresh realm with the adapter installed, over a minimal runtime.
 function realm() {
   const storage = new Map();
@@ -32,6 +38,8 @@ function realm() {
     // The runtime's own (runtime-v8's `url` extension), there before any script runs.
     URL,
     URLSearchParams,
+    DOMRect,
+    DOMRectReadOnly,
     migo: {
       getWindowInfo: () => ({ windowWidth: 750, windowHeight: 1334, screenWidth: 750, screenHeight: 1334, pixelRatio: 2 }),
       getSystemInfoSync: () => ({ platform: "ios", system: "iOS 17", language: "en-US", version: "1.0.0", screenWidth: 750, screenHeight: 1334, pixelRatio: 2 }),
@@ -183,6 +191,11 @@ const steps = {
     a.hash = "other";
     if (!a.href.endsWith("#other")) throw { message: "anchor hash " + a.href };
   },
+  rects() {
+    const div = document.createElement("div");
+    document.body.appendChild(div);
+    if (!(div.getBoundingClientRect() instanceof globalThis.DOMRect)) throw { message: "an element's box is not a DOMRect" };
+  },
 };
 function runSteps() {
   const outcome = {};
@@ -193,8 +206,8 @@ function runSteps() {
 }
 `;
 
-// The names a page may declare a class under: every ECMAScript built-in the adapter's code could name, and the platform's
-// URL and URLSearchParams, which it parses addresses with. (`eval` is not one: a direct eval is not a function call, and
+// The names a page may declare a class under: every ECMAScript built-in the adapter's code could name, the platform's
+// URL and URLSearchParams, which it parses addresses with, and DOMRect and DOMRectReadOnly, which it answers boxes with. (`eval` is not one: a direct eval is not a function call, and
 // `undefined`, `NaN`, `Infinity` cannot be redeclared.)
 const builtins = [
   "Object", "Function", "Array", "Number", "Boolean", "String", "Symbol", "BigInt", "Date", "Promise", "RegExp",
@@ -203,7 +216,7 @@ const builtins = [
   "ArrayBuffer", "SharedArrayBuffer", "DataView", "Int8Array", "Uint8Array", "Uint8ClampedArray", "Int16Array",
   "Uint16Array", "Int32Array", "Uint32Array", "Float32Array", "Float64Array", "BigInt64Array", "BigUint64Array",
   "Atomics", "Intl", "parseInt", "parseFloat", "isNaN", "isFinite", "encodeURIComponent", "decodeURIComponent",
-  "encodeURI", "decodeURI", "escape", "unescape", "URL", "URLSearchParams",
+  "encodeURI", "decodeURI", "escape", "unescape", "URL", "URLSearchParams", "DOMRect", "DOMRectReadOnly",
 ];
 
 // The page's script: the steps are hoisted, its classes come last (the page's own code reaches them only after).
@@ -220,6 +233,7 @@ const sane = Object.values(expected).filter((outcome) => outcome === "ok").lengt
 assert.ok(sane >= 10, `the reference realm should pass most steps, got ${JSON.stringify(expected)}`);
 assert.equal(expected.navigation, "ok", "the reference realm navigates");
 assert.equal(expected.anchors, "ok", "the reference realm reads an anchor's address");
+assert.equal(expected.rects, "ok", "the reference realm answers an element's box with the runtime's DOMRect");
 
 // The page's realm: its script has run to its declarations, and the steps run both before (temporal dead zone) and after.
 const paged = realm();
@@ -231,7 +245,7 @@ assert.deepEqual(late, JSON.parse(JSON.stringify(expected)), "after the page's d
 
 // A page that declares them first (a classic script loaded before the adapter would be an unusual order, but the adapter's
 // installation must not depend on it either).
-const first = vm.createContext({ console, queueMicrotask, setTimeout, clearTimeout, URL, URLSearchParams, migo: paged.migo });
+const first = vm.createContext({ console, queueMicrotask, setTimeout, clearTimeout, URL, URLSearchParams, DOMRect, DOMRectReadOnly, migo: paged.migo });
 vm.runInContext(declarations, first);
 vm.runInContext(bundleSrc, first, { filename: bundlePath });
 assert.equal(typeof first.document.createElement("div").tagName, "string", "the adapter installs under a page's classes");

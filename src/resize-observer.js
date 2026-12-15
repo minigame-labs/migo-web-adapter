@@ -7,6 +7,7 @@
 // element's getBoundingClientRect; no padding or border is modelled, so the content box is the border box). An observation starts from a
 // reported size of 0 x 0, as the specification's does, so an element with a size is reported at the next frame and one
 // without is reported when it gets one. Deliveries are one pass a frame: a size a callback changes is reported at the next.
+import { domRectReadOnly } from "./dom-rect.js";
 import { reportException } from "./report.js";
 import { layoutBox } from "./layout.js";
 
@@ -51,9 +52,7 @@ export class ResizeObserverEntry {
     const box = [new ResizeObserverSize(size.width, size.height)];
     const r = ratio();
     const device = [new ResizeObserverSize(Math.round(size.width * r), Math.round(size.height * r))];
-    const contentRect = Object.freeze({
-      x: 0, y: 0, width: size.width, height: size.height, top: 0, left: 0, right: size.width, bottom: size.height,
-    });
+    const contentRect = domRectReadOnly(0, 0, size.width, size.height);
     Object.defineProperties(this, {
       target: { value: target, enumerable: true },
       contentRect: { value: contentRect, enumerable: true },

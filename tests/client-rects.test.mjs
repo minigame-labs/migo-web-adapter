@@ -1,4 +1,4 @@
-// Element.getClientRects (CSSOM View 7.1): the element's border boxes, a list with `item()` -- one box here, none for an element
+// Element.getClientRects (CSSOM View 7.1): the element's border boxes, a DOMRectList (tests/dom-rect.test.mjs) -- one box here, none for an element
 // that generates none: not in the page's document, or itself or an ancestor `display: none` (or `hidden`). jQuery's `:visible`,
 // `.show()`, `.hide()` and `.toggle()` ask `elem.offsetWidth || elem.offsetHeight || elem.getClientRects().length`, and a page
 // that loaded jQuery 3 and showed a control threw "getClientRects is not a function" (Spine's spine-webgl demos).
@@ -77,9 +77,7 @@ const canvas = document.createElement("canvas");
 assert.equal(canvas.getClientRects().length, 0, "a canvas in no document has no box");
 document.body.appendChild(canvas);
 assert.equal(canvas.getClientRects().length, 1);
-// (A canvas's bounding box carries a toJSON of its own each time; its fields are what is compared.)
-const box = (r) => [r.x, r.y, r.left, r.top, r.right, r.bottom, r.width, r.height];
-assert.deepEqual(box(canvas.getClientRects()[0]), box(canvas.getBoundingClientRect()));
+assert.deepEqual(canvas.getClientRects()[0], canvas.getBoundingClientRect());
 const canvasRects = canvas.getClientRects();
 assert.equal(canvasRects.item(0), canvasRects[0]);
 canvas.style.display = "none";

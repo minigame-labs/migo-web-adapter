@@ -7,6 +7,7 @@
 // observer's rootMargin). An element out of the document, or not displayed, is not intersecting. An observation starts
 // from "no threshold crossed yet", so the first step after observe() always reports it; the records are delivered to the
 // callback in a task, as the specification queues them, and takeRecords() takes those not yet delivered.
+import { domRectReadOnly } from "./dom-rect.js";
 import { reportException } from "./report.js";
 import { layoutBox } from "./layout.js";
 import { theScreen } from "./screen.js";
@@ -39,9 +40,7 @@ function rect(target) {
   }
 }
 
-const domRect = ({ x, y, width, height }) => Object.freeze({
-  x, y, width, height, left: x, top: y, right: x + width, bottom: y + height,
-});
+const domRect = ({ x, y, width, height }) => domRectReadOnly(x, y, width, height);
 
 // rootMargin: one to four lengths in px or %, as CSS margin shorthand; a percentage is of the root's width or height.
 function parseMargin(text) {
