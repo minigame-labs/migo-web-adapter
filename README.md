@@ -190,6 +190,8 @@ new BABYLON.Engine(canvas, true);
 new pc.Application(canvas, { graphicsDeviceOptions: { deviceTypes: ['webgl2'] } });
 ```
 
+A page whose screen is in its document and that stacks more canvases above it -- the game's scene on the screen, its title or interface on a second canvas positioned over it by CSS -- has those canvases presented by the runtime as layers over the screen's frame, when the frame is presented: each over its CSS box, at its `opacity`, smoothed or -- `image-rendering: pixelated` or `crisp-edges` -- scaled by the nearest pixel, in stacking order, the way a browser's compositor shows them. The runtime shows the screen over the whole window whatever its CSS box, so a layer is placed as it stands to the screen: relative to the screen's CSS box when the page sized the screen by CSS (two canvases given the same 16:9 box line up), relative to the window when it did not. Nothing is drawn into the screen, whose pixels stay the page's; a canvas hidden, removed or no longer above the screen is withdrawn, and one stacked below the screen is not shown (the screen covers the window). A timer task is followed by a rendering update while there are layers, as it is while there are canvases to composite. The composite above honours `image-rendering` too.
+
 Egret makes its own canvas, and probes for WebGL on one of its own first, which the adapter would back with the presented surface before the engine's real one is made. Its own extension point for a platform that already has a screen is `egret.sys.mainCanvas`; claim the context first, with what Egret asks for (a stencil, for masks):
 
 ```js
@@ -261,6 +263,7 @@ tests/
   document-interface.test.mjs  Document / HTMLDocument: the document's interfaces, the visibility getters on Document.prototype
   dom-implementation.test.mjs  document.implementation: createHTMLDocument's inert document (jQuery 3's probe and parseHTML), adoptNode, importNode
   client-rects.test.mjs        Element.getClientRects: one box for an element that generates one, none for a detached or display: none one (jQuery's :visible)
+  display-layers.test.mjs      canvases stacked over the screen presented as runtime layers (box, opacity, image-rendering, order), withdrawn when hidden; none under the screen
   dom-rect.test.mjs            DOMRect from getBoundingClientRect, DOMRectList from getClientRects, DOMRectReadOnly in observer entries; plain objects without the runtime's
   dom-parser.test.mjs          XML trees, entities, namespaces, parsererror documents, serialization (cross-checked against jsdom)
 ```
