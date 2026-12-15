@@ -45,7 +45,13 @@ export class HTMLCollection {
 
   namedItem(name) {
     if (arguments.length < 1) throw new TypeError("Failed to execute 'namedItem' on 'HTMLCollection': 1 argument required, but only 0 present.");
-    return named(elementsOf(this, "namedItem"), String(name));
+    return this._named(String(name));
+  }
+
+  // What the name `name` answers, as namedItem and a named property give it: here an element or null; a kind of
+  // collection may answer a list (a form's controls, RadioNodeList).
+  _named(name) {
+    return named(elementsOf(this, "namedItem"), name);
   }
 
   [Symbol.iterator]() {
@@ -60,14 +66,14 @@ const handler = {
   get(target, name, receiver) {
     if (isIndex(name)) return sources.get(target)()[Number(name)];
     if (typeof name === "string" && !(name in target)) {
-      const found = named(sources.get(target)(), name);
+      const found = target._named(name);
       if (found !== null) return found;
     }
     return Reflect.get(target, name, receiver);
   },
   has(target, name) {
     if (isIndex(name)) return Number(name) < sources.get(target)().length;
-    return name in target || (typeof name === "string" && named(sources.get(target)(), name) !== null);
+    return name in target || (typeof name === "string" && target._named(name) !== null);
   },
   set(target, name, value, receiver) {
     // An indexed or named property of a collection cannot be assigned (quietly, as a sloppy-mode script has it).
@@ -94,7 +100,7 @@ const handler = {
       return element === undefined ? undefined : { value: element, writable: false, enumerable: true, configurable: true };
     }
     if (typeof name === "string" && !Reflect.getOwnPropertyDescriptor(target, name)) {
-      const found = named(sources.get(target)(), name);
+      const found = target._named(name);
       if (found !== null) return { value: found, writable: false, enumerable: false, configurable: true };
     }
     return Reflect.getOwnPropertyDescriptor(target, name);
@@ -104,9 +110,10 @@ const handler = {
   },
 };
 
-// A collection over `source`, which answers the current elements each time it is called.
-export function htmlCollection(source) {
-  const target = new HTMLCollection(CREATE, source);
+// A collection over `source`, which answers the current elements each time it is called; `Kind` is the interface it is
+// (HTMLCollection, or one that extends it, as HTMLOptionsCollection does).
+export function htmlCollection(source, Kind = HTMLCollection) {
+  const target = new Kind(CREATE, source);
   const collection = new Proxy(target, handler);
   sources.set(collection, source);
   return collection;

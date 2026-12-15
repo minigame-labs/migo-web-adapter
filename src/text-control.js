@@ -163,11 +163,7 @@ class TextControl extends HTMLElement {
   get minLength() { return nonNegativeInteger(this.getAttribute("minlength")) ?? -1; }
   set minLength(value) { this.#setLimit("minLength", "minlength", value); }
 
-  // The form owner: the nearest <form> it is in.
-  get form() {
-    for (let node = this.parentNode; node; node = node.parentNode) if (node instanceof HTMLFormElement) return node;
-    return null;
-  }
+  get form() { return ownerForm(this); }
 
   get value() { return this.#dirtyValue ?? this._defaultText(); }
   set value(value) { this._setDirtyValue(nullToEmpty(value)); }
@@ -447,6 +443,18 @@ function implicitlySubmit(form) {
   submit(form, null);
 }
 
+/// The form owner of `control` (HTML 4.10.18.3): the form its `form` attribute names -- which counts only once the control
+/// is in the document, and then names a form or nothing -- else the nearest form it is in.
+export function ownerForm(control) {
+  const id = control.getAttribute("form");
+  if (id !== null && control.isConnected) {
+    const found = globalThis.document.getElementById(id);
+    return found instanceof HTMLFormElement ? found : null;
+  }
+  for (let node = control.parentNode; node; node = node.parentNode) if (node instanceof HTMLFormElement) return node;
+  return null;
+}
+
 export class HTMLFormElement extends HTMLElement {
   static reflectedAttributes = new Set(["name", "action", "method", "target", "enctype", "novalidate", "autocomplete"]);
 
@@ -477,7 +485,7 @@ export class HTMLFormElement extends HTMLElement {
   requestSubmit(submitter = null) {
     if (submitter !== null) {
       if (!isSubmitButton(submitter)) throw new TypeError("Failed to execute 'requestSubmit' on 'HTMLFormElement': The specified element is not a submit button.");
-      if (!descendants(this).includes(submitter)) {
+      if (ownerForm(submitter) !== this) {
         throw new DOMException("Failed to execute 'requestSubmit' on 'HTMLFormElement': The specified element is not owned by this form element.", "NotFoundError");
       }
     }
