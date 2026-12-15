@@ -14,7 +14,9 @@ import { hostImages } from "./image-registry.js";
 import { pointerLockMembers } from "./pointer-lock.js";
 import { htmlCollection } from "./html-collection.js";
 import { BASE_URI, setDocumentBase, withinPackage } from "./origin.js";
-import { parseHtmlFragment, serializeChildren } from "./html-fragment.js";
+import { parseHtmlFragment, serializeChildren, serializeNode } from "./html-fragment.js";
+import { installNodeMembers, treeParent } from "./node-members.js";
+import { installReflectedAttributes } from "./reflect.js";
 import { reportException } from "./report.js";
 import { datasetOf } from "./dataset.js";
 import {
@@ -25,7 +27,7 @@ import { noteAttribute, noteChildList } from "./mutation-observer.js";
 import { blurElement, focusElement } from "./focus.js";
 import { cascadedValue, isStyleSheetLink, sheetFor, styleSheetsChanged } from "./style-sheets.js";
 import { defineElementEventHandlers, isElementHandlerName, setHandler, setHandlerAttribute } from "./element-event-handlers.js";
-import { Event } from "./events.js";
+import { Event, MouseEvent } from "./events.js";
 
 // Browser boot pages commonly load the engine/game via a `<script src>` that
 // webpack/rollup emit (e.g. Phaser/Egret HTML output: an index.html whose only
@@ -411,6 +413,8 @@ export class Node extends EventTarget {
   }
 }
 
+installNodeMembers(Node);
+
 // Walking the tree (DOM 4.4, and ParentNode / NonDocumentTypeChildNode's element-only ones): an element had none of them
 // -- only a DocumentFragment had firstChild -- so `div.firstChild` after `div.innerHTML = markup`, how a page turns
 // markup into an element, was undefined. A node's `children` here are all its child nodes, text included; the
@@ -762,8 +766,9 @@ export class ShadowRoot extends DocumentFragment {
 // `type`): in a class's strict code the write threw, and GDevelop sets every text input's `type` attribute. Other
 // accessors still hear setAttribute, as an image's `src` starts its load.
 const reflectedByAccessor = (element, name) => {
-  const names = element.constructor && element.constructor.reflectedAttributes;
-  if (names && names.has(name)) return true;
+  for (let kind = element.constructor; typeof kind === "function" && kind !== Function.prototype; kind = Object.getPrototypeOf(kind)) {
+    if (Object.prototype.hasOwnProperty.call(kind, "reflectedAttributes") && kind.reflectedAttributes.has(name)) return true;
+  }
   for (let proto = Object.getPrototypeOf(element); proto; proto = Object.getPrototypeOf(proto)) {
     const descriptor = Object.getOwnPropertyDescriptor(proto, name);
     if (descriptor) return typeof descriptor.get === "function" && typeof descriptor.set !== "function";
@@ -824,6 +829,48 @@ export default class HTMLElement extends Element {
   get clientHeight() { return globalThis.innerHeight || 0; }
   get offsetWidth() { return this.clientWidth; }
   get offsetHeight() { return this.clientHeight; }
+
+  // Where the element's box starts, in the box of the element it is placed against (CSSOM View 7.1): `offsetParent` is the
+  // nearest ancestor that is positioned, else <body>, and null for an element that has no box (not in the document, or
+  // `display: none`), <body> and <html>; `offsetTop` and `offsetLeft` are the box's place in the page, that parent's being at 0.
+  get offsetParent() {
+    const document = globalThis.document;
+    if (!document || !this.isConnected || this === document.body || this === document.documentElement) return null;
+    if (cascadedValue(this, "display") === "none") return null;
+    for (let node = this.parentNode; node && node !== document.body; node = node.parentNode) {
+      const position = cascadedValue(node, "position");
+      if (position !== "" && position !== "static") return node;
+    }
+    return document.body || null;
+  }
+  get offsetTop() { return this.offsetParent ? Math.round(this.getBoundingClientRect().top) : 0; }
+  get offsetLeft() { return this.offsetParent ? Math.round(this.getBoundingClientRect().left) : 0; }
+
+  // The size of the content: what the element shows fits in its box, so it is the box's. `scrollTop` and `scrollLeft` stay
+  // where they were put; nothing here scrolls, so the scrolling methods keep that and `scrollIntoView` has nothing to do.
+  get scrollWidth() { return this.clientWidth; }
+  get scrollHeight() { return this.clientHeight; }
+  scroll() {}
+  scrollTo() {}
+  scrollBy() {}
+  scrollIntoView() {}
+
+  // The name an element is known by (DOM 4.9): its tag in lower case, an HTML element's in the HTML namespace.
+  get namespaceURI() { return "http://www.w3.org/1999/xhtml"; }
+  get prefix() { return null; }
+  get localName() { return this.tagName.toLowerCase(); }
+
+  // outerHTML (DOM Parsing 2.4): the element's own markup, and setting it replaces the element with the nodes the markup
+  // describes -- in the parent it has; one with none is left as it is, and one in the document itself cannot be replaced.
+  get outerHTML() { return serializeNode(this); }
+
+  set outerHTML(markup) {
+    const parent = treeParent(this);
+    if (!parent) return;
+    if (parent.nodeType === 9) throw new DOMException("Failed to set the 'outerHTML' property on 'Element': This element's parent is of type '#document', which is not an element node.", "NoModificationAllowedError");
+    const html = markup === null || markup === undefined ? "" : String(markup);
+    this.replaceWith(...(html ? parseHtmlFragment(html, globalThis.document, appendChildTo) : []));
+  }
 
   // Attributes are strings in a map of their own; the ones engines also read as properties are mirrored (class -> className,
   // id, and any name that is a plain identifier -- `width`, `src`, `type` -- as a property). data-* are `dataset`, which
@@ -909,8 +956,15 @@ export default class HTMLElement extends Element {
   // Focus decides where key events go (index.js, "Physical keyboard"): the element focused, else <body> (focus.js).
   focus() { focusElement(this); }
   blur() { blurElement(this); }
-  click() {}
+
+  // click() (HTML 6.4.2): a `click` event at the element, as a script makes one -- not trusted -- that bubbles and can be
+  // cancelled; a disabled control is not clicked.
+  click() {
+    if (this.disabled === true) return;
+    this.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis.window || null }));
+  }
 }
+installReflectedAttributes(HTMLElement);
 for (const [name, value] of Object.entries({ ...insertAdjacentMembers, ...parentNodeMembers, ...childNodeMembers, ...pointerLockMembers() })) {
   Object.defineProperty(HTMLElement.prototype, name, { value, writable: true, configurable: true });
 }
