@@ -176,6 +176,13 @@ const steps = {
     location.hash = "end";
     history.replaceState(null, "", "/");
   },
+  anchors() {
+    const a = document.createElement("a");
+    a.href = "/assets/level.json?v=3#k";
+    if (a.pathname !== "/assets/level.json" || a.search !== "?v=3" || a.hostname !== "game") throw { message: "anchor " + a.href };
+    a.hash = "other";
+    if (!a.href.endsWith("#other")) throw { message: "anchor hash " + a.href };
+  },
 };
 function runSteps() {
   const outcome = {};
@@ -212,6 +219,7 @@ const expected = vm.runInContext("runSteps()", plain);
 const sane = Object.values(expected).filter((outcome) => outcome === "ok").length;
 assert.ok(sane >= 10, `the reference realm should pass most steps, got ${JSON.stringify(expected)}`);
 assert.equal(expected.navigation, "ok", "the reference realm navigates");
+assert.equal(expected.anchors, "ok", "the reference realm reads an anchor's address");
 
 // The page's realm: its script has run to its declarations, and the steps run both before (temporal dead zone) and after.
 const paged = realm();
