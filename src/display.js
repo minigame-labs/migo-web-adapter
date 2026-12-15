@@ -20,6 +20,8 @@ import { cascadedValue } from "./style-sheets.js";
 // offscreen WebGL canvas's drawing buffer with a blit and keeps the copy until the context draws again), so the cost
 // is a blit and a textured draw per frame, not a readback. A page whose canvas is the screen -- the canvas Phaser
 // was handed, or an engine using `globalThis.canvas` -- composites nothing: the screen is already what it shows.
+// Where the runtime presents layers (`_presentAsLayer`), the document's canvases are presented as layers over the
+// screen instead of being drawn into it, and the screen holds the page's background: see `composite`.
 //
 // "The end of every animation frame" is the end of the frame's `requestAnimationFrame` callbacks, which is where a
 // browser composites. This module therefore runs a page's frame callbacks itself: one host frame request per frame,
@@ -142,6 +144,8 @@ export function installDisplay(win, document) {
   let checkedAt = 0;
   // The canvases presented as layers over the screen's frame, to be withdrawn when they no longer are.
   let layered = new Set();
+  // What the screen was last painted with while the document's canvases are its layers: its background and size.
+  let screenPainted = null;
 
   // Present `above` -- the canvases stacked over the screen, lowest first -- as layers over the screen's frame, each
   // over its CSS box in the screen's pixels; withdraw those that were and no longer are. A placement that has not
@@ -151,7 +155,7 @@ export function installDisplay(win, document) {
   // the screen: relative to the screen's CSS box when the page sized the screen by CSS (The Cursed Mirror gives both
   // its canvases the same 16:9 box, centred, and its interface lines up with its scene only so), relative to the window
   // when it did not (a screen with no CSS size is the window, as the platform has it).
-  const presentLayers = (above, screen) => {
+  const presentLayers = (above, screen, screenShown) => {
     const now = new Set();
     if (above.length > 0) {
       const innerWidth = win.innerWidth || screen.width;
@@ -161,7 +165,7 @@ export function installDisplay(win, document) {
         return value !== undefined && value !== null && String(value).trim() !== "" && String(value).trim().toLowerCase() !== "auto";
       };
       let frame = { left: 0, top: 0, width: innerWidth, height: innerHeight };
-      if (sized("width") || sized("height")) {
+      if (screenShown && (sized("width") || sized("height"))) {
         const box = boxOf(screen, innerWidth, innerHeight);
         if (box.width > 0 && box.height > 0) frame = box;
       }
@@ -191,16 +195,44 @@ export function installDisplay(win, document) {
     const above = at < 0 ? [] : shown.slice(at + 1);
     layering = above.length > 0;
     checkedAt = Date.now();
-    presentLayers(above, screen);
-    if (!compositing) return;
+    if (!compositing) {
+      presentLayers(above, screen, true);
+      return;
+    }
     if (!screenContext) {
       // The screen is the page's only if nothing claimed it; one an engine draws into with WebGL is its own.
-      if (screen._context && screen._contextKind !== "2d") return;
-      screenContext = screen.getContext("2d");
-      if (!screenContext) return;
+      if ((screen._context && screen._contextKind !== "2d") || !(screenContext = screen.getContext("2d"))) {
+        presentLayers([], screen, false);
+        return;
+      }
       document._mainCanvasRouted = true;
     }
     const ctx = screenContext;
+    // With the runtime's layers, the screen holds the page's background alone -- painted when it changes -- and the
+    // document's canvases are presented over it as layers, each over its box in the window, as for the canvases a
+    // page stacks over its screen. They are then presented as a browser presents them: a frame that draws into none
+    // of them is not presented again, and a WebGL one whose context did not ask for preserveDrawingBuffer is cleared
+    // once it has been (the Khronos suite's buffer-offscreen-test, buffer-preserve-test and the pages that read a
+    // canvas back after a composite). Without layers, they are drawn into the screen, below.
+    if (shown.every((canvas) => typeof canvas._presentAsLayer === "function")) {
+      const background = rootBackground(ctx, document) || "";
+      const painted = `${background} ${screen.width}x${screen.height}`;
+      if (painted !== screenPainted) {
+        screenPainted = painted;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalCompositeOperation = "source-over";
+        ctx.globalAlpha = 1;
+        ctx.clearRect(0, 0, screen.width, screen.height);
+        if (background) {
+          ctx.fillStyle = background;
+          ctx.fillRect(0, 0, screen.width, screen.height);
+        }
+      }
+      presentLayers(shown.filter((canvas) => canvas.width > 0 && canvas.height > 0), screen, false);
+      return;
+    }
+    presentLayers([], screen, false);
+    screenPainted = null;
     const innerWidth = win.innerWidth || screen.width;
     const innerHeight = win.innerHeight || screen.height;
     const sx = screen.width / innerWidth;

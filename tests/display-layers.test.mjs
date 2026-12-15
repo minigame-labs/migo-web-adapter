@@ -174,17 +174,60 @@ assert.deepEqual(layers, [
   ["present", hud.n, 1, 90, 80, 300, 200, 1, true],
 ]);
 
-// The screen taken out of the document: the canvases are composited into it as before -- the layers withdrawn -- each
-// smoothed as its `image-rendering` says.
+// The screen taken out of the document: the document's canvases are what the window shows. With the runtime's layers
+// they are presented over the screen -- placed in the window, whatever box the screen had -- and the screen holds the
+// page's background, painted when it changes and not drawn into each frame.
 document.body.removeChild(under);
 document.body.removeChild(scene);
 frame();
-assert.deepEqual(layers.sort(), [["withdraw", hud.n], ["withdraw", title.n]].sort(), "every layer withdrawn");
-const composited = draws.filter((call) => call[0] === "draw");
-assert.deepEqual(composited, [
-  ["draw", title.n, 0, 200, 1170, 300, 0.5, false],
-  ["draw", hud.n, 90, 80, 300, 200, 1, true],
-], "composited into the screen, the pixelated one by the nearest pixel");
+assert.deepEqual(layers, [
+  ["present", title.n, 0, 0, 200, 1170, 300, 0.5, false],
+  ["present", hud.n, 1, 90, 80, 300, 200, 1, true],
+], "every shown canvas a layer, lowest first");
+assert.deepEqual(draws, [["clear", 0, 0, 1170, 1688]], "the screen cleared, nothing drawn into it");
+frame();
+assert.deepEqual(draws, [], "and not again while its background and size are the same");
+document.documentElement.style.backgroundColor = "navy";
+frame();
+assert.deepEqual(draws, [["clear", 0, 0, 1170, 1688], ["fill", 0, 0, 1170, 1688]], "a new background painted once");
+scene.width = 780;
+frame();
+assert.deepEqual(draws.map((call) => call[0]), ["clear", "fill"], "as is a screen of a new size");
+scene.width = 1170;
+// The screen out of the document has no box: one it was given by CSS does not move the layers.
+scene.style.cssText = "width: 780px; height: 422px; left: 100px";
+frame();
+assert.deepEqual(layers, [
+  ["present", title.n, 0, 0, 200, 1170, 300, 0.5, false],
+  ["present", hud.n, 1, 90, 80, 300, 200, 1, true],
+], "placed in the window");
+scene.style.cssText = "width: auto; height: auto";
+title.style.display = "none";
+frame();
+assert.deepEqual(layers, [["present", hud.n, 0, 90, 80, 300, 200, 1, true], ["withdraw", title.n]], "hidden, withdrawn");
+
+// A canvas the runtime cannot present as a layer: the document's canvases are drawn into the screen instead, at the end
+// of the frame, each over its box, at its opacity, smoothed or by the nearest pixel as `image-rendering` says -- and
+// the layers there were withdrawn.
+layersSupported = false;
+document.body.removeChild(title);
+document.body.removeChild(hud);
+const a = document.createElement("canvas"); a.width = 10; a.height = 10;
+a.style.cssText = "position: absolute; left: 0; top: 0; width: 100px; height: 100px; image-rendering: pixelated";
+const b = document.createElement("canvas"); b.width = 10; b.height = 10;
+b.style.cssText = "position: absolute; left: 10px; top: 0; width: 100px; height: 100px; opacity: 0.5";
+document.body.appendChild(a);
+document.body.appendChild(b);
+frame();
+assert.deepEqual(layers, [["withdraw", hud.n]]);
+assert.deepEqual(draws.filter((call) => call[0] === "draw"), [
+  ["draw", a.n, 0, 0, 300, 200, 1, false],
+  ["draw", b.n, 30, 0, 300, 200, 0.5, true],
+], "drawn into the screen, the pixelated one by the nearest pixel");
+frame();
+assert.equal(draws.filter((call) => call[0] === "draw").length, 2, "every frame");
+document.body.removeChild(a);
+document.body.removeChild(b);
 
 // A runtime without layers: the screen alone, nothing thrown.
 layersSupported = false;
