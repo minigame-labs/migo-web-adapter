@@ -159,6 +159,10 @@ export function runEventHandler(owner, event) {
   }
 }
 
+// The event whose listeners are running, `undefined` outside a dispatch: the window's `event` (window-attributes.js).
+let currentEvent;
+export const getCurrentEvent = () => currentEvent;
+
 function invoke(node, event, state, phase, capturing) {
   if (state.stop || typeof node._runListeners !== "function") return;
   const self = node._eventSelf || node;
@@ -166,5 +170,12 @@ function invoke(node, event, state, phase, capturing) {
   state.phase = phase;
   // An Event answers for its phase from the state; a plain object is given the number.
   if (!(event instanceof Event)) event.eventPhase = phase;
-  node._runListeners(event, state, capturing, self);
+  // DOM's "inner invoke": the window's current event is this one while the node's listeners run, then the one before.
+  const outer = currentEvent;
+  currentEvent = event;
+  try {
+    node._runListeners(event, state, capturing, self);
+  } finally {
+    currentEvent = outer;
+  }
 }

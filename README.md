@@ -155,6 +155,8 @@ adapter's code would otherwise find first. (The ESM entry has no such protection
 | Browser API | migo runtime call |
 |---|---|
 | `window.innerWidth` / `screen.width` / `devicePixelRatio` | `migo.getWindowInfo()` (one-shot snapshot at adapter load; assignment persists, host resize does NOT overwrite — see "BOM semantics" below) |
+| `window.event` | The event whose listeners are running (DOM's current event), for handlers that take no argument; `undefined` outside a dispatch, the inner event during a nested one. Assigning it replaces it, as Chromium's [Replaceable] does |
+| `window.orientation` / `orientationchange` | On a phone or tablet, as Chromium on Android: `screen.orientation.angle` (-90 for 270), and the window's `orientationchange` when it changes. Absent on a desktop, as in desktop Chromium. Assigning it replaces it |
 | `navigator.userAgent` / `navigator.platform` | derived from `migo.getSystemInfoSync()` |
 | `document.createElement('canvas')` / `new Canvas()` | `migo.createCanvas()` |
 | `document.createElement('img')` / `new Image()` | `migo.createImage()` |
@@ -173,6 +175,10 @@ adapter's code would otherwise find first. (The ESM entry has no such protection
 | `addEventListener('compositionstart' / 'compositionupdate' / 'compositionend')` on `window`, `document` | `migo.onCompositionStart` / `onCompositionUpdate` / `onCompositionEnd` (IME) |
 | `document.hidden` / `addEventListener('visibilitychange')` | `migo.onShow` / `migo.onHide` |
 | `navigator.getGamepads()` | `migo.getGamepads()` — forwarded directly, so the returned pads keep their identity between frames |
+| `navigator.userActivation` | Whether the player has interacted with the page, as HTML has it: a trusted `touchend`, a `pointerup` that is not a mouse's, a `mousedown` or a mouse's `pointerdown`, or a `keydown` other than Escape activates it (a `touchstart` does not); `hasBeenActive` stays true, `isActive` lasts 5 seconds, as in Chromium |
+| `navigator.vibrate(pattern)` | `migo.vibrateShort` / `migo.vibrateLong`. As Chromium: false, vibrating nothing, until the page has been activated and while it is hidden; the pattern converted as WebIDL converts it, cut to 99 entries of at most 10 s; a call cancels the pattern running, all zeros only cancels. The platform has a short tick and a 400 ms buzz, not a vibration of any length: a pulse of 400 ms or more is buzzes back to back, a shorter one a tick (`light` under 30 ms, `medium` under 100 ms, else `heavy`); the pauses are kept |
+| `navigator.mediaDevices` | A device with no camera or microphone: `enumerateDevices()` is `[]`, `getUserMedia()` rejects with a `NotFoundError` (a request for neither audio nor video is a TypeError), `getSupportedConstraints()` names Media Capture's constraints. No media is captured |
+| `navigator.clipboard` | `writeText()` / `readText()` through `migo.setClipboardData` / `migo.getClipboardData`; a hidden page or a failing platform is a `NotAllowedError`. Not `read()` / `write()` of ClipboardItems |
 | `devicemotion` / `deviceorientation` | `devicemotion` from `migo`'s accelerometer and gyroscope (started, at the `game` rate, while the window listens; stopped when nothing does), as Chromium fires it: `accelerationIncludingGravity` in m/s², `rotationRate` in degrees a second (alpha from the gyroscope's x, beta y, gamma z), `acceleration` null (no linear-acceleration sensor), rounded as Chromium rounds, `interval` 20. `deviceorientation`: one event of nulls, as Chromium fires without an orientation sensor; the platform's angles are turned with the display's rotation, which the adapter cannot undo |
 | `addEventListener('gamepadconnected' / 'gamepaddisconnected')` on `window` | `migo.onGamepadConnected` / `migo.onGamepadDisconnected` |
 

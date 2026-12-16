@@ -1,81 +1,1094 @@
 // Where things are laid out, in CSS pixels of the window: what the composite (display.js) draws a canvas into, and what the
 // observers (resize-observer.js, intersection-observer.js) measure. Its own module so the three need not import each other.
-// A canvas's style is what the cascade gives it (style-sheets.js): its style attribute over the page's style sheets.
+// Every value is what the cascade gives the element (style-sheets.js: its style attribute over the page's style sheets),
+// over what a browser's own style sheet gives it (`body { margin: 8px }`, a canvas inline, a <div> a block).
+//
+// A canvas is laid out where CSS puts it in its document: inside each of its ancestors, from the root down. A game's page
+// centres its canvas with its ancestors far more often than with the canvas's own style -- a body that is a flex or grid
+// container centring what it holds, a wrapper with `margin: 0 auto`, a `text-align: center`, the body's own margin -- and
+// the canvas's own box alone put Six and Seven (js13k 2026), which Chromium shows at 120, 505 in a 720 x 1280 window, at
+// the window's corner. What is laid out is the canvas's line of ancestors and the canvas, each the one box its parent
+// holds: the boxes beside them -- a heading above the canvas, the text of a score -- are not, as the adapter lays out no
+// text. Within that, the layout is CSS's:
+// - block flow: a block fills its containing block's width, its `auto` margins share what is left (`margin: 0 auto`
+//   centres it); a block's first child's top margin and its last child's bottom margin join the block's own when nothing
+//   lies between them (margin collapsing); an inline-level box (a canvas is one) sits on a line of its block, placed by
+//   `text-align` and resting on the line's baseline, with the font's descent beneath it (the line box is that much
+//   taller than the canvas: 4 px at 16 px);
+// - a flex container's one item: its main size from its own, its flex basis or its content, grown or shrunk to fit, placed
+//   by `justify-content` and its auto margins; its cross size stretched to the line (`align-items: normal`) or placed by
+//   `align-items` / `align-self`; the line as tall as the container when the container's height is definite or its
+//   min-height / max-height clamps it;
+// - a grid container's one item, in an implicit grid of one auto track each way: the tracks stretched to the container
+//   or sized to the item and placed by `justify-content` / `align-content` (`place-content`), the item placed in its cell
+//   by `justify-self` / `align-self` (`place-items`; a canvas, being replaced, starts rather than stretches by default);
+// - `position`: relative offsets, absolute boxes in their positioned ancestor's padding box (or the window), fixed boxes
+//   in the window, each at its insets, or where it would have been in the flow when they are `auto`, with auto margins
+//   centring one placed by both of its insets (`inset: 0; margin: auto`);
+// - `transform`, `translate` and `scale`, about the `transform-origin`, the canvas's own and its ancestors', as long as
+//   they keep a box a box: a rotation or a skew is left out;
+// - `aspect-ratio`, and a width or height of `-webkit-fill-available` (`stretch`).
+// Lengths: px, %, vw, vh, vmin, vmax (and their s/d/l forms), em, rem, and calc(), min(), max() and clamp() of them. A
+// document is laid out in no-quirks mode: the adapter's document says it is one ("CSS1Compat").
+//
+// Laid out against Chromium 159, the canvases of 400 js13k games (a sample of every seventh, 344 canvases in no-quirks
+// pages) land where Chromium puts them, but for those a box beside their ancestors moves: a heading above, a sibling in
+// a column flexbox.
+import { cascadedValue, cascadesAreVolatile, cascadeVersion, withCascadePass } from "./style-sheets.js";
+import { CSSStyleDeclaration, stylePriorityGeneration } from "./css-style.js";
+import { computedFont } from "./computed-font.js";
 
-import { cascadedValue } from "./style-sheets.js";
+const NUMBER = String.raw`([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)`;
+const CSS_LENGTH = new RegExp(String.raw`^\s*${NUMBER}\s*(px|%|[sdl]?vw|[sdl]?vh|[sdl]?vmin|[sdl]?vmax|em|rem)?\s*$`, "i");
+const MATH_FUNCTION = /^\s*(?:calc|min|max|clamp)\(/i;
 
-const CSS_LENGTH = /^\s*(-?\d+(?:\.\d+)?|-?\.\d+)\s*(px|%|vw|vh)?\s*$/i;
+// ---- the user agent's style sheet, for what the layout reads -----------------------------------------------------------
 
-/// A CSS length the adapter can resolve: px (or a bare number), %, vw, vh. `basis` is what 100% is. `null` for
-/// anything else -- `auto`, `calc(...)`, an em -- which falls back to the default the caller gives.
-function cssLength(value, basis, innerWidth, innerHeight) {
+const BLOCK_ELEMENTS = new Set(["HTML", "BODY", "DIV", "SECTION", "MAIN", "ARTICLE", "HEADER", "FOOTER", "NAV", "ASIDE", "P",
+  "H1", "H2", "H3", "H4", "H5", "H6", "HGROUP", "CENTER", "FORM", "FIGURE", "FIGCAPTION", "UL", "OL", "DL", "DD", "DT",
+  "BLOCKQUOTE", "PRE", "ADDRESS", "FIELDSET", "LEGEND", "DETAILS", "SUMMARY", "DIALOG", "MENU", "SEARCH", "HR"]);
+const ONE_EM_ABOVE_AND_BELOW = new Set(["P", "PRE", "UL", "OL", "DL", "BLOCKQUOTE", "FIGURE"]);
+
+function userAgentValue(element, key) {
+  const tag = String(element.tagName || "").toUpperCase();
+  switch (key) {
+    case "display":
+      return BLOCK_ELEMENTS.has(tag) ? "block" : tag === "LI" ? "list-item" : tag === "TABLE" ? "table" : "inline";
+    case "marginTop": case "marginBottom":
+      return tag === "BODY" ? "8px" : ONE_EM_ABOVE_AND_BELOW.has(tag) ? "1em" : "";
+    case "marginLeft": case "marginRight":
+      return tag === "BODY" ? "8px" : tag === "BLOCKQUOTE" || tag === "FIGURE" ? "40px" : "";
+    case "paddingLeft":
+      return tag === "UL" || tag === "OL" ? "40px" : "";
+    default:
+      return "";
+  }
+}
+
+const valueOf = (element, key) => {
+  const value = cascadedValue(element, key);
+  if (value === undefined || value === null || value === "") return userAgentValue(element, key);
+  return typeof value === "number" ? String(value) : String(value).trim();
+};
+const keywordOf = (element, key) => valueOf(element, key).toLowerCase();
+
+// One dimension in px: `n` of `unit`, a percentage of `basis` (null when it resolves to nothing).
+function pixelsOf(n, unit, basis, view, fontSize) {
+  switch (unit.toLowerCase().replace(/^[sdl](?=v)/, "")) {
+    case "": case "px": return n;
+    case "%": return basis === null || basis === undefined ? null : (n / 100) * basis;
+    case "vw": return (n / 100) * view.width;
+    case "vh": return (n / 100) * view.height;
+    case "vmin": return (n / 100) * Math.min(view.width, view.height);
+    case "vmax": return (n / 100) * Math.max(view.width, view.height);
+    case "em": return n * fontSize;
+    case "rem": return n * view.rootFontSize;
+    default: return null;
+  }
+}
+
+const MATH_TOKEN = /\s*(?:([a-z-]+)\(|((?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)(%|[a-z]+)?|([()+\-*/,]))/iy;
+
+/// A math function -- `calc()`, `min()`, `max()`, `clamp()`, nested -- as { length } (px) or { number }, or null when it
+/// is not one the layout can resolve: a unit it does not know, a percentage of nothing, a type error.
+function mathOf(text, basis, view, fontSize) {
+  const tokens = [];
+  MATH_TOKEN.lastIndex = 0;
+  const source = String(text);
+  while (MATH_TOKEN.lastIndex < source.length) {
+    const at = MATH_TOKEN.lastIndex;
+    const m = MATH_TOKEN.exec(source);
+    if (!m) { if (/^\s*$/.test(source.slice(at))) break; return null; }
+    if (m[1] !== undefined) tokens.push({ fn: m[1].toLowerCase() });
+    else if (m[2] !== undefined) {
+      if (m[3] === undefined) tokens.push({ number: Number(m[2]) });
+      else {
+        const px = pixelsOf(Number(m[2]), m[3], basis, view, fontSize);
+        if (px === null) return null;
+        tokens.push({ length: px });
+      }
+    } else tokens.push({ op: m[4] });
+  }
+  let i = 0;
+  const peek = () => tokens[i];
+  const isOp = (t, op) => t && t.op === op;
+  // A sign directly before a number or a parenthesis, where no value precedes it, is the value's own.
+  function factor() {
+    const t = tokens[i++];
+    if (!t) throw 0;
+    if (t.number !== undefined) return { number: t.number };
+    if (t.length !== undefined) return { length: t.length };
+    if (isOp(t, "-") || isOp(t, "+")) {
+      const v = factor();
+      return t.op === "+" ? v : v.length !== undefined ? { length: -v.length } : { number: -v.number };
+    }
+    if (isOp(t, "(")) { const v = sum(); if (!isOp(tokens[i++], ")")) throw 0; return v; }
+    if (t.fn) {
+      const args = [sum()];
+      while (isOp(peek(), ",")) { i++; args.push(sum()); }
+      if (!isOp(tokens[i++], ")")) throw 0;
+      const kind = args[0].length !== undefined ? "length" : "number";
+      if (args.some((a) => (a.length !== undefined ? "length" : "number") !== kind)) throw 0;
+      const values = args.map((a) => a[kind]);
+      let v;
+      if (t.fn === "calc" && values.length === 1) v = values[0];
+      else if (t.fn === "min") v = Math.min(...values);
+      else if (t.fn === "max") v = Math.max(...values);
+      else if (t.fn === "clamp" && values.length === 3) v = Math.max(values[0], Math.min(values[1], values[2]));
+      else throw 0;
+      return { [kind]: v };
+    }
+    throw 0;
+  }
+  function product() {
+    let v = factor();
+    while (isOp(peek(), "*") || isOp(peek(), "/")) {
+      const op = tokens[i++].op;
+      const w = factor();
+      if (op === "*") {
+        if (v.number !== undefined && w.number !== undefined) v = { number: v.number * w.number };
+        else if (v.number !== undefined) v = { length: v.number * w.length };
+        else if (w.number !== undefined) v = { length: v.length * w.number };
+        else throw 0;
+      } else {
+        if (w.number === undefined || w.number === 0) throw 0;
+        v = v.number !== undefined ? { number: v.number / w.number } : { length: v.length / w.number };
+      }
+    }
+    return v;
+  }
+  function sum() {
+    let v = product();
+    while (isOp(peek(), "+") || isOp(peek(), "-")) {
+      const sign = tokens[i++].op === "+" ? 1 : -1;
+      const w = product();
+      if ((v.length !== undefined) !== (w.length !== undefined)) throw 0;
+      v = v.length !== undefined ? { length: v.length + sign * w.length } : { number: v.number + sign * w.number };
+    }
+    return v;
+  }
+  try {
+    const v = factor();
+    return i === tokens.length ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/// A CSS length the layout can resolve against `basis` (what 100% is; null when a percentage resolves to nothing, as one
+/// of an indefinite height does), or null -- `auto`, a keyword, what it cannot resolve.
+function lengthOf(value, basis, view, fontSize) {
   if (value === undefined || value === null || value === "") return null;
   if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (MATH_FUNCTION.test(String(value))) {
+    const v = mathOf(value, basis, view, fontSize);
+    if (!v) return null;
+    return v.length !== undefined ? v.length : v.number === 0 ? 0 : null;
+  }
   const match = CSS_LENGTH.exec(String(value));
   if (!match) return null;
-  const n = Number(match[1]);
-  switch ((match[2] || "px").toLowerCase()) {
-    case "%": return (n / 100) * basis;
-    case "vw": return (n / 100) * innerWidth;
-    case "vh": return (n / 100) * innerHeight;
-    default: return n;
+  return pixelsOf(Number(match[1]), match[2] || "px", basis, view, fontSize);
+}
+
+/// A CSS number, or a percentage as one (`scale: 50%`), or a math function giving one; null when it is not.
+function numberOf(value, view, fontSize) {
+  const text = String(value).trim();
+  if (MATH_FUNCTION.test(text)) {
+    const v = mathOf(text, null, view, fontSize);
+    return v && v.number !== undefined ? v.number : null;
   }
+  const n = text.endsWith("%") ? Number(text.slice(0, -1)) / 100 : Number(text);
+  return text !== "" && Number.isFinite(n) ? n : null;
 }
 
-/// Where `canvas` is laid out, in CSS pixels of the window: its `style` width and height when they are set -- one of
-/// them alone keeps the canvas's shape, as a replaced element's auto size does --, else its own width and height (a
-/// canvas's intrinsic size is its backing size in CSS pixels), at its `left` / `top` plus its margins, moved by the
-/// translations of its `transform` (a percentage is of its own box: `translate(-50%, -50%)` centres it on its
-/// left / top, how LittleJS and many pages centre a canvas). The positioned, block-level box an engine gives its game
-/// canvas, from the cascade of its style attribute and the page's style sheets.
-export function boxOf(canvas, innerWidth, innerHeight) {
-  const style = {
-    width: cascadedValue(canvas, "width"), height: cascadedValue(canvas, "height"),
-    left: cascadedValue(canvas, "left"), top: cascadedValue(canvas, "top"),
-    marginLeft: cascadedValue(canvas, "marginLeft"), marginTop: cascadedValue(canvas, "marginTop"),
-    transform: cascadedValue(canvas, "transform"),
-  };
-  const length = (value, basis) => cssLength(value, basis, innerWidth, innerHeight);
-  const shape = canvas.width > 0 && canvas.height > 0 ? canvas.width / canvas.height : 0;
-  let width = length(style.width, innerWidth);
-  let height = length(style.height, innerHeight);
-  if (width === null && height !== null && shape > 0) width = height * shape;
-  if (height === null && width !== null && shape > 0) height = width / shape;
-  width = width ?? canvas.width;
-  height = height ?? canvas.height;
-  const [dx, dy] = translationOf(style.transform, width, height, innerWidth, innerHeight);
-  const left = (length(style.left, innerWidth) ?? 0) + (length(style.marginLeft, innerWidth) ?? 0) + dx;
-  const top = (length(style.top, innerHeight) ?? 0) + (length(style.marginTop, innerWidth) ?? 0) + dy;
-  return { left, top, width, height };
-}
+const BORDER_STYLES = new Set(["none", "hidden", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset"]);
+const BORDER_WIDTHS = { thin: 1, medium: 3, thick: 5 };
 
-const TRANSFORM_FUNCTION = /([a-zA-Z0-9]+)\(([^)]*)\)/g;
-
-/// How far a `transform` moves a box `width` x `height`: the sum of its translate(), translateX() and translateY()
-/// functions, a percentage of the box's own size. Anything else in it -- a scale, a rotation -- is not laid out.
-function translationOf(transform, width, height, innerWidth, innerHeight) {
-  let dx = 0;
-  let dy = 0;
-  if (typeof transform !== "string" || transform === "" || transform === "none") return [dx, dy];
-  for (const [, name, args] of transform.matchAll(TRANSFORM_FUNCTION)) {
-    const parts = args.split(",").map((part) => part.trim());
-    const along = (value, basis) => cssLength(value, basis, innerWidth, innerHeight) ?? 0;
-    switch (name.toLowerCase()) {
-      case "translate":
-        dx += along(parts[0], width);
-        if (parts.length > 1) dy += along(parts[1], height);
-        break;
-      case "translatex":
-        dx += along(parts[0], width);
-        break;
-      case "translatey":
-        dy += along(parts[0], height);
-        break;
-      default:
-        break;
+// The tokens of a value, split at the spaces outside parentheses: `translate(calc(50% - 4px), 0) scale(2)` is two.
+function tokensOf(value, separator = /\s/) {
+  const out = [];
+  let depth = 0;
+  let current = "";
+  for (const ch of String(value)) {
+    if (ch === "(") depth++;
+    else if (ch === ")") depth = Math.max(0, depth - 1);
+    if (depth === 0 && separator.test(ch)) {
+      if (current.trim() !== "") out.push(current.trim());
+      current = "";
+    } else {
+      current += ch;
     }
   }
-  return [dx, dy];
+  if (current.trim() !== "") out.push(current.trim());
+  return out;
+}
+
+/// A side's border width, in px: its `border-<side>-width`, else what `border-<side>`, `border-width` or `border` give it
+/// -- 0 when its style is none, as no style is.
+function borderOf(element, side, view, fontSize) {
+  const Side = side[0].toUpperCase() + side.slice(1);
+  const sideIndex = { top: 0, right: 1, bottom: 2, left: 3 }[side];
+  const pick = (list) => list[[0, 1, 2, 3].map((i) => (list.length === 1 ? 0 : list.length === 2 ? i % 2 : list.length === 3 ? (i === 3 ? 1 : i) : i))[sideIndex]];
+  let width = null;
+  let style = null;
+  for (const token of tokensOf(valueOf(element, "border"))) {
+    const lower = token.toLowerCase();
+    if (BORDER_STYLES.has(lower)) style = lower;
+    else if (lower in BORDER_WIDTHS) width = BORDER_WIDTHS[lower];
+    else if (lengthOf(token, null, view, fontSize) !== null) width = lengthOf(token, null, view, fontSize);
+  }
+  const widths = tokensOf(valueOf(element, "borderWidth"));
+  if (widths.length) width = pick(widths);
+  const styles = tokensOf(valueOf(element, "borderStyle"));
+  if (styles.length) style = pick(styles).toLowerCase();
+  for (const token of tokensOf(valueOf(element, `border${Side}`))) {
+    const lower = token.toLowerCase();
+    if (BORDER_STYLES.has(lower)) style = lower;
+    else if (lower in BORDER_WIDTHS) width = BORDER_WIDTHS[lower];
+    else if (lengthOf(token, null, view, fontSize) !== null) width = lengthOf(token, null, view, fontSize);
+  }
+  const ownWidth = valueOf(element, `border${Side}Width`);
+  if (ownWidth !== "") width = ownWidth;
+  const ownStyle = keywordOf(element, `border${Side}Style`);
+  if (ownStyle !== "") style = ownStyle;
+  if (style === null || style === "none" || style === "hidden") return 0;
+  if (width === null) return BORDER_WIDTHS.medium;
+  if (typeof width === "number") return Math.max(0, width);
+  const lower = String(width).toLowerCase();
+  if (lower in BORDER_WIDTHS) return BORDER_WIDTHS[lower];
+  return Math.max(0, lengthOf(width, null, view, fontSize) ?? 0);
+}
+
+// `justify-content: safe center` and the rest: the alignment, without its overflow keyword.
+const alignmentOf = (value) => String(value || "").toLowerCase().replace(/\b(safe|unsafe|legacy)\b/g, "").trim().split(/\s+/).pop() || "";
+
+/// What the layout reads of an element, from the cascade and the user agent's style sheet.
+function styleOf(element, parent, view) {
+  const tag = String(element.tagName || "").toUpperCase();
+  const fontSize = parseFloat(computedFont(element).fontSize) || 16;
+  const displayTokens = keywordOf(element, "display").split(/\s+/).filter(Boolean);
+  const display = displayTokens.length ? displayTokens : ["inline"];
+  const position = keywordOf(element, "position") || "static";
+  const float = keywordOf(element, "float");
+  const s = {
+    element, tag, fontSize,
+    none: display.includes("none"),
+    contents: display.includes("contents"),
+    outer: display.some((t) => t.startsWith("inline")) ? "inline" : "block",
+    inner: display.some((t) => t.includes("flex") || t === "-webkit-box") ? "flex"
+      : display.some((t) => t.includes("grid")) ? "grid"
+        : display.some((t) => t === "inline-block" || t === "flow-root" || t.includes("table")) ? "flow-root" : "flow",
+    shrinks: display.some((t) => t.includes("table")),
+    replaced: isCanvas(element),
+    position: position === "sticky" ? "relative" : position,
+    float: float === "left" || float === "right" ? float : "none",
+    boxSizing: keywordOf(element, "boxSizing") === "border-box" ? "border-box" : "content-box",
+    overflow: keywordOf(element, "overflow") || keywordOf(element, "overflowX") || keywordOf(element, "overflowY"),
+  };
+  if (parent && (parent.inner === "flex" || parent.inner === "grid")) s.outer = "block";
+  if (s.position === "absolute" || s.position === "fixed" || s.float !== "none") s.outer = "block";
+  s.inFlow = s.position !== "absolute" && s.position !== "fixed";
+  s.raw = (key) => valueOf(element, key);
+  s.length = (key, basis) => lengthOf(valueOf(element, key), basis, view, fontSize);
+  s.isAuto = (key) => { const v = keywordOf(element, key); return v === "" || v === "auto"; };
+  s.border = { top: borderOf(element, "top", view, fontSize), right: borderOf(element, "right", view, fontSize),
+    bottom: borderOf(element, "bottom", view, fontSize), left: borderOf(element, "left", view, fontSize) };
+  // The flex container's direction, from `flex-direction` or `flex-flow`.
+  const flow = tokensOf(keywordOf(element, "flexFlow"));
+  const direction = keywordOf(element, "flexDirection") || flow.find((t) => t.startsWith("row") || t.startsWith("column")) || "row";
+  s.column = direction.startsWith("column");
+  s.reverse = direction.endsWith("reverse");
+  // The box alignment properties, with `place-content`, `place-items` and `place-self` expanded (align first, then
+  // justify, which is the align value when there is one value).
+  const place = (key) => tokensOf(keywordOf(element, key));
+  const [placeContentAlign, placeContentJustify] = place("placeContent");
+  const [placeItemsAlign, placeItemsJustify] = place("placeItems");
+  const [placeSelfAlign, placeSelfJustify] = place("placeSelf");
+  s.justifyContent = alignmentOf(keywordOf(element, "justifyContent") || placeContentJustify || placeContentAlign || "normal");
+  s.alignContent = alignmentOf(keywordOf(element, "alignContent") || placeContentAlign || "normal");
+  s.justifyItems = alignmentOf(keywordOf(element, "justifyItems") || placeItemsJustify || placeItemsAlign || "normal");
+  s.alignItems = alignmentOf(keywordOf(element, "alignItems") || placeItemsAlign || "normal");
+  s.justifySelf = alignmentOf(keywordOf(element, "justifySelf") || placeSelfJustify || placeSelfAlign || "auto");
+  s.alignSelf = alignmentOf(keywordOf(element, "alignSelf") || placeSelfAlign || "auto");
+  // `flex`, `flex-grow`, `flex-shrink`, `flex-basis`.
+  let grow = 0;
+  let shrink = 1;
+  let basis = "auto";
+  const flex = tokensOf(keywordOf(element, "flex"));
+  if (flex.length === 1 && flex[0] === "none") shrink = 0;
+  else if (flex.length === 1 && flex[0] === "auto") grow = 1;
+  else if (flex.length) {
+    const numbers = flex.filter((t) => /^[0-9.]+$/.test(t));
+    if (numbers.length) { grow = Number(numbers[0]); basis = "0px"; }
+    if (numbers.length > 1) shrink = Number(numbers[1]);
+    const length = flex.find((t) => !/^[0-9.]+$/.test(t));
+    if (length) basis = length;
+  }
+  const ownGrow = keywordOf(element, "flexGrow");
+  if (ownGrow !== "" && Number.isFinite(Number(ownGrow))) grow = Number(ownGrow);
+  const ownShrink = keywordOf(element, "flexShrink");
+  if (ownShrink !== "" && Number.isFinite(Number(ownShrink))) shrink = Number(ownShrink);
+  const ownBasis = keywordOf(element, "flexBasis");
+  if (ownBasis !== "") basis = ownBasis;
+  s.grow = grow; s.shrink = shrink; s.basis = basis;
+  s.templated = valueOf(element, "gridTemplateColumns") !== "" || valueOf(element, "gridTemplateRows") !== ""
+    || valueOf(element, "gridTemplate") !== "" || valueOf(element, "gridTemplateAreas") !== "";
+  s.verticalAlign = keywordOf(element, "verticalAlign") || "baseline";
+  s.lineHeight = keywordOf(element, "lineHeight") || "normal";
+  // `aspect-ratio`: a ratio (width / height) and whether `auto` puts a replaced element's own ahead of it.
+  const ratioTokens = keywordOf(element, "aspectRatio").replace(/\s*\/\s*/g, "/").split(/\s+/).filter(Boolean);
+  const ratioToken = ratioTokens.find((t) => t !== "auto");
+  if (ratioToken) {
+    const [a, b = "1"] = ratioToken.split("/");
+    const ratio = Number(a) / Number(b);
+    if (Number.isFinite(ratio) && ratio > 0) s.aspectRatio = { ratio, auto: ratioTokens.includes("auto") };
+  }
+  return s;
+}
+
+/// The line's alignment of inline content in `element`: `text-align`, inherited, with <center> and a block's `align`
+/// attribute centring as `-webkit-center` does -- its blocks too.
+function textAlignOf(element) {
+  for (let node = element; node && typeof node === "object" && node.nodeType !== 9; node = node.parentNode) {
+    const value = String(cascadedValue(node, "textAlign") || "").trim().toLowerCase();
+    if (value && value !== "inherit" && value !== "unset" && value !== "match-parent") {
+      if (value === "initial" || value === "revert") return "left";
+      return value;
+    }
+    const tag = String(node.tagName || "").toUpperCase();
+    if (tag === "CENTER") return "-webkit-center";
+    const align = typeof node.getAttribute === "function" && ["DIV", "P", "H1", "H2", "H3", "H4", "H5", "H6"].includes(tag)
+      ? String(node.getAttribute("align") || "").toLowerCase() : "";
+    if (align === "center" || align === "middle") return "-webkit-center";
+    if (align === "right") return "-webkit-right";
+    if (align === "left") return "-webkit-left";
+  }
+  return "left";
+}
+
+// A line's content too wide for it starts at the line's start, whatever its alignment (CSS Text 3, 7.1).
+const lineShare = (align, free) => {
+  if (free < 0) return 0;
+  switch (align) {
+    case "center": case "-webkit-center": return free / 2;
+    case "right": case "end": case "-webkit-right": return free;
+    default: return 0;
+  }
+};
+
+/// A line's strut, in px above and below its baseline: the font's ascent and descent, with the half-leading of a
+/// `line-height` that is not `normal` on either side. A canvas rests on the baseline, so the descent is the gap beneath
+/// it a browser shows.
+function strutOf(s) {
+  const ascent = Math.round(s.fontSize * 0.891);
+  const descent = Math.round(s.fontSize * 0.25);
+  if (s.lineHeight === "normal") return { above: ascent, below: descent };
+  const height = /^[0-9.]+$/.test(s.lineHeight) ? Number(s.lineHeight) * s.fontSize
+    : lengthOf(s.lineHeight, s.fontSize, { width: 0, height: 0, rootFontSize: 16 }, s.fontSize);
+  if (height === null) return { above: ascent, below: descent };
+  const half = (height - (ascent + descent)) / 2;
+  return { above: ascent + half, below: descent + half };
+}
+
+// Two adjoining margins as one: the largest positive one plus the most negative one.
+const collapse = (a, b) => Math.max(0, a, b) + Math.min(0, a, b);
+
+// Where an item goes in `free` space: its alignment's share of it.
+function share(alignment, free, start = "start") {
+  switch (alignment) {
+    case "center": case "space-around": case "space-evenly": return free / 2;
+    case "end": case "flex-end": case "self-end": case "last": case "right": case "bottom": return free;
+    case "start": case "flex-start": case "self-start": case "left": case "top": case "baseline": case "first":
+    case "space-between": case "stretch": case "normal":
+      return start === "end" ? free : 0;
+    default: return start === "end" ? free : 0;
+  }
+}
+
+// ---- the layout ---------------------------------------------------------------------------------------------------------
+
+/// The canvas's line of ancestors, root first, with the elements that are `display: contents` (no box of their own)
+/// left out; null when one of them, or the canvas, is `display: none`.
+function chainOf(canvas, view) {
+  const elements = [];
+  for (let node = canvas; node && typeof node === "object" && node.nodeType !== 9 && node.nodeType !== 11; node = node.parentNode) {
+    elements.push(node);
+  }
+  elements.reverse();
+  const styles = [];
+  for (const element of elements) {
+    const s = styleOf(element, styles[styles.length - 1] || null, view);
+    if (s.none) return null;
+    if (s.contents && element !== canvas) continue;
+    styles.push(s);
+  }
+  return styles;
+}
+
+/// Lays out the chain and answers the canvas's content box. `view` is the window: its width and height and the root's
+/// font size.
+function layOut(chain, view) {
+  const last = chain.length - 1;
+  const canvas = chain[last];
+  const results = new Array(chain.length);
+
+  const paddingOf = (s, basis) => ({
+    top: s.length("paddingTop", basis) ?? 0, right: s.length("paddingRight", basis) ?? 0,
+    bottom: s.length("paddingBottom", basis) ?? 0, left: s.length("paddingLeft", basis) ?? 0,
+  });
+  // A margin, null when `auto`; percentages are of the containing block's width, for every side.
+  const marginOf = (s, side, basis) => (s.raw(side).toLowerCase() === "auto" ? null : s.length(side, basis) ?? 0);
+  const edgesOf = (s, basis) => {
+    const padding = paddingOf(s, basis);
+    return {
+      padding,
+      h: padding.left + padding.right + s.border.left + s.border.right,
+      v: padding.top + padding.bottom + s.border.top + s.border.bottom,
+    };
+  };
+  // `width: -webkit-fill-available` (`stretch`): the containing block's size less the margins, as a block's auto width
+  // is; null when it is something else.
+  const STRETCH = new Set(["stretch", "-webkit-fill-available", "-moz-available", "fill-available"]);
+  const stretchedOf = (s, key, cb, margins) => {
+    if (!STRETCH.has(s.raw(key).toLowerCase())) return null;
+    const size = key === "width" ? cb.width : cb.height;
+    if (size === null || size === undefined) return null;
+    const [a, b] = key === "width" ? [margins.left, margins.right] : [margins.top, margins.bottom];
+    return Math.max(0, size - (a ?? 0) - (b ?? 0));
+  };
+  // A width or height property as the border box it gives, or null.
+  const sizeOf = (s, key, basis, edges) => {
+    const value = s.length(key, basis);
+    if (value === null) return null;
+    return s.boxSizing === "border-box" ? Math.max(value, edges) : Math.max(0, value) + edges;
+  };
+  const clampOf = (s, axis, size, basis, edges) => {
+    const min = sizeOf(s, axis === "w" ? "minWidth" : "minHeight", basis, edges);
+    const max = sizeOf(s, axis === "w" ? "maxWidth" : "maxHeight", basis, edges);
+    let out = size;
+    if (max !== null) out = Math.min(out, max);
+    if (min !== null) out = Math.max(out, min);
+    return out;
+  };
+
+  /// The canvas's border box, given what its container settles: `forced` sizes (a stretch, a flex item's resolved main
+  /// size) and the containing block's width and height (null when indefinite). One size given keeps the canvas's shape;
+  /// min and max sizes are applied as CSS 2.1 applies them to a replaced element (10.4).
+  function replacedBox(s, cb, forced = {}) {
+    const edges = edgesOf(s, cb.width);
+    const natural = { w: Math.max(0, +canvas.element.width || 0), h: Math.max(0, +canvas.element.height || 0) };
+    const ownRatio = natural.w > 0 && natural.h > 0 ? natural.w / natural.h : 0;
+    // `aspect-ratio` over the canvas's own shape, unless it is `auto <ratio>` (the canvas's own, which it always has).
+    const ratio = s.aspectRatio && !(s.aspectRatio.auto && ownRatio > 0) ? s.aspectRatio.ratio : ownRatio;
+    const content = (border, e) => (border === null ? null : Math.max(0, border - e));
+    let w = forced.w !== undefined ? content(forced.w, edges.h) : content(sizeOf(s, "width", cb.width, edges.h), edges.h);
+    let h = forced.h !== undefined ? content(forced.h, edges.v) : content(sizeOf(s, "height", cb.height, edges.v), edges.v);
+    const limit = (key, basis, e) => content(sizeOf(s, key, basis, e), e);
+    const minW = limit("minWidth", cb.width, edges.h) ?? 0;
+    const maxW = Math.max(minW, limit("maxWidth", cb.width, edges.h) ?? Infinity);
+    const minH = limit("minHeight", cb.height, edges.v) ?? 0;
+    const maxH = Math.max(minH, limit("maxHeight", cb.height, edges.v) ?? Infinity);
+    if (w === null && h === null) {
+      // Both from the canvas: the table of 10.4, which keeps its shape where it can.
+      w = natural.w; h = natural.h;
+      if (ratio > 0) {
+        const overW = w > maxW, underW = w < minW, overH = h > maxH, underH = h < minH;
+        if (overW && overH) {
+          if (maxW / w <= maxH / h) { h = Math.max(minH, maxW * h / w); w = maxW; } else { w = Math.max(minW, maxH * w / h); h = maxH; }
+        } else if (underW && underH) {
+          if (minW / w <= minH / h) { w = Math.min(maxW, minH * w / h); h = minH; } else { h = Math.min(maxH, minW * h / w); w = minW; }
+        } else if (underW && overH) { w = minW; h = maxH; }
+        else if (overW && underH) { w = maxW; h = minH; }
+        else if (overW) { h = Math.max(maxW * h / w, minH); w = maxW; }
+        else if (underW) { h = Math.min(minW * h / w, maxH); w = minW; }
+        else if (overH) { w = Math.max(maxH * w / h, minW); h = maxH; }
+        else if (underH) { w = Math.min(minH * w / h, maxW); h = minH; }
+      } else {
+        w = Math.min(maxW, Math.max(minW, w)); h = Math.min(maxH, Math.max(minH, h));
+      }
+    } else if (h === null) {
+      w = Math.min(maxW, Math.max(minW, w));
+      h = Math.min(maxH, Math.max(minH, ratio > 0 ? w / ratio : natural.h));
+    } else if (w === null) {
+      h = Math.min(maxH, Math.max(minH, h));
+      w = Math.min(maxW, Math.max(minW, ratio > 0 ? h * ratio : natural.w));
+    } else {
+      w = Math.min(maxW, Math.max(minW, w)); h = Math.min(maxH, Math.max(minH, h));
+    }
+    return { w: w + edges.h, h: h + edges.v };
+  }
+
+  /// The width element `i`'s border box takes when nothing constrains it: its content's (max-content), percentages of
+  /// what is not laid out yet counting as `auto`.
+  function maxContentWidth(i) {
+    const s = chain[i];
+    if (i === last) return replacedBox(s, { width: null, height: null }).w;
+    const edges = edgesOf(s, null);
+    const own = sizeOf(s, "width", null, edges.h);
+    if (own !== null) return clampOf(s, "w", own, null, edges.h);
+    const child = chain[i + 1];
+    const content = child.inFlow
+      ? maxContentWidth(i + 1) + (marginOf(child, "marginLeft", null) ?? 0) + (marginOf(child, "marginRight", null) ?? 0) : 0;
+    return clampOf(s, "w", content + edges.h, null, edges.h);
+  }
+
+  /// A canvas's automatic minimum size as a flex item, on the container's main axis: its content size suggestion (its own
+  /// size, or what its definite cross size -- its property's, or the line's it is stretched to, `stretched` -- gives
+  /// through its shape), no more than its specified size suggestion (its main size property, when definite), held to its
+  /// max size.
+  function replacedMinimum(s, column, inner, stretched) {
+    const edges = edgesOf(s, inner.width);
+    const natural = { w: Math.max(0, +canvas.element.width || 0), h: Math.max(0, +canvas.element.height || 0) };
+    const ownRatio = natural.w > 0 && natural.h > 0 ? natural.w / natural.h : 0;
+    const ratio = s.aspectRatio && !(s.aspectRatio.auto && ownRatio > 0) ? s.aspectRatio.ratio : ownRatio;
+    const contentOf = (key, basis, e) => { const v = sizeOf(s, key, basis, e); return v === null ? null : Math.max(0, v - e); };
+    const cross = stretched !== undefined ? Math.max(0, stretched - (column ? edges.h : edges.v))
+      : column ? contentOf("width", inner.width, edges.h) : contentOf("height", inner.height, edges.v);
+    let content = column ? natural.h : natural.w;
+    if (ratio > 0 && cross !== null) content = column ? cross / ratio : cross * ratio;
+    const specified = column ? contentOf("height", inner.height, edges.v) : contentOf("width", inner.width, edges.h);
+    if (specified !== null) content = Math.min(content, specified);
+    const max = column ? contentOf("maxHeight", inner.height, edges.v) : contentOf("maxWidth", inner.width, edges.h);
+    if (max !== null) content = Math.min(content, max);
+    return content + (column ? edges.v : edges.h);
+  }
+
+  /// The width of element `i`'s content and edges, whatever its own width says: a flex item's automatic minimum size.
+  function contentWidth(i) {
+    if (i === last) return maxContentWidth(i);
+    const s = chain[i];
+    const child = chain[i + 1];
+    const content = child.inFlow
+      ? maxContentWidth(i + 1) + (marginOf(child, "marginLeft", null) ?? 0) + (marginOf(child, "marginRight", null) ?? 0) : 0;
+    return content + edgesOf(s, null).h;
+  }
+
+  /// Lays out element `i` in its containing block `cb` ({ width, height }: height null when indefinite), with its width
+  /// found as `how` says when its own is auto ("fill" the containing block, or "shrink" to its content), or `forced` by
+  /// its container. Records and answers { w, h } (its border box), its margins, the margins that collapse through it,
+  /// and where its child's border box is within it.
+  function layout(i, cb, how, forced = {}) {
+    const s = chain[i];
+    const margins = {
+      top: marginOf(s, "marginTop", cb.width), right: marginOf(s, "marginRight", cb.width),
+      bottom: marginOf(s, "marginBottom", cb.width), left: marginOf(s, "marginLeft", cb.width),
+    };
+    const r = { w: 0, h: 0, margins, child: null, collapsedTop: margins.top ?? 0, collapsedBottom: margins.bottom ?? 0, cb };
+    results[i] = r;
+    if (i === last) {
+      Object.assign(r, replacedBox(s, cb, forced));
+      return r;
+    }
+    const edges = edgesOf(s, cb.width);
+    r.edges = edges;
+    let w = forced.w;
+    if (w === undefined) {
+      w = stretchedOf(s, "width", cb, margins) ?? sizeOf(s, "width", cb.width, edges.h);
+      if (w === null) {
+        // Filling the containing block, or shrunk to the content -- whose minimum is its maximum here: a canvas.
+        w = how === "fill" ? Math.max(edges.h, cb.width - (margins.left ?? 0) - (margins.right ?? 0)) : maxContentWidth(i);
+      }
+      w = clampOf(s, "w", w, cb.width, edges.h);
+    }
+    let h = forced.h !== undefined ? forced.h : stretchedOf(s, "height", cb, margins) ?? sizeOf(s, "height", cb.height, edges.v);
+    if (h === null && s.aspectRatio) {
+      // The height its width and `aspect-ratio` give: of the content box with `auto`, else of the box `box-sizing` names.
+      const contentBox = s.aspectRatio.auto || s.boxSizing === "content-box";
+      h = contentBox ? Math.max(0, w - edges.h) / s.aspectRatio.ratio + edges.v : Math.max(edges.v, w / s.aspectRatio.ratio);
+    }
+    if (h !== null && forced.h === undefined) h = clampOf(s, "h", h, cb.height, edges.v);
+    const inner = { width: Math.max(0, w - edges.h), height: h === null ? null : Math.max(0, h - edges.v) };
+    // The height a min-height or max-height holds an auto-height box to, once its content is known.
+    const settle = (contentHeight) => clampOf(s, "h", contentHeight + edges.v, cb.height, edges.v);
+    const child = chain[i + 1];
+    const pad = edges.padding;
+    const startX = s.border.left + pad.left;
+    const startY = s.border.top + pad.top;
+
+    if (!child.inFlow) {
+      // Out of flow: the child lays itself out in its own containing block, and this box is as tall as nothing.
+      r.w = w;
+      r.h = h ?? settle(0);
+      r.child = { x: startX, y: startY };
+      if (s.inner === "flex" || s.inner === "grid") r.child.alignIn = { inner: { width: inner.width, height: r.h - edges.v }, s };
+      return r;
+    }
+
+    if (s.inner === "flex") {
+      layoutFlexItem(i, s, w, h, inner, edges, startX, startY, settle, r);
+    } else if (s.inner === "grid") {
+      layoutGridItem(i, s, w, h, inner, edges, startX, startY, settle, r);
+    } else if (child.outer === "inline") {
+      // An inline-level child on a line of this block: placed by text-align, resting on the baseline.
+      const c = layout(i + 1, { width: inner.width, height: inner.height }, "shrink");
+      const cm = c.margins;
+      const outerW = c.w + (cm.left ?? 0) + (cm.right ?? 0);
+      const outerH = c.h + (cm.top ?? 0) + (cm.bottom ?? 0);
+      const strut = strutOf(s);
+      let top = -outerH;
+      if (child.verticalAlign === "top") top = -strut.above;
+      else if (child.verticalAlign === "middle") top = -(s.fontSize * 0.25) - outerH / 2;
+      else if (child.verticalAlign === "bottom") top = strut.below - outerH;
+      const lineTop = Math.min(top, -strut.above);
+      const lineBottom = Math.max(top + outerH, strut.below);
+      r.child = { x: startX + lineShare(textAlignOf(s.element), inner.width - outerW) + (cm.left ?? 0), y: startY + (top - lineTop) + (cm.top ?? 0) };
+      r.w = w;
+      r.h = h ?? settle(lineBottom - lineTop);
+    } else {
+      // A block child in this block's flow.
+      const floated = child.float !== "none";
+      const c = layout(i + 1, { width: inner.width, height: inner.height }, floated || child.shrinks ? "shrink" : "fill");
+      const cm = c.margins;
+      let x = cm.left ?? 0;
+      const free = inner.width - c.w - (cm.left ?? 0) - (cm.right ?? 0);
+      if (floated) x = child.float === "right" ? inner.width - c.w - (cm.right ?? 0) : x;
+      else if (cm.left === null && cm.right === null) x = Math.max(0, free / 2);
+      else if (cm.left === null) x = Math.max(0, free);
+      else if (textAlignOf(s.element) === "-webkit-center" && !cm.left && !cm.right) x = Math.max(0, free / 2);
+      else if (textAlignOf(s.element) === "-webkit-right" && !cm.left && !cm.right) x = Math.max(0, free);
+      // The child's top margin joins this block's when nothing separates them: this block is in a flow (not the root, not
+      // a flex or grid item, not out of flow, not a new formatting context) and has no top border or padding.
+      const joins = (edge) => i > 0 && s.inner === "flow" && s.outer === "block" && s.inFlow && s.float === "none"
+        && !floated && (s.overflow === "" || s.overflow === "visible" || s.overflow === "clip")
+        && chain[i - 1].inner === "flow" && (edge === "top" ? s.border.top + pad.top === 0 : s.border.bottom + pad.bottom === 0 && h === null);
+      let y;
+      let above;
+      if (joins("top")) {
+        r.collapsedTop = collapse(margins.top ?? 0, c.collapsedTop);
+        y = 0;
+        above = 0;
+      } else {
+        y = c.collapsedTop;
+        above = c.collapsedTop;
+      }
+      let below = c.collapsedBottom;
+      if (joins("bottom")) {
+        r.collapsedBottom = collapse(margins.bottom ?? 0, c.collapsedBottom);
+        below = 0;
+      }
+      r.child = { x: startX + x, y: startY + y };
+      r.w = w;
+      r.h = h ?? settle(Math.max(0, above + c.h + below));
+    }
+    return r;
+  }
+
+  function layoutFlexItem(i, s, w, h, inner, edges, startX, startY, settle, r) {
+    const child = chain[i + 1];
+    const replaced = i + 1 === last;
+    const cbChild = { width: inner.width, height: inner.height };
+    const margin = (side) => marginOf(child, side, inner.width);
+    const m = { top: margin("marginTop"), right: margin("marginRight"), bottom: margin("marginBottom"), left: margin("marginLeft") };
+    const mainStart = s.column ? "top" : "left";
+    const mainEnd = s.column ? "bottom" : "right";
+    const crossStart = s.column ? "left" : "top";
+    const crossEnd = s.column ? "right" : "bottom";
+    const mainMargins = (m[mainStart] ?? 0) + (m[mainEnd] ?? 0);
+    const crossMargins = (m[crossStart] ?? 0) + (m[crossEnd] ?? 0);
+    const alignment = child.alignSelf === "auto" ? s.alignItems : child.alignSelf;
+    const crossKey = s.column ? "width" : "height";
+    const stretches = (alignment === "normal" || alignment === "stretch") && child.isAuto(crossKey)
+      && m[crossStart] !== null && m[crossEnd] !== null;
+    // The line's cross size when the container's is definite: the item stretched to it has that size from the start (a
+    // canvas then takes its main size from it, keeping its shape).
+    const definiteCross = s.column ? inner.width : inner.height;
+    const forced = {};
+    if (stretches && definiteCross !== null) forced[s.column ? "w" : "h"] = Math.max(0, definiteCross - crossMargins);
+    // The item's main size: its own, its flex basis, or its content's.
+    const basisValue = child.basis === "auto" || child.basis === "content" ? null
+      : lengthOf(child.basis, s.column ? inner.height : inner.width, view, child.fontSize);
+    if (basisValue !== null) {
+      const e = edgesOf(child, inner.width);
+      forced[s.column ? "h" : "w"] = child.boxSizing === "border-box" ? basisValue : basisValue + (s.column ? e.v : e.h);
+    }
+    let item = layout(i + 1, cbChild, "shrink", { ...forced });
+    let itemMain = s.column ? item.h : item.w;
+    // The container's main size, and the free space the item grows into or shrinks out of.
+    const innerMain = s.column ? (inner.height ?? (settle(itemMain + mainMargins) - edges.v)) : inner.width;
+    let free = innerMain - itemMain - mainMargins;
+    if ((free > 0 && child.grow > 0) || (free < 0 && child.shrink > 0)) {
+      let target = itemMain + free;
+      const minKey = s.column ? "minHeight" : "minWidth";
+      if (free < 0 && (child.raw(minKey) === "" || child.raw(minKey).toLowerCase() === "auto")) {
+        // Not below its content: a flex item's automatic minimum size -- none for a scroll container.
+        const scrolls = !["", "visible", "clip"].includes(child.overflow);
+        const minimum = scrolls ? 0 : replaced ? replacedMinimum(child, s.column, inner, forced[s.column ? "w" : "h"]) : (s.column ? item.h : contentWidth(i + 1));
+        target = Math.max(target, Math.min(itemMain, minimum));
+      }
+      const e = edgesOf(child, inner.width);
+      target = clampOf(child, s.column ? "h" : "w", target, s.column ? inner.height : inner.width, s.column ? e.v : e.h);
+      if (target !== itemMain) {
+        forced[s.column ? "h" : "w"] = target;
+        if (replaced && !stretches && child.isAuto(crossKey)) delete forced[s.column ? "w" : "h"];
+        item = layout(i + 1, cbChild, "shrink", { ...forced });
+        itemMain = s.column ? item.h : item.w;
+        free = innerMain - itemMain - mainMargins;
+      }
+    }
+    // The line's cross size: the container's when definite, else the item's, held to the container's min and max.
+    let itemCross = s.column ? item.w : item.h;
+    let lineCross = definiteCross;
+    if (lineCross === null) lineCross = s.column ? inner.width : settle(itemCross + crossMargins) - edges.v;
+    if (stretches && (s.column ? item.w : item.h) !== lineCross - crossMargins) {
+      // Stretched to a line its container's min-height made: the item's cross size alone changes.
+      forced[s.column ? "w" : "h"] = Math.max(0, lineCross - crossMargins);
+      item = layout(i + 1, cbChild, "shrink", { ...forced, [s.column ? "h" : "w"]: itemMain });
+      itemCross = s.column ? item.w : item.h;
+    }
+    // Placing it: auto margins take the free space first, then justify-content and align-self share it.
+    const autoMain = (m[mainStart] === null ? 1 : 0) + (m[mainEnd] === null ? 1 : 0);
+    let mainOffset;
+    if (autoMain > 0 && free > 0) mainOffset = m[mainStart] === null ? free / autoMain : 0;
+    else mainOffset = share(s.justifyContent, free, s.reverse ? "end" : "start");
+    mainOffset += m[mainStart] ?? 0;
+    const crossFree = lineCross - itemCross - crossMargins;
+    const autoCross = (m[crossStart] === null ? 1 : 0) + (m[crossEnd] === null ? 1 : 0);
+    let crossOffset;
+    if (autoCross > 0) crossOffset = m[crossStart] === null ? Math.max(0, crossFree) / autoCross : 0;
+    else crossOffset = share(alignment, crossFree);
+    crossOffset += m[crossStart] ?? 0;
+    item.margins = { top: m.top ?? 0, right: m.right ?? 0, bottom: m.bottom ?? 0, left: m.left ?? 0 };
+    r.child = s.column ? { x: startX + crossOffset, y: startY + mainOffset } : { x: startX + mainOffset, y: startY + crossOffset };
+    r.w = w;
+    r.h = h ?? (s.column ? innerMain + edges.v : lineCross + edges.v);
+  }
+
+  function layoutGridItem(i, s, w, h, inner, edges, startX, startY, settle, r) {
+    const child = chain[i + 1];
+    const replaced = i + 1 === last;
+    const margin = (side) => marginOf(child, side, inner.width);
+    const m = { top: margin("marginTop"), right: margin("marginRight"), bottom: margin("marginBottom"), left: margin("marginLeft") };
+    const justify = child.justifySelf === "auto" ? s.justifyItems : child.justifySelf;
+    const align = child.alignSelf === "auto" ? s.alignItems : child.alignSelf;
+    const stretchesOf = (alignment, key, a, b) => child.isAuto(key) && a !== null && b !== null
+      && (alignment === "stretch" || (alignment === "normal" && !replaced));
+    // The column: one auto track, stretched over the container unless justify-content places it.
+    const columnStretches = s.templated || s.justifyContent === "normal" || s.justifyContent === "stretch";
+    const forced = {};
+    const stretchW = stretchesOf(justify, "width", m.left, m.right);
+    if (stretchW && columnStretches) forced.w = Math.max(0, inner.width - (m.left ?? 0) - (m.right ?? 0));
+    let item = layout(i + 1, { width: inner.width, height: inner.height }, "shrink", { ...forced });
+    const columnW = columnStretches ? inner.width : item.w + (m.left ?? 0) + (m.right ?? 0);
+    const columnX = columnStretches ? 0 : share(s.justifyContent, inner.width - columnW);
+    // The row: stretched over a container of definite height unless align-content places it.
+    const rowStretches = s.templated || s.alignContent === "normal" || s.alignContent === "stretch";
+    const itemOuterH = item.h + (m.top ?? 0) + (m.bottom ?? 0);
+    const containerInnerH = inner.height ?? (settle(itemOuterH) - edges.v);
+    const rowH = rowStretches ? containerInnerH : itemOuterH;
+    const rowY = rowStretches ? 0 : share(s.alignContent, containerInnerH - rowH);
+    if (stretchesOf(align, "height", m.top, m.bottom) && item.h !== rowH - (m.top ?? 0) - (m.bottom ?? 0)) {
+      forced.h = Math.max(0, rowH - (m.top ?? 0) - (m.bottom ?? 0));
+      item = layout(i + 1, { width: inner.width, height: inner.height }, "shrink", { ...forced });
+    }
+    const place = (alignment, free, a, b) => {
+      if (a === null && b === null) return Math.max(0, free) / 2;
+      if (a === null) return Math.max(0, free);
+      if (b === null) return 0;
+      return share(alignment === "normal" ? "start" : alignment, free);
+    };
+    const x = columnX + place(justify, columnW - item.w - (m.left ?? 0) - (m.right ?? 0), m.left, m.right) + (m.left ?? 0);
+    const y = rowY + place(align, rowH - item.h - (m.top ?? 0) - (m.bottom ?? 0), m.top, m.bottom) + (m.top ?? 0);
+    item.margins = { top: m.top ?? 0, right: m.right ?? 0, bottom: m.bottom ?? 0, left: m.left ?? 0 };
+    r.child = { x: startX + x, y: startY + y };
+    r.w = w;
+    r.h = h ?? containerInnerH + edges.v;
+  }
+
+  /// Lays out an absolutely or fixed positioned element `i` in its containing block, `block` ({ width, height }), and
+  /// answers where in it its border box goes, or null on an axis where both insets are auto (it stays where the flow would
+  /// have put it).
+  function layoutPositioned(i, block) {
+    const s = chain[i];
+    const inset = {
+      top: s.length("top", block.height), right: s.length("right", block.width),
+      bottom: s.length("bottom", block.height), left: s.length("left", block.width),
+    };
+    const replaced = i === last;
+    const forced = {};
+    if (!replaced && s.isAuto("width") && inset.left !== null && inset.right !== null) {
+      const ml = marginOf(s, "marginLeft", block.width) ?? 0;
+      const mr = marginOf(s, "marginRight", block.width) ?? 0;
+      forced.w = Math.max(0, block.width - inset.left - inset.right - ml - mr);
+    }
+    if (!replaced && s.isAuto("height") && inset.top !== null && inset.bottom !== null) {
+      const mt = marginOf(s, "marginTop", block.width) ?? 0;
+      const mb = marginOf(s, "marginBottom", block.width) ?? 0;
+      forced.h = Math.max(0, block.height - inset.top - inset.bottom - mt - mb);
+    }
+    const r = layout(i, { width: block.width, height: block.height }, "shrink", forced);
+    // Auto margins share the space both insets leave; on the inline axis, space that is negative goes to the end margin
+    // alone (CSS 2.1, 10.3.7), on the block axis to both (10.6.4).
+    const axis = (start, end, size, total, a, b, inline) => {
+      if (start === null && end === null) return null;
+      let ma = a ?? 0;
+      if (start !== null && end !== null && (a === null || b === null)) {
+        const free = total - start - end - size - (a ?? 0) - (b ?? 0);
+        if (a === null && b === null) ma = free >= 0 || !inline ? free / 2 : 0;
+        else if (a === null) ma = free;
+      }
+      return start !== null ? start + ma : total - end - (b ?? 0) - size;
+    };
+    const m = r.margins;
+    return {
+      x: axis(inset.left, inset.right, r.w, block.width, m.left, m.right, true),
+      y: axis(inset.top, inset.bottom, r.h, block.height, m.top, m.bottom, false),
+    };
+  }
+
+  // Pass 1, the sizes, from the root down; out-of-flow boxes in their containing blocks, found on the way.
+  const windowBlock = { width: view.width, height: view.height };
+  const offsets = new Array(chain.length);
+  const blockOf = new Array(chain.length);
+  {
+    const root = chain[0];
+    if (root.inFlow) {
+      layout(0, windowBlock, root.replaced ? "shrink" : "fill");
+    } else {
+      blockOf[0] = { index: -1, ...windowBlock };
+      offsets[0] = layoutPositioned(0, windowBlock);
+    }
+  }
+  // The out-of-flow descendants are laid out after their parent is: their containing block is an ancestor's padding box
+  // (the nearest positioned one's), or the window's.
+  for (let i = 1; i < chain.length; i++) {
+    const s = chain[i];
+    if (s.inFlow) continue;
+    let index = -1;
+    if (s.position === "absolute") {
+      for (let a = i - 1; a >= 0; a--) {
+        const t = keywordOf(chain[a].element, "transform");
+        if (chain[a].position !== "static" || (t !== "" && t !== "none")) { index = a; break; }
+      }
+    } else {
+      for (let a = i - 1; a >= 0; a--) {
+        const t = keywordOf(chain[a].element, "transform");
+        if (t !== "" && t !== "none") { index = a; break; }
+      }
+    }
+    const block = index === -1 ? windowBlock : (() => {
+      const a = results[index];
+      return { width: a.w - chain[index].border.left - chain[index].border.right, height: a.h - chain[index].border.top - chain[index].border.bottom };
+    })();
+    blockOf[i] = { index, ...block };
+    // It, and the in-flow chain below it.
+    offsets[i] = layoutPositioned(i, block);
+  }
+
+  // Pass 2, the positions: each border box in the window, from the root down.
+  const X = new Array(chain.length);
+  const Y = new Array(chain.length);
+  for (let i = 0; i < chain.length; i++) {
+    const s = chain[i];
+    const r = results[i];
+    const parent = i > 0 ? results[i - 1] : null;
+    let x;
+    let y;
+    if (s.inFlow) {
+      if (i === 0) {
+        // The root in the window: its auto margins share what its width leaves, as a block's do.
+        const free = view.width - r.w - (r.margins.left ?? 0) - (r.margins.right ?? 0);
+        const m = r.margins;
+        x = m.left === null && m.right === null ? Math.max(0, free) / 2 : m.left === null ? Math.max(0, free) : m.left;
+        y = m.top ?? 0;
+      } else { x = X[i - 1] + parent.child.x; y = Y[i - 1] + parent.child.y; }
+    } else {
+      const block = blockOf[i];
+      const origin = block.index === -1 ? { x: 0, y: 0 }
+        : { x: X[block.index] + chain[block.index].border.left, y: Y[block.index] + chain[block.index].border.top };
+      // Where the flow would have put it: at its parent's content edge, aligned there as an only flex or grid item would be.
+      let staticX = i > 0 ? X[i - 1] + parent.child.x : 0;
+      let staticY = i > 0 ? Y[i - 1] + parent.child.y : 0;
+      if (i > 0 && parent.child.alignIn) {
+        const { inner, s: container } = parent.child.alignIn;
+        const flex = container.inner === "flex";
+        const justify = flex ? container.justifyContent : (s.justifySelf === "auto" ? container.justifyItems : s.justifySelf);
+        const align = s.alignSelf === "auto" ? container.alignItems : s.alignSelf;
+        const freeX = inner.width - r.w - (r.margins.left ?? 0) - (r.margins.right ?? 0);
+        const freeY = inner.height - r.h - (r.margins.top ?? 0) - (r.margins.bottom ?? 0);
+        if (flex && container.column) {
+          staticY += share(justify, freeY, container.reverse ? "end" : "start");
+          staticX += share(align === "normal" || align === "stretch" ? "start" : align, freeX);
+        } else if (flex) {
+          staticX += share(justify, freeX, container.reverse ? "end" : "start");
+          staticY += share(align === "normal" || align === "stretch" ? "start" : align, freeY);
+        } else {
+          staticX += share(justify === "normal" || justify === "stretch" ? "start" : justify, freeX);
+          staticY += share(align === "normal" || align === "stretch" ? "start" : align, freeY);
+        }
+      }
+      const offset = offsets[i];
+      x = offset.x !== null ? origin.x + offset.x : staticX + (r.margins.left ?? 0);
+      y = offset.y !== null ? origin.y + offset.y : staticY + (r.margins.top ?? 0);
+    }
+    if (s.position === "relative") {
+      const cb = r.cb || windowBlock;
+      const left = s.length("left", cb.width);
+      const right = s.length("right", cb.width);
+      const top = s.length("top", cb.height);
+      const bottom = s.length("bottom", cb.height);
+      x += left !== null ? left : right !== null ? -right : 0;
+      y += top !== null ? top : bottom !== null ? -bottom : 0;
+    }
+    X[i] = x;
+    Y[i] = y;
+  }
+
+  // The canvas's content box, then the transforms, its own first and then each ancestor's, about each one's origin.
+  const r = results[last];
+  const edges = edgesOf(canvas, r.cb ? r.cb.width : view.width);
+  let left = X[last] + canvas.border.left + edges.padding.left;
+  let top = Y[last] + canvas.border.top + edges.padding.top;
+  let right = left + Math.max(0, r.w - edges.h);
+  let bottom = top + Math.max(0, r.h - edges.v);
+  for (let i = last; i >= 0; i--) {
+    const m = transformOf(chain[i], results[i].w, results[i].h, view);
+    if (!m) continue;
+    const [ox, oy] = originOf(chain[i], results[i].w, results[i].h, view);
+    const cx = X[i] + ox;
+    const cy = Y[i] + oy;
+    const map = (px, py) => [cx + m.a * (px - cx) + m.e, cy + m.d * (py - cy) + m.f];
+    const [x1, y1] = map(left, top);
+    const [x2, y2] = map(right, bottom);
+    left = Math.min(x1, x2); right = Math.max(x1, x2);
+    top = Math.min(y1, y2); bottom = Math.max(y1, y2);
+  }
+  return { left, top, width: right - left, height: bottom - top };
+}
+
+/// An element's `translate`, `scale` and `transform`, as one matrix that keeps a box a box ({ a, d, e, f }: x' = a x + e,
+/// y' = d y + f, about the origin), or null when they move nothing. Percentages of a translation are of the element's
+/// border box. A rotation, a skew or a 3D function's depth is left out.
+function transformOf(s, width, height, view) {
+  const element = s.element;
+  let m = { a: 1, d: 1, e: 0, f: 0 };
+  let moved = false;
+  const then = (n) => {
+    // m = m · n
+    m = { a: m.a * n.a, d: m.d * n.d, e: m.a * n.e + m.e, f: m.d * n.f + m.f };
+    moved = true;
+  };
+  const along = (value, basis) => lengthOf(value, basis, view, s.fontSize) ?? 0;
+  const translate = tokensOf(keywordOf(element, "translate"));
+  if (translate.length && translate[0] !== "none") then({ a: 1, d: 1, e: along(translate[0], width), f: along(translate[1] ?? "0", height) });
+  const scale = tokensOf(keywordOf(element, "scale"));
+  if (scale.length && scale[0] !== "none") {
+    const sx = numberOf(scale[0], view, s.fontSize);
+    const sy = scale.length > 1 ? numberOf(scale[1], view, s.fontSize) : sx;
+    if (sx !== null && sy !== null) then({ a: sx, d: sy, e: 0, f: 0 });
+  }
+  const transform = keywordOf(element, "transform");
+  if (transform !== "" && transform !== "none") {
+    for (const fn of tokensOf(transform)) {
+      const open = fn.indexOf("(");
+      if (open <= 0 || !fn.endsWith(")")) return null;
+      const name = fn.slice(0, open);
+      const parts = tokensOf(fn.slice(open + 1, -1), /[\s,]/);
+      const number = (t, fallback) => (t === undefined ? fallback : numberOf(t, view, s.fontSize) ?? NaN);
+      switch (name.toLowerCase()) {
+        case "translate": then({ a: 1, d: 1, e: along(parts[0], width), f: along(parts[1] ?? "0", height) }); break;
+        case "translate3d": then({ a: 1, d: 1, e: along(parts[0], width), f: along(parts[1], height) }); break;
+        case "translatex": then({ a: 1, d: 1, e: along(parts[0], width), f: 0 }); break;
+        case "translatey": then({ a: 1, d: 1, e: 0, f: along(parts[0], height) }); break;
+        case "scale": case "scale3d": { const sx = number(parts[0], 1); then({ a: sx, d: number(parts[1], sx), e: 0, f: 0 }); break; }
+        case "scalex": then({ a: number(parts[0], 1), d: 1, e: 0, f: 0 }); break;
+        case "scaley": then({ a: 1, d: number(parts[0], 1), e: 0, f: 0 }); break;
+        case "matrix": {
+          const [a, , , d, e, f] = parts.map((t) => number(t, NaN));
+          if ([a, d, e, f].every(Number.isFinite)) then({ a, d, e, f });
+          break;
+        }
+        default: break;
+      }
+    }
+  }
+  if (![m.a, m.d, m.e, m.f].every(Number.isFinite)) return null;
+  return moved && !(m.a === 1 && m.d === 1 && m.e === 0 && m.f === 0) ? m : null;
+}
+
+/// The `transform-origin`, from the border box's top left corner: its centre by default.
+function originOf(s, width, height, view) {
+  const tokens = tokensOf(keywordOf(s.element, "transformOrigin"));
+  let x = width / 2;
+  let y = height / 2;
+  const keyword = { left: ["x", 0], right: ["x", 1], top: ["y", 0], bottom: ["y", 1] };
+  const plain = [];
+  for (const token of tokens) {
+    if (token in keyword) {
+      const [axis, f] = keyword[token];
+      if (axis === "x") x = f * width; else y = f * height;
+    } else if (token === "center") {
+      plain.push(null);
+    } else {
+      plain.push(token);
+    }
+  }
+  if (plain.length && tokens.every((t) => !(t in keyword))) {
+    if (plain[0] !== null) x = lengthOf(plain[0], width, view, s.fontSize) ?? x;
+    if (plain.length > 1 && plain[1] !== null) y = lengthOf(plain[1], height, view, s.fontSize) ?? y;
+  }
+  return [x, y];
+}
+
+/// Where `canvas` is laid out, in CSS pixels of the window: its content box, where CSS puts it in its document (see the
+/// top of this module). A canvas that is not in a document is laid out as the root of what holds it.
+export function boxOf(canvas, innerWidth, innerHeight) {
+  const stamp = stampOf(canvas, innerWidth, innerHeight);
+  const kept = stamp !== null ? keptBoxes.get(canvas) : undefined;
+  let box;
+  if (kept !== undefined && sameStamp(kept.stamp, stamp)) {
+    box = kept.box;
+  } else {
+    box = withCascadePass(() => layOutCanvas(canvas, innerWidth, innerHeight));
+    if (stamp !== null) keptBoxes.set(canvas, { stamp, box });
+    else keptBoxes.delete(canvas);
+  }
+  return { left: box.left, top: box.top, width: box.width, height: box.height };
+}
+
+// A canvas's box as last laid out, with what it was laid out from. Engines ask for it every frame -- the canvas's
+// getBoundingClientRect() or clientWidth (Unity, Emscripten's canvas size, Phaser's scale manager), a press for the
+// element under it -- and a layout asks the cascade for some fifty properties of each element on the canvas's way.
+const keptBoxes = new WeakMap();
+const END_OF_ELEMENT = Symbol("end of element");
+
+// Everything the layout of `canvas` reads that can change: the cascade's version (which moves with the tree -- a node
+// moved, added or removed -- every attribute and the style sheets), the window (the size the layout is given, and the
+// window's own size and pixel ratio, which the style sheets' media queries read), the canvas's own size, and of each
+// element from the canvas up to the root its id and classes (which a page sets as properties) and its style's own
+// declarations, compared as they stand (a property set again is a plain write nothing sees) with their priorities'
+// generation. Null -- nothing kept --
+// for a canvas not in a document, where an element's style is not the adapter's (one whose unset properties may read
+// other than ""), or while a style sheet selects by more than an element's ancestors, id and classes (a sibling, a
+// state), which the cascade does not keep either.
+function stampOf(canvas, innerWidth, innerHeight) {
+  if (cascadesAreVolatile()) return null;
+  const stamp = [cascadeVersion(), stylePriorityGeneration(), innerWidth, innerHeight, globalThis.innerWidth,
+    globalThis.innerHeight, globalThis.devicePixelRatio, canvas.width, canvas.height];
+  const root = globalThis.document && globalThis.document.documentElement;
+  for (let node = canvas, depth = 0; node && depth < 256; node = node.parentNode, depth++) {
+    if (node.nodeType === 9) return stamp;
+    const style = node.style;
+    if (!(style instanceof CSSStyleDeclaration)) return null;
+    stamp.push(node.id, node.className);
+    for (const key of Object.keys(style)) stamp.push(key, style[key]);
+    stamp.push(END_OF_ELEMENT);
+    if (node === root) return stamp;
+  }
+  return null;
+}
+
+function sameStamp(a, b) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) return false;
+  return true;
+}
+
+function layOutCanvas(canvas, innerWidth, innerHeight) {
+  const rootElement = (() => { let node = canvas; while (node && node.parentNode && node.parentNode.nodeType !== 9) node = node.parentNode; return node; })();
+  const view = { width: innerWidth, height: innerHeight, rootFontSize: parseFloat(computedFont(rootElement).fontSize) || 16 };
+  const chain = chainOf(canvas, view);
+  if (!chain || chain.length === 0) return { left: 0, top: 0, width: 0, height: 0 };
+  return layOut(chain, view);
 }
 
 // An element's layout box, as the observers (resize-observer.js, intersection-observer.js) measure it: a canvas's is its

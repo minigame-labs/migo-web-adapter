@@ -71,6 +71,9 @@ const runHostFrame = (time) => {
 
 await import("../src/index.js");
 const { document } = globalThis;
+// The body's own 8 px margin, which places a canvas appended to it 8 px in as a browser does, is the layout's business
+// (canvas-layout.test.mjs): these pages have none, as a game's page sets `body { margin: 0 }`.
+document.body.style.margin = "0";
 const screen = globalThis.canvas;
 screen.width = 1170; screen.height = 2532;   // 390 x 844 CSS pixels at 3x
 
@@ -138,6 +141,7 @@ assert.notEqual(document.createElement("canvas"), screen);
 // ---- layout: margins, percentages, opacity, a hidden canvas, document order -----------------------------------------
 draws.length = 0;
 const hud = hostCanvas(); hud.width = 100; hud.height = 50;  // `new Canvas()`-made, intrinsic size: its own pixels
+hud.style.position = "absolute";                            // `top` places a positioned box only, as CSS has it
 hud.style.marginLeft = "10px"; hud.style.top = "5%"; hud.style.opacity = "0.5";
 document.body.appendChild(hud);
 const gone = hostCanvas(); gone.width = 10; gone.height = 10; gone.style.display = "none";
