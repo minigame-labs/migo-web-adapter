@@ -5,6 +5,8 @@
 // transparent would be opaque. A page's canvas, an element or an OffscreenCanvas, asks for both unless the page says
 // otherwise.
 
+import { setHidden } from "./hidden-fields.js";
+
 const WEBGL = /^(webgl|webgl2|experimental-webgl)$/;
 
 // WebGLContextAttributes' members (WebGL 1.0 5.2, with WebGL 2.0's and the WebXR and desynchronized additions).
@@ -31,8 +33,8 @@ function withPageDefaults(options) {
 export function installPageWebGLDefaults(canvas) {
   const hostGetContext = canvas.getContext;
   if (typeof hostGetContext !== "function") return;
-  canvas.getContext = function getContext(type, ...rest) {
+  setHidden(canvas, "getContext", function getContext(type, ...rest) {
     if (WEBGL.test(String(type))) rest[0] = withPageDefaults(rest[0]);
     return hostGetContext.call(this, type, ...rest);
-  };
+  });
 }
