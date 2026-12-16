@@ -91,6 +91,11 @@ if (desktop) {
     assert.deepEqual(order, [true, true, true]);
     assert.equal(reported.length, 1);
     assert.equal(window.event, undefined);
+    // A host object runs its listeners its own way (the runtime's canvas); what that throws leaves no current event.
+    const host = new EventTarget();
+    host._runListeners = () => { throw new Error("the host's listeners threw"); };
+    assert.throws(() => host.dispatchEvent(new Event("x")), /the host's listeners threw/);
+    assert.equal(window.event, undefined, "after a host's own listeners threw");
   });
 
   await check("portrait: orientation 0; landscape: 90 and one orientationchange", () => {
