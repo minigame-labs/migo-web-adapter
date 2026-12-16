@@ -1,0 +1,827 @@
+[
+ {
+  "name": "ua-body-margin",
+  "style": "",
+  "body": "<canvas width=\"300\" height=\"150\"></canvas>",
+  "rect": [
+   8,
+   8,
+   300,
+   150
+  ]
+ },
+ {
+  "name": "body-margin-0",
+  "style": "body{margin:0}",
+  "body": "<canvas width=\"300\" height=\"150\"></canvas>",
+  "rect": [
+   0,
+   0,
+   300,
+   150
+  ]
+ },
+ {
+  "name": "flex-center-100vh",
+  "style": "body{margin:0;display:flex;justify-content:center;align-items:center;height:100vh}",
+  "body": "<canvas width=\"480\" height=\"270\"></canvas>",
+  "rect": [
+   120,
+   505,
+   480,
+   270
+  ]
+ },
+ {
+  "name": "flex-center-min-100vh",
+  "style": "body{margin:0;display:flex;justify-content:center;align-items:center;min-height:100vh}",
+  "body": "<canvas width=\"480\" height=\"270\"></canvas>",
+  "rect": [
+   120,
+   505,
+   480,
+   270
+  ]
+ },
+ {
+  "name": "flex-center-pct-chain",
+  "style": "html,body{height:100%;margin:0}body{display:flex;justify-content:center;align-items:center}",
+  "body": "<canvas width=\"480\" height=\"270\"></canvas>",
+  "rect": [
+   120,
+   505,
+   480,
+   270
+  ]
+ },
+ {
+  "name": "section-pct-of-auto-body",
+  "style": "html{margin:0;padding:0}body{margin:0}section{width:100%;height:100%;display:flex;justify-content:center;align-items:center}canvas{display:block}",
+  "body": "<section><canvas width=\"480\" height=\"270\"></canvas></section>",
+  "rect": [
+   120,
+   0,
+   480,
+   270
+  ]
+ },
+ {
+  "name": "grid-place-items",
+  "style": "body{display:grid;place-items:center;height:100vh;margin:0}",
+  "body": "<canvas width=\"640\" height=\"360\"></canvas>",
+  "rect": [
+   40,
+   460,
+   640,
+   360
+  ]
+ },
+ {
+  "name": "grid-place-content",
+  "style": "body{display:grid;place-content:center;height:100vh;margin:0}",
+  "body": "<canvas width=\"640\" height=\"360\"></canvas>",
+  "rect": [
+   40,
+   460,
+   640,
+   360
+  ]
+ },
+ {
+  "name": "grid-normal-replaced-starts",
+  "style": "body{display:grid;height:100vh;margin:0}",
+  "body": "<canvas width=\"640\" height=\"360\"></canvas>",
+  "rect": [
+   0,
+   0,
+   640,
+   360
+  ]
+ },
+ {
+  "name": "grid-margin-auto",
+  "style": "body{display:grid;height:100vh;margin:0}canvas{margin:auto}",
+  "body": "<canvas width=\"640\" height=\"360\"></canvas>",
+  "rect": [
+   40,
+   460,
+   640,
+   360
+  ]
+ },
+ {
+  "name": "block-margin-auto",
+  "style": "body{margin:0}canvas{display:block;margin:0 auto}",
+  "body": "<canvas width=\"300\" height=\"150\"></canvas>",
+  "rect": [
+   210,
+   0,
+   300,
+   150
+  ]
+ },
+ {
+  "name": "block-margin-left-auto",
+  "style": "body{margin:0}canvas{display:block;margin-left:auto}",
+  "body": "<canvas width=\"300\" height=\"150\"></canvas>",
+  "rect": [
+   420,
+   0,
+   300,
+   150
+  ]
+ },
+ {
+  "name": "text-align-center",
+  "style": "body{text-align:center}",
+  "body": "<canvas width=\"300\" height=\"150\"></canvas>",
+  "rect": [
+   210,
+   8,
+   300,
+   150
+  ]
+ },
+ {
+  "name": "text-align-right-inherited",
+  "style": "body{text-align:right;margin:0}",
+  "body": "<div><canvas width=\"300\" height=\"150\"></canvas></div>",
+  "rect": [
+   420,
+   0,
+   300,
+   150
+  ]
+ },
+ {
+  "name": "center-element",
+  "style": "body{margin:0}",
+  "body": "<center><canvas width=\"300\" height=\"150\"></canvas></center>",
+  "rect": [
+   210,
+   0,
+   300,
+   150
+  ]
+ },
+ {
+  "name": "wrapper-flex-vw-vh",
+  "style": "body{margin:0}#w{display:flex;justify-content:center;align-items:center;width:100vw;height:100vh}",
+  "body": "<div id=\"w\"><canvas width=\"960\" height=\"600\" style=\"width:720px;height:450px\"></canvas></div>",
+  "rect": [
+   0,
+   415,
+   720,
+   450
+  ]
+ },
+ {
+  "name": "width-100pct-in-flex",
+  "style": "body{margin:0;display:flex;justify-content:center;align-items:center;height:100vh}canvas{width:100%}",
+  "body": "<canvas width=\"1280\" height=\"720\"></canvas>",
+  "rect": [
+   0,
+   437.5,
+   720,
+   405
+  ]
+ },
+ {
+  "name": "flex-stretch-auto-height",
+  "style": "body{margin:0;display:flex;justify-content:center;height:100vh}",
+  "body": "<canvas width=\"480\" height=\"270\"></canvas>",
+  "rect": [
+   -777.77,
+   0,
+   2275.55,
+   1280
+  ]
+ },
+ {
+  "name": "flex-column-center",
+  "style": "body{margin:0;display:flex;flex-direction:column;justify-content:center;align-items:center;height:100vh}",
+  "body": "<canvas width=\"480\" height=\"270\"></canvas>",
+  "rect": [
+   120,
+   505,
+   480,
+   270
+  ]
+ },
+ {
+  "name": "flex-column-stretch",
+  "style": "body{margin:0;display:flex;flex-direction:column;height:100vh}",
+  "body": "<canvas width=\"480\" height=\"270\"></canvas>",
+  "rect": [
+   0,
+   0,
+   720,
+   405
+  ]
+ },
+ {
+  "name": "flex-flow-shorthand",
+  "style": "body{margin:0;display:flex;flex-flow:column nowrap;justify-content:flex-end;align-items:center;height:100vh}",
+  "body": "<canvas width=\"480\" height=\"270\"></canvas>",
+  "rect": [
+   120,
+   1010,
+   480,
+   270
+  ]
+ },
+ {
+  "name": "absolute-translate",
+  "style": "body{margin:0}canvas{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}",
+  "body": "<canvas width=\"400\" height=\"300\"></canvas>",
+  "rect": [
+   160,
+   490,
+   400,
+   300
+  ]
+ },
+ {
+  "name": "absolute-inset-margin-auto",
+  "style": "body{margin:0}canvas{position:absolute;top:0;right:0;bottom:0;left:0;margin:auto}",
+  "body": "<canvas width=\"400\" height=\"300\"></canvas>",
+  "rect": [
+   160,
+   490,
+   400,
+   300
+  ]
+ },
+ {
+  "name": "absolute-right-bottom",
+  "style": "canvas{position:absolute;right:10px;bottom:20px}",
+  "body": "<canvas width=\"400\" height=\"300\"></canvas>",
+  "rect": [
+   310,
+   960,
+   400,
+   300
+  ]
+ },
+ {
+  "name": "absolute-in-relative",
+  "style": "body{margin:0}#w{position:relative;margin:50px;padding:10px;border:5px solid red}canvas{position:absolute;left:7px;top:3px}",
+  "body": "<div id=\"w\"><canvas width=\"100\" height=\"50\"></canvas></div>",
+  "rect": [
+   62,
+   58,
+   100,
+   50
+  ]
+ },
+ {
+  "name": "absolute-static-position",
+  "style": "body{margin:0}#w{margin-top:30px;padding-left:12px}canvas{position:absolute}",
+  "body": "<div id=\"w\"><canvas width=\"100\" height=\"50\"></canvas></div>",
+  "rect": [
+   12,
+   30,
+   100,
+   50
+  ]
+ },
+ {
+  "name": "fixed-left-top",
+  "style": "body{margin:0}#w{position:relative;left:100px;top:100px}canvas{position:fixed;left:5px;top:6px}",
+  "body": "<div id=\"w\"><canvas width=\"100\" height=\"50\"></canvas></div>",
+  "rect": [
+   5,
+   6,
+   100,
+   50
+  ]
+ },
+ {
+  "name": "relative-offset",
+  "style": "body{margin:0}canvas{display:block;position:relative;left:30px;top:-10px}",
+  "body": "<canvas width=\"100\" height=\"50\"></canvas>",
+  "rect": [
+   30,
+   -10,
+   100,
+   50
+  ]
+ },
+ {
+  "name": "static-left-ignored",
+  "style": "body{margin:0}canvas{display:block;left:30px;top:40px}",
+  "body": "<canvas width=\"100\" height=\"50\"></canvas>",
+  "rect": [
+   0,
+   0,
+   100,
+   50
+  ]
+ },
+ {
+  "name": "ancestor-translate-centre",
+  "style": "body{margin:0}#w{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}canvas{display:block}",
+  "body": "<div id=\"w\"><canvas width=\"400\" height=\"300\"></canvas></div>",
+  "rect": [
+   160,
+   490,
+   400,
+   300
+  ]
+ },
+ {
+  "name": "own-scale",
+  "style": "body{margin:0}canvas{display:block;transform:scale(2)}",
+  "body": "<canvas width=\"100\" height=\"50\"></canvas>",
+  "rect": [
+   -50,
+   -25,
+   200,
+   100
+  ]
+ },
+ {
+  "name": "own-scale-origin-0",
+  "style": "body{margin:0}canvas{display:block;transform:scale(2);transform-origin:0 0}",
+  "body": "<canvas width=\"100\" height=\"50\"></canvas>",
+  "rect": [
+   0,
+   0,
+   200,
+   100
+  ]
+ },
+ {
+  "name": "translate-then-scale",
+  "style": "body{margin:0}canvas{display:block;transform:translate(10px,20px) scale(0.5)}",
+  "body": "<canvas width=\"100\" height=\"50\"></canvas>",
+  "rect": [
+   35,
+   32.5,
+   50,
+   25
+  ]
+ },
+ {
+  "name": "canvas-border-padding",
+  "style": "body{margin:0}canvas{display:block;border:4px solid red;padding:6px}",
+  "body": "<canvas width=\"100\" height=\"50\"></canvas>",
+  "rect": [
+   10,
+   10,
+   100,
+   50
+  ]
+ },
+ {
+  "name": "canvas-border-box",
+  "style": "body{margin:0}canvas{display:block;box-sizing:border-box;width:200px;height:100px;border:4px solid red;padding:6px}",
+  "body": "<canvas width=\"100\" height=\"50\"></canvas>",
+  "rect": [
+   10,
+   10,
+   180,
+   80
+  ]
+ },
+ {
+  "name": "body-padding",
+  "style": "body{margin:0;padding:20px}",
+  "body": "<canvas width=\"300\" height=\"150\"></canvas>",
+  "rect": [
+   20,
+   20,
+   300,
+   150
+  ]
+ },
+ {
+  "name": "body-border-margin",
+  "style": "body{margin:10px;border:3px solid}",
+  "body": "<canvas width=\"300\" height=\"150\"></canvas>",
+  "rect": [
+   13,
+   13,
+   300,
+   150
+  ]
+ },
+ {
+  "name": "flex-item-margin-auto",
+  "style": "body{margin:0;display:flex;height:100vh}canvas{margin:auto}",
+  "body": "<canvas width=\"480\" height=\"270\"></canvas>",
+  "rect": [
+   120,
+   505,
+   480,
+   270
+  ]
+ },
+ {
+  "name": "nested-app-pct",
+  "style": "html{height:100%}body{height:100%;margin:0}#app{height:100%;display:flex;align-items:center;justify-content:center}",
+  "body": "<div id=\"app\"><canvas width=\"600\" height=\"400\"></canvas></div>",
+  "rect": [
+   60,
+   440,
+   600,
+   400
+  ]
+ },
+ {
+  "name": "css-size-in-flex",
+  "style": "body{margin:0;display:flex;justify-content:center;align-items:center;height:100vh}canvas{width:400px;height:300px}",
+  "body": "<canvas width=\"800\" height=\"600\"></canvas>",
+  "rect": [
+   160,
+   490,
+   400,
+   300
+  ]
+ },
+ {
+  "name": "inline-style-centred",
+  "style": "",
+  "body": "<div style=\"display:flex;justify-content:center;align-items:center;height:100vh\"><canvas width=\"320\" height=\"240\"></canvas></div>",
+  "rect": [
+   200,
+   528,
+   320,
+   240
+  ]
+ },
+ {
+  "name": "max-width-100",
+  "style": "body{margin:0;display:flex;justify-content:center;align-items:center;height:100vh}canvas{max-width:100%;max-height:100%}",
+  "body": "<canvas width=\"1600\" height=\"900\"></canvas>",
+  "rect": [
+   0,
+   437.5,
+   720,
+   405
+  ]
+ },
+ {
+  "name": "flex-end",
+  "style": "body{margin:0;display:flex;justify-content:flex-end;align-items:flex-end;height:100vh}",
+  "body": "<canvas width=\"300\" height=\"150\"></canvas>",
+  "rect": [
+   420,
+   1130,
+   300,
+   150
+  ]
+ },
+ {
+  "name": "display-block-in-body",
+  "style": "canvas{display:block}",
+  "body": "<canvas width=\"300\" height=\"150\"></canvas>",
+  "rect": [
+   8,
+   8,
+   300,
+   150
+  ]
+ },
+ {
+  "name": "margin-collapse-through-body",
+  "style": "body{margin:8px}#w{margin-top:20px}canvas{display:block}",
+  "body": "<div id=\"w\"><canvas width=\"100\" height=\"50\"></canvas></div>",
+  "rect": [
+   8,
+   20,
+   100,
+   50
+  ]
+ },
+ {
+  "name": "no-collapse-with-padding",
+  "style": "body{margin:8px;padding-top:1px}#w{margin-top:20px}canvas{display:block}",
+  "body": "<div id=\"w\"><canvas width=\"100\" height=\"50\"></canvas></div>",
+  "rect": [
+   8,
+   29,
+   100,
+   50
+  ]
+ },
+ {
+  "name": "vw-vh-size",
+  "style": "body{margin:0}canvas{display:block;width:100vw;height:100vh}",
+  "body": "<canvas width=\"300\" height=\"150\"></canvas>",
+  "rect": [
+   0,
+   0,
+   720,
+   1280
+  ]
+ },
+ {
+  "name": "pct-width-block",
+  "style": "body{margin:0}#w{width:50%;margin:0 auto}canvas{display:block;width:100%}",
+  "body": "<div id=\"w\"><canvas width=\"300\" height=\"150\"></canvas></div>",
+  "rect": [
+   180,
+   0,
+   360,
+   180
+  ]
+ },
+ {
+  "name": "height-only",
+  "style": "body{margin:0}canvas{display:block;height:300px}",
+  "body": "<canvas width=\"300\" height=\"150\"></canvas>",
+  "rect": [
+   0,
+   0,
+   600,
+   300
+  ]
+ },
+ {
+  "name": "em-margin",
+  "style": "body{margin:0;font-size:20px}canvas{display:block;margin:1em 2em}",
+  "body": "<canvas width=\"300\" height=\"150\"></canvas>",
+  "rect": [
+   40,
+   20,
+   300,
+   150
+  ]
+ },
+ {
+  "name": "rem-padding-flex",
+  "style": "html{font-size:10px}body{margin:0;display:flex;padding:2rem;height:100vh;box-sizing:border-box;justify-content:center;align-items:center}",
+  "body": "<canvas width=\"300\" height=\"150\"></canvas>",
+  "rect": [
+   210,
+   565,
+   300,
+   150
+  ]
+ },
+ {
+  "name": "display-contents-wrapper",
+  "style": "body{margin:0;display:flex;justify-content:center;align-items:center;height:100vh}#w{display:contents}",
+  "body": "<div id=\"w\"><canvas width=\"300\" height=\"150\"></canvas></div>",
+  "rect": [
+   210,
+   565,
+   300,
+   150
+  ]
+ },
+ {
+  "name": "inline-block-wrapper-centered",
+  "style": "body{margin:0;text-align:center}#w{display:inline-block;padding:10px}canvas{display:block}",
+  "body": "<div id=\"w\"><canvas width=\"300\" height=\"150\"></canvas></div>",
+  "rect": [
+   210,
+   10,
+   300,
+   150
+  ]
+ },
+ {
+  "name": "justify-space-around",
+  "style": "body{margin:0;display:flex;justify-content:space-around;align-items:flex-start;height:100vh}",
+  "body": "<canvas width=\"300\" height=\"150\"></canvas>",
+  "rect": [
+   210,
+   0,
+   300,
+   150
+  ]
+ },
+ {
+  "name": "row-reverse",
+  "style": "body{margin:0;display:flex;flex-direction:row-reverse;height:100vh;align-items:start}",
+  "body": "<canvas width=\"300\" height=\"150\"></canvas>",
+  "rect": [
+   420,
+   0,
+   300,
+   150
+  ]
+ },
+ {
+  "name": "align-self-override",
+  "style": "body{margin:0;display:flex;align-items:flex-start;height:100vh}canvas{align-self:flex-end}",
+  "body": "<canvas width=\"300\" height=\"150\"></canvas>",
+  "rect": [
+   0,
+   1130,
+   300,
+   150
+  ]
+ },
+ {
+  "name": "inline-in-div-line-box",
+  "style": "body{margin:0}#w{display:inline-flex;align-items:center;justify-content:center;width:720px;height:1280px}#i{background:red}",
+  "body": "<div id=\"w\"><div id=\"i\"><canvas width=\"300\" height=\"150\"></canvas></div></div>",
+  "rect": [
+   210,
+   563,
+   300,
+   150
+  ]
+ },
+ {
+  "name": "calc-width",
+  "style": "body{margin:0}#w{width:calc(50% + 40px);margin:0 auto}canvas{display:block;width:100%;height:auto}",
+  "body": "<div id=\"w\"><canvas width=\"400\" height=\"200\"></canvas></div>",
+  "rect": [
+   160,
+   0,
+   400,
+   200
+  ]
+ },
+ {
+  "name": "min-of-viewport",
+  "style": "body{margin:0}canvas{display:block;width:min(100vw, 56.25vh);height:auto;margin:auto}",
+  "body": "<canvas width=\"900\" height=\"1600\"></canvas>",
+  "rect": [
+   0,
+   0,
+   720,
+   1280
+  ]
+ },
+ {
+  "name": "clamp-width",
+  "style": "body{margin:0}canvas{display:block;width:clamp(200px, 50vw, 300px)}",
+  "body": "<canvas width=\"300\" height=\"150\"></canvas>",
+  "rect": [
+   0,
+   0,
+   300,
+   150
+  ]
+ },
+ {
+  "name": "calc-nested-sum",
+  "style": "body{margin:0}canvas{position:absolute;left:calc((100% - 300px) / 2);top:calc(50vh - (150px / 2))}",
+  "body": "<canvas width=\"300\" height=\"150\"></canvas>",
+  "rect": [
+   210,
+   565,
+   300,
+   150
+  ]
+ },
+ {
+  "name": "transform-calc-var",
+  "style": "html,body{margin:0;height:100%}body{--s:1.5}#w{position:absolute;left:50%;top:50%;width:400px;height:300px;transform-origin:0 0;transform:scale(calc(var(--s))) translate(-50%,-50%)}canvas{position:absolute;width:100%;height:100%}",
+  "body": "<div id=\"w\"><canvas width=\"400\" height=\"300\"></canvas></div>",
+  "rect": [
+   60,
+   415,
+   600,
+   450
+  ]
+ },
+ {
+  "name": "fill-available-height",
+  "style": "body{margin:0;position:fixed;width:100%;height:-webkit-fill-available}#w{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}",
+  "body": "<div id=\"w\"><canvas width=\"300\" height=\"150\"></canvas></div>",
+  "rect": [
+   210,
+   563,
+   300,
+   150
+  ]
+ },
+ {
+  "name": "flex-scroll-container-shrinks",
+  "style": "*{margin:0;box-sizing:border-box}body{display:flex;justify-content:center;align-items:center;height:100vh}#c{position:relative;width:800px;height:600px;overflow:hidden}canvas{display:block}",
+  "body": "<div id=\"c\"><canvas width=\"800\" height=\"600\"></canvas></div>",
+  "rect": [
+   0,
+   340,
+   800,
+   600
+  ]
+ },
+ {
+  "name": "root-auto-margins",
+  "style": "html,body{max-width:640px;margin:auto}canvas{display:block;margin:0 auto}",
+  "body": "<canvas width=\"640\" height=\"480\"></canvas>",
+  "rect": [
+   40,
+   0,
+   640,
+   480
+  ]
+ },
+ {
+  "name": "overflowing-line-starts",
+  "style": "body{text-align:center}",
+  "body": "<canvas width=\"800\" height=\"200\"></canvas>",
+  "rect": [
+   8,
+   8,
+   800,
+   200
+  ]
+ },
+ {
+  "name": "abs-negative-block-space",
+  "style": "body{margin:0}canvas{position:fixed;inset:50% 0 0 50%;width:144vmin;height:96vmin;margin:auto;transform:translate(-50%,-25%)}",
+  "body": "<canvas width=\"384\" height=\"256\"></canvas>",
+  "rect": [
+   -158.4,
+   441.61,
+   1036.8,
+   691.19
+  ]
+ },
+ {
+  "name": "aspect-ratio-box",
+  "style": "*{box-sizing:border-box}html,body{margin:0;height:100%}body{display:grid;place-items:center}#s{width:min(100vw, 160vh);aspect-ratio:8 / 5;position:relative;border:1px solid red}canvas{display:block;width:100%;height:100%}",
+  "body": "<div id=\"s\"><canvas width=\"320\" height=\"200\"></canvas></div>",
+  "rect": [
+   1,
+   416,
+   718,
+   448
+  ]
+ },
+ {
+  "name": "aspect-ratio-canvas",
+  "style": "body{margin:0}canvas{display:block;width:400px;aspect-ratio:1 / 1}",
+  "body": "<canvas width=\"300\" height=\"150\"></canvas>",
+  "rect": [
+   0,
+   0,
+   400,
+   400
+  ]
+ },
+ {
+  "name": "aspect-ratio-auto-canvas",
+  "style": "body{margin:0}canvas{display:block;width:400px;aspect-ratio:auto 1 / 1}",
+  "body": "<canvas width=\"300\" height=\"150\"></canvas>",
+  "rect": [
+   0,
+   0,
+   400,
+   200
+  ]
+ },
+ {
+  "name": "flex-replaced-shrinks-to-ratio",
+  "style": "body{display:flex;align-items:center;justify-content:center;height:98vh;width:98vw;overflow:hidden}canvas{width:812px;height:375px}",
+  "body": "<canvas width=\"256\" height=\"160\"></canvas>",
+  "rect": [
+   8,
+   447.69,
+   705.59,
+   375
+  ]
+ },
+ {
+  "name": "flex-replaced-min-explicit-zero",
+  "style": "body{margin:0;display:flex}canvas{width:1000px;min-width:0}",
+  "body": "<canvas width=\"300\" height=\"150\"></canvas>",
+  "rect": [
+   0,
+   0,
+   720,
+   360
+  ]
+ },
+ {
+  "name": "inline-style-margin-shorthand",
+  "style": "body{margin:0}",
+  "body": "<div style=\"margin:0 auto;width:400px\"><canvas width=\"300\" height=\"150\" style=\"display:block;margin:20px auto\"></canvas></div>",
+  "rect": [
+   210,
+   20,
+   300,
+   150
+  ]
+ },
+ {
+  "name": "invalid-transform-is-none",
+  "style": "body{margin:0}canvas{display:block;transform:scale(2) translate(10px)x}",
+  "body": "<canvas width=\"300\" height=\"150\"></canvas>",
+  "rect": [
+   0,
+   0,
+   300,
+   150
+  ]
+ },
+ {
+  "name": "flex-replaced-specified-suggestion",
+  "style": "body{margin:0;display:flex;width:150px}canvas{flex-basis:500px;width:200px}",
+  "body": "<canvas width=\"300\" height=\"150\"></canvas>",
+  "rect": [
+   0,
+   0,
+   200,
+   100
+  ]
+ }
+]

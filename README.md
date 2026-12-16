@@ -175,6 +175,10 @@ adapter's code would otherwise find first. (The ESM entry has no such protection
 | `addEventListener('compositionstart' / 'compositionupdate' / 'compositionend')` on `window`, `document` | `migo.onCompositionStart` / `onCompositionUpdate` / `onCompositionEnd` (IME) |
 | `document.hidden` / `addEventListener('visibilitychange')` | `migo.onShow` / `migo.onHide` |
 | `navigator.getGamepads()` | `migo.getGamepads()` — forwarded directly, so the returned pads keep their identity between frames |
+| `navigator.userActivation` | Whether the player has interacted with the page, as HTML has it: a trusted `touchend`, a `pointerup` that is not a mouse's, a `mousedown` or a mouse's `pointerdown`, or a `keydown` other than Escape activates it (a `touchstart` does not); `hasBeenActive` stays true, `isActive` lasts 5 seconds, as in Chromium |
+| `navigator.vibrate(pattern)` | `migo.vibrateShort` / `migo.vibrateLong`. As Chromium: false, vibrating nothing, until the page has been activated and while it is hidden; the pattern converted as WebIDL converts it, cut to 99 entries of at most 10 s; a call cancels the pattern running, all zeros only cancels. The platform has a short tick and a 400 ms buzz, not a vibration of any length: a pulse of 400 ms or more is buzzes back to back, a shorter one a tick (`light` under 30 ms, `medium` under 100 ms, else `heavy`); the pauses are kept |
+| `navigator.mediaDevices` | A device with no camera or microphone: `enumerateDevices()` is `[]`, `getUserMedia()` rejects with a `NotFoundError` (a request for neither audio nor video is a TypeError), `getSupportedConstraints()` names Media Capture's constraints. No media is captured |
+| `navigator.clipboard` | `writeText()` / `readText()` through `migo.setClipboardData` / `migo.getClipboardData`; a hidden page or a failing platform is a `NotAllowedError`. Not `read()` / `write()` of ClipboardItems |
 | `addEventListener('gamepadconnected' / 'gamepaddisconnected')` on `window` | `migo.onGamepadConnected` / `migo.onGamepadDisconnected` |
 
 ## Which canvas is shown

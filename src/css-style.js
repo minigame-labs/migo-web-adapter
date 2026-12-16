@@ -38,9 +38,17 @@ export function keyOf(name) {
 }
 
 /// The CSS name of an own property.
+// The names asked for are the properties CSS has, the cascade asking for each on every element a layout reads; kept, up to
+// a bound a page naming properties of its own cannot pass.
+const names = new Map();
 export function nameOf(key) {
   if (key.startsWith("--")) return key;
-  return key === "cssFloat" ? "float" : kebab(key);
+  let name = names.get(key);
+  if (name === undefined) {
+    name = key === "cssFloat" ? "float" : kebab(key);
+    if (names.size < 4096) names.set(key, name);
+  }
+  return name;
 }
 
 function declared(style) {
@@ -77,8 +85,14 @@ export function parseDeclarations(text) {
   return out;
 }
 
+// Moves when a declaration's priority may have changed (setProperty, removeProperty, cssText): what a style's own
+// properties, compared as they stand, do not show. The layout's kept boxes are stale then (layout.js).
+let priorityGeneration = 0;
+export const stylePriorityGeneration = () => priorityGeneration;
+
 export class CSSStyleDeclaration {
   setProperty(name, value, priority = "") {
+    priorityGeneration++;
     const key = keyOf(name);
     const text = value === null || value === undefined ? "" : String(value);
     if (text === "") { this.removeProperty(name); return; }
@@ -103,6 +117,7 @@ export class CSSStyleDeclaration {
   }
 
   removeProperty(name) {
+    priorityGeneration++;
     const key = keyOf(name);
     const previous = this.getPropertyValue(name);
     if (previous !== "") changed.add(this);
@@ -119,6 +134,7 @@ export class CSSStyleDeclaration {
   }
 
   set cssText(text) {
+    priorityGeneration++;
     changed.add(this);
     for (const key of Object.keys(this)) delete this[key];
     priorities.delete(this);

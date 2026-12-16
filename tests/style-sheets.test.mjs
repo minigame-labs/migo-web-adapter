@@ -220,7 +220,8 @@ const canvas = (props = {}) => {
   assert.equal(c.width, 20, "and still sized by its attributes");
   assert.equal(cascadedValue(c, "left"), "3px", "its style attribute is its style");
   const sheet = css(".wrap > .full { width: 50% }");
-  assert.equal(c.clientWidth, 195, "a sheet's rule matches it by its class, inside its parent");
+  // Half of what holds it: the body's content box, the 390 px window less the body's 8 px margins.
+  assert.equal(c.clientWidth, 187, "a sheet's rule matches it by its class, inside its parent");
   c.removeAttribute("class");
   assert.equal(c.className, "");
   assert.equal(c.clientWidth, 20);

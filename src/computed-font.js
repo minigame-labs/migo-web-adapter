@@ -8,7 +8,7 @@
 // What it does not do: weigh a shorthand against a longhand by the order they were written in (a longhand wins, as it
 // does when it is the later declaration, the common case), keep `oblique <angle>` as anything but "oblique", or resolve
 // the system font keywords (`font: caption`), which are left out so the font is the inherited one.
-import { cascadedValue } from "./style-sheets.js";
+import { cascadedValue, passCached } from "./style-sheets.js";
 
 const SIZE_KEYWORDS = { "xx-small": 9, "x-small": 10, small: 13, medium: 16, large: 18, "x-large": 24, "xx-large": 32, "xxx-large": 48 };
 const STRETCH_KEYWORDS = {
@@ -212,6 +212,10 @@ function stateOf(element, parent, rootSize) {
 
 /// The computed font properties of `element`, camel-cased as a computed style keeps them.
 export function computedFont(element) {
+  return passCached("font", element, computedFontAnew);
+}
+
+function computedFontAnew(element) {
   const chain = [];
   for (let node = element; node && typeof node === "object" && (node.nodeType === undefined || node.nodeType === 1); node = node.parentNode) chain.push(node);
   chain.reverse();

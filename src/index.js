@@ -13,6 +13,9 @@
 import * as bom from "./bom.js";
 import { getComputedStyle } from "./computed-style.js";
 import navigator from "./navigator.js";
+import { noteActivation, UserActivation } from "./user-activation.js";
+import { MediaDevices } from "./media-devices.js";
+import { Clipboard } from "./clipboard.js";
 import { installWindowEvent, installWindowOrientation } from "./window-attributes.js";
 import location, { history } from "./location.js";
 import { windowMembers } from "./window-members.js";
@@ -180,6 +183,8 @@ if (!globalThis.__migoWebAdapterInjected) {
 
   const _emit = (ev, target = canvas) => {
     markTrusted(ev);
+    // An activation-triggering input event activates the page before it is dispatched (user-activation.js).
+    noteActivation(ev);
     // The target, then its ancestors -- for a screen no one attached, <body> and <html>, where the page's hit test lands --
     // then the document and the window, as a browser's dispatch walks them: the events that bubble reach all of them.
     target.dispatchEvent && target.dispatchEvent(ev);
@@ -542,6 +547,7 @@ if (!globalThis.__migoWebAdapterInjected) {
     EventTarget, Event, UIEvent, Touch, TouchEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, CompositionEvent, DeviceMotionEvent, GamepadEvent,
     FocusEvent, InputEvent, SubmitEvent, PopStateEvent, HashChangeEvent,
     Image, Audio,
+    UserActivation, MediaDevices, Clipboard,
     XMLHttpRequest, WebSocket, FileReader,
     Storage, localStorage, sessionStorage,
     // window EventTarget surface (touch/resize/etc.). Games commonly do
