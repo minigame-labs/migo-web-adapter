@@ -184,10 +184,11 @@ assert.deepEqual(layers, [
   ["present", title.n, 0, 0, 200, 1170, 300, 0.5, false],
   ["present", hud.n, 1, 90, 80, 300, 200, 1, true],
 ], "every shown canvas a layer, lowest first");
-assert.deepEqual(draws, [["clear", 0, 0, 1170, 1688]], "the screen cleared, nothing drawn into it");
+assert.deepEqual(draws, [["clear", 0, 0, 1170, 1688], ["fill", 0, 0, 1170, 1688]],
+  "the screen painted with what a browser shows behind a page without a background, nothing drawn into it");
 frame();
 assert.deepEqual(draws, [], "and not again while its background and size are the same");
-document.documentElement.style.backgroundColor = "navy";
+document.documentElement.style.backgroundColor = "#000080";
 frame();
 assert.deepEqual(draws, [["clear", 0, 0, 1170, 1688], ["fill", 0, 0, 1170, 1688]], "a new background painted once");
 scene.width = 780;
