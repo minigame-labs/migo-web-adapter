@@ -100,11 +100,40 @@ function paintable(ctx, value) {
   return /^rgba\(.*,\s*0(?:\.0*)?\)$/.test(first) ? null : first;
 }
 
+// What a browser shows behind a page whose background does not cover the viewport: Chromium paints it white, or --
+// when the root's used color scheme is dark -- rgb(18, 18, 18), its dark `Canvas` colour.
+const LIGHT_VIEWPORT = "#ffffff";
+const DARK_VIEWPORT = "#121212";
+
+/// The root's used color scheme (CSS Color Adjustment 1): its `color-scheme`, or -- when that is `normal` -- the
+/// first `<meta name="color-scheme">` with a content, chosen against the scheme the page is told the user prefers,
+/// light (match-media.js). So `dark` and `only dark` are dark, and any list that names `light` is light. Only the
+/// root's counts: a `color-scheme` on the body does not change the viewport.
+function usedColorScheme(document) {
+  const root = document.documentElement;
+  let value = String(root ? cascadedValue(root, "colorScheme") : "").trim().toLowerCase();
+  if (value === "" || value === "normal") {
+    value = "";
+    const metas = typeof document.getElementsByTagName === "function" ? document.getElementsByTagName("meta") : [];
+    for (const meta of metas) {
+      if (String(meta.getAttribute("name") || "").trim().toLowerCase() !== "color-scheme") continue;
+      const content = String(meta.getAttribute("content") || "").trim().toLowerCase();
+      if (content !== "") { value = content; break; }
+    }
+  }
+  const words = value.split(/\s+/);
+  return words.includes("dark") && !words.includes("light") ? "dark" : "light";
+}
+
 /// What CSS paints behind everything (Backgrounds 3, "the canvas background"): the root element's background, or --
-/// when it has none -- the body's, propagated to the viewport.
-function rootBackground(ctx, document) {
+/// when it has none -- the body's, propagated to the viewport, over what the browser shows where that is not opaque
+/// (none at all, or a colour with alpha): the colours to fill the screen with, in order.
+function viewportFills(ctx, document) {
   const colour = (element) => element ? paintable(ctx, cascadedValue(element, "backgroundColor")) : null;
-  return colour(document.documentElement) || colour(document.body);
+  const background = colour(document.documentElement) || colour(document.body);
+  if (background && background.startsWith("#")) return [background];
+  const behind = usedColorScheme(document) === "dark" ? DARK_VIEWPORT : LIGHT_VIEWPORT;
+  return background ? [behind, background] : [behind];
 }
 
 // CSS `image-rendering`: whether a canvas drawn larger than its pixels is smoothed, or scaled by the nearest pixel
@@ -215,16 +244,16 @@ export function installDisplay(win, document) {
     // once it has been (the Khronos suite's buffer-offscreen-test, buffer-preserve-test and the pages that read a
     // canvas back after a composite). Without layers, they are drawn into the screen, below.
     if (shown.every((canvas) => typeof canvas._presentAsLayer === "function")) {
-      const background = rootBackground(ctx, document) || "";
-      const painted = `${background} ${screen.width}x${screen.height}`;
+      const fills = viewportFills(ctx, document);
+      const painted = `${fills.join(" ")} ${screen.width}x${screen.height}`;
       if (painted !== screenPainted) {
         screenPainted = painted;
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.globalCompositeOperation = "source-over";
         ctx.globalAlpha = 1;
         ctx.clearRect(0, 0, screen.width, screen.height);
-        if (background) {
-          ctx.fillStyle = background;
+        for (const fill of fills) {
+          ctx.fillStyle = fill;
           ctx.fillRect(0, 0, screen.width, screen.height);
         }
       }
@@ -242,9 +271,8 @@ export function installDisplay(win, document) {
     ctx.globalAlpha = 1;
     ctx.imageSmoothingEnabled = true;
     ctx.clearRect(0, 0, screen.width, screen.height);
-    const background = rootBackground(ctx, document);
-    if (background) {
-      ctx.fillStyle = background;
+    for (const fill of viewportFills(ctx, document)) {
+      ctx.fillStyle = fill;
       ctx.fillRect(0, 0, screen.width, screen.height);
     }
     for (const canvas of shown) {

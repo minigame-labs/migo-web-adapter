@@ -34,7 +34,8 @@ function hostCanvas() {
 
 // A colour as a 2D context keeps it: #rrggbb and a few names as #rrggbb, transparent as rgba(0, 0, 0, 0), anything
 // else left as the colour before it -- what a context does with a colour it cannot parse.
-const COLOURS = { black: "#000000", white: "#ffffff", navy: "#000080", "#123456": "#123456", "#654321": "#654321", transparent: "rgba(0, 0, 0, 0)" };
+const COLOURS = { black: "#000000", white: "#ffffff", navy: "#000080", "#000000": "#000000", "#ffffff": "#ffffff", "#121212": "#121212",
+  "#123456": "#123456", "#654321": "#654321", transparent: "rgba(0, 0, 0, 0)", "rgba(255, 0, 0, 0.5)": "rgba(255, 0, 0, 0.5)" };
 function recordingContext(canvas) {
   let fill = "#000000";
   return {
@@ -125,7 +126,8 @@ requestAnimationFrame(() => draws.push(["game frame"]));
 runHostFrame(80);
 assert.deepEqual(draws[0], ["game frame"], "the game draws first");
 assert.deepEqual(draws[1], ["clear", 0, 0, 1170, 2532]);
-assert.deepEqual(draws[2], ["draw", view.n, 0, 0, 780, 1688, 0, 0, 1170, 2532, 1],
+assert.deepEqual(draws[2], ["fill", "#ffffff", 0, 0, 1170, 2532], "over the white a browser shows behind a page");
+assert.deepEqual(draws[3], ["draw", view.n, 0, 0, 780, 1688, 0, 0, 1170, 2532, 1],
   "then the screen shows it in its CSS box, in screen pixels");
 assert.equal(screen._contextKind, "2d", "the screen is the page's: a 2D context composites into it");
 
@@ -164,10 +166,51 @@ assert.deepEqual(frameFills(98), ["#000080"], "the root's, which the body's does
 document.documentElement.style.backgroundColor = "transparent";
 assert.deepEqual(frameFills(99), ["#000000"], "a transparent root is no background: the body's again");
 document.body.style.backgroundColor = "not-a-colour";
-assert.deepEqual(frameFills(100), [], "a colour the context does not parse paints nothing");
+assert.deepEqual(frameFills(100), ["#ffffff"], "a colour the context does not parse is no background");
 document.documentElement.style.backgroundColor = "";
 document.body.style.backgroundColor = "";
-assert.deepEqual(frameFills(101), [], "and with neither, only the clear");
+assert.deepEqual(frameFills(101), ["#ffffff"], "with neither, what a browser shows behind a page: white");
+document.body.style.backgroundColor = "rgba(255, 0, 0, 0.5)";
+assert.deepEqual(frameFills(102), ["#ffffff", "rgba(255, 0, 0, 0.5)"], "a background with alpha over that white");
+
+// ---- behind the page: Chromium's white, or its dark Canvas colour when the root's used color scheme is dark --------
+document.body.style.backgroundColor = "";
+const root = document.documentElement;
+root.style.colorScheme = "dark";
+assert.deepEqual(frameFills(103), ["#121212"], "color-scheme: dark on the root");
+root.style.colorScheme = "only dark";
+assert.deepEqual(frameFills(104), ["#121212"], "only dark");
+root.style.colorScheme = "light dark";
+assert.deepEqual(frameFills(105), ["#ffffff"], "light dark: the page is told the user prefers light");
+root.style.colorScheme = "dark";
+document.body.style.backgroundColor = "rgba(255, 0, 0, 0.5)";
+assert.deepEqual(frameFills(106), ["#121212", "rgba(255, 0, 0, 0.5)"], "a background with alpha over the dark colour");
+document.body.style.backgroundColor = "#123456";
+assert.deepEqual(frameFills(107), ["#123456"], "an opaque background alone");
+document.body.style.backgroundColor = "";
+root.style.colorScheme = "";
+document.body.style.colorScheme = "dark";
+assert.deepEqual(frameFills(108), ["#ffffff"], "the body's color-scheme does not change the viewport");
+document.body.style.colorScheme = "";
+const meta = (content) => {
+  const element = document.createElement("meta");
+  element.setAttribute("name", "color-scheme");
+  if (content !== null) element.setAttribute("content", content);
+  document.head.appendChild(element);
+  return element;
+};
+const empty = meta("");
+const dark = meta("dark");
+assert.deepEqual(frameFills(109), ["#121212"], "the first <meta name=color-scheme> with a content");
+const later = meta("light");
+assert.deepEqual(frameFills(110), ["#121212"], "and not a later one");
+root.style.colorScheme = "light";
+assert.deepEqual(frameFills(111), ["#ffffff"], "the root's color-scheme over the meta");
+root.style.colorScheme = "normal";
+assert.deepEqual(frameFills(112), ["#121212"], "normal leaves it to the meta");
+root.style.colorScheme = "";
+for (const element of [empty, dark, later]) document.head.removeChild(element);
+assert.deepEqual(frameFills(113), ["#ffffff"], "the metas gone: white again");
 
 // ---- the page's own `canvas` global: Unity's default template, `var canvas = document.querySelector(...)` ------------
 // A classic script's top-level `var` is a property of the global object, so the page replaces window.canvas with its
