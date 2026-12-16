@@ -34,7 +34,8 @@
 // Laid out against Chromium 159, the canvases of 400 js13k games (a sample of every seventh, 344 canvases in no-quirks
 // pages) land where Chromium puts them, but for those a box beside their ancestors moves: a heading above, a sibling in
 // a column flexbox.
-import { cascadedValue } from "./style-sheets.js";
+import { cascadedValue, cascadesAreVolatile, cascadeVersion, withCascadePass } from "./style-sheets.js";
+import { CSSStyleDeclaration, stylePriorityGeneration } from "./css-style.js";
 import { computedFont } from "./computed-font.js";
 
 const NUMBER = String.raw`([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)`;
@@ -1031,6 +1032,58 @@ function originOf(s, width, height, view) {
 /// Where `canvas` is laid out, in CSS pixels of the window: its content box, where CSS puts it in its document (see the
 /// top of this module). A canvas that is not in a document is laid out as the root of what holds it.
 export function boxOf(canvas, innerWidth, innerHeight) {
+  const stamp = stampOf(canvas, innerWidth, innerHeight);
+  const kept = stamp !== null ? keptBoxes.get(canvas) : undefined;
+  let box;
+  if (kept !== undefined && sameStamp(kept.stamp, stamp)) {
+    box = kept.box;
+  } else {
+    box = withCascadePass(() => layOutCanvas(canvas, innerWidth, innerHeight));
+    if (stamp !== null) keptBoxes.set(canvas, { stamp, box });
+    else keptBoxes.delete(canvas);
+  }
+  return { left: box.left, top: box.top, width: box.width, height: box.height };
+}
+
+// A canvas's box as last laid out, with what it was laid out from. Engines ask for it every frame -- the canvas's
+// getBoundingClientRect() or clientWidth (Unity, Emscripten's canvas size, Phaser's scale manager), a press for the
+// element under it -- and a layout asks the cascade for some fifty properties of each element on the canvas's way.
+const keptBoxes = new WeakMap();
+const END_OF_ELEMENT = Symbol("end of element");
+
+// Everything the layout of `canvas` reads that can change: the cascade's version (which moves with the tree -- a node
+// moved, added or removed -- every attribute and the style sheets), the window (the size the layout is given, and the
+// window's own size and pixel ratio, which the style sheets' media queries read), the canvas's own size, and of each
+// element from the canvas up to the root its id and classes (which a page sets as properties) and its style's own
+// declarations, compared as they stand (a property set again is a plain write nothing sees) with their priorities'
+// generation. Null -- nothing kept --
+// for a canvas not in a document, where an element's style is not the adapter's (one whose unset properties may read
+// other than ""), or while a style sheet selects by more than an element's ancestors, id and classes (a sibling, a
+// state), which the cascade does not keep either.
+function stampOf(canvas, innerWidth, innerHeight) {
+  if (cascadesAreVolatile()) return null;
+  const stamp = [cascadeVersion(), stylePriorityGeneration(), innerWidth, innerHeight, globalThis.innerWidth,
+    globalThis.innerHeight, globalThis.devicePixelRatio, canvas.width, canvas.height];
+  const root = globalThis.document && globalThis.document.documentElement;
+  for (let node = canvas, depth = 0; node && depth < 256; node = node.parentNode, depth++) {
+    if (node.nodeType === 9) return stamp;
+    const style = node.style;
+    if (!(style instanceof CSSStyleDeclaration)) return null;
+    stamp.push(node.id, node.className);
+    for (const key of Object.keys(style)) stamp.push(key, style[key]);
+    stamp.push(END_OF_ELEMENT);
+    if (node === root) return stamp;
+  }
+  return null;
+}
+
+function sameStamp(a, b) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) return false;
+  return true;
+}
+
+function layOutCanvas(canvas, innerWidth, innerHeight) {
   const rootElement = (() => { let node = canvas; while (node && node.parentNode && node.parentNode.nodeType !== 9) node = node.parentNode; return node; })();
   const view = { width: innerWidth, height: innerHeight, rootFontSize: parseFloat(computedFont(rootElement).fontSize) || 16 };
   const chain = chainOf(canvas, view);

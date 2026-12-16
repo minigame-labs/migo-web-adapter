@@ -33,7 +33,7 @@
 // such a face is CSS-connected, and `document.fonts.delete` and `clear` leave it alone.
 
 import { isVolatile, matchesSelectorChain } from "./query.js";
-import { keyOf, nameOf, parseDeclarations } from "./css-style.js";
+import { CSSStyleDeclaration, keyOf, nameOf, parseDeclarations } from "./css-style.js";
 import {
   CSSFontFaceRule, CSSMediaRule, CSSStyleRule, StyleSheetList, adoptedSheets, onStyleSheetEdit,
   ownedSheet, splitTopLevel,
@@ -45,6 +45,9 @@ import { documentBaseURI } from "./origin.js";
 // and with it every cached cascade is stale. An element's own id and classes, which a page sets as properties, are
 // part of each cascade's key instead (signatureOf).
 let version = 0;
+
+/// The version the cascade is at: it moves with the tree, an attribute or a style sheet's text.
+export const cascadeVersion = () => version;
 
 export function styleSheetsChanged() {
   version++;
@@ -256,7 +259,7 @@ const cascades = new WeakMap();   // element -> { key, normal, important }
 // Whether a rule of the applied sheets selects by more than a kept cascade's key holds (query.js isVolatile): then no
 // cascade is kept. Asked once a version.
 let volatility = { version: -1, volatile: false };
-function cascadesAreVolatile() {
+export function cascadesAreVolatile() {
   if (volatility.version !== version) {
     const volatile = appliedSheets().some((sheet) => rulesOf(sheet).some((rule) => rule.selectors.some(({ chain }) => isVolatile(chain))));
     volatility = { version, volatile };
@@ -268,6 +271,55 @@ function cascadesAreVolatile() {
 /// each the winner of the cascade among them.
 function declaredFor(element) {
   if (!element || typeof element !== "object") return NOTHING;
+  // Within a pass that reads and does not change the document (withCascadePass), an element's cascade is found once.
+  return pass !== null ? passCached("cascade", element, declaredAnew) : declaredAnew(element);
+}
+
+// What the pass under way has found, by kind and then by object, or null outside one.
+let pass = null;
+
+/// Runs `read` -- which reads the document's styles and changes nothing (a layout) -- finding what it asks of each
+/// element once: a layout asks for some fifty properties of every element on its way, and each asked anew walked the
+/// element's ancestors for the key of its kept cascade, read its style a property at a time and found its font from the
+/// root down.
+export function withCascadePass(read) {
+  if (pass !== null) return read();
+  pass = new Map();
+  try {
+    return read();
+  } finally {
+    pass = null;
+  }
+}
+
+/// `compute(object)`, found once in the pass under way (withCascadePass) for each `kind` of question and object; every
+/// time outside one.
+export function passCached(kind, object, compute) {
+  if (pass === null) return compute(object);
+  let table = pass.get(kind);
+  if (table === undefined) pass.set(kind, (table = new Map()));
+  let value = table.get(object);
+  if (value === undefined && !table.has(object)) {
+    value = compute(object);
+    table.set(object, value);
+  }
+  return value;
+}
+
+// An adapter style's own declarations: its set properties are its own, an unset one is the prototype's "".
+function ownDeclarations(style) {
+  const own = new Map();
+  for (const key of Object.keys(style)) own.set(key, style[key]);
+  return own;
+}
+
+// A property of an element's style, as the style answers it; in a pass, an adapter style read once.
+function styleValue(style, key) {
+  if (pass === null || !(style instanceof CSSStyleDeclaration)) return style[key];
+  return passCached("style", style, ownDeclarations).get(key);
+}
+
+function declaredAnew(element) {
   const signature = signatureOf(element);
   if (signature === null) return NOTHING;
   const key = `${version}|${viewport()}|${signature}`;
@@ -316,21 +368,22 @@ const SIDE_OF = {
 
 /// An element's own value for `key` from its style attribute: the longhand, else its part of the shorthand the style
 /// was given -- `element.style.margin = "0"` sets every side's margin, as a style sheet's `margin: 0` does.
+// The name its priority is asked by is the longhand's, or the shorthand's when the value is the shorthand's part.
 function ownValue(style, key) {
-  const own = style[key];
-  if ((typeof own === "string" && own !== "") || typeof own === "number" || !(key in SIDE_OF)) return { value: own, name: nameOf(key) };
+  const own = styleValue(style, key);
+  if ((typeof own === "string" && own !== "") || typeof own === "number" || !(key in SIDE_OF)) return { value: own, name: null };
   const [shorthand, index] = SIDE_OF[key];
-  const whole = style[shorthand];
-  if (typeof whole !== "string" || whole.trim() === "") return { value: own, name: nameOf(key) };
+  const whole = styleValue(style, shorthand);
+  if (typeof whole !== "string" || whole.trim() === "") return { value: own, name: null };
   const [top, right = top, bottom = top, left = right] = splitTopLevel(whole, " ");
   return { value: [top, right, bottom, left][index], name: shorthand };
 }
 
 function specified(element, key) {
   const style = element && element.style;
-  const { value: own, name } = style ? ownValue(style, key) : { value: undefined, name: "" };
+  const { value: own, name } = style ? ownValue(style, key) : { value: undefined, name: null };
   const hasOwn = (typeof own === "string" && own !== "") || typeof own === "number";
-  if (hasOwn && typeof style.getPropertyPriority === "function" && style.getPropertyPriority(name) === "important") return own;
+  if (hasOwn && typeof style.getPropertyPriority === "function" && style.getPropertyPriority(name ?? nameOf(key)) === "important") return own;
   const declared = declaredFor(element);
   if (declared.important.has(key)) return declared.important.get(key);
   if (hasOwn) return own;
