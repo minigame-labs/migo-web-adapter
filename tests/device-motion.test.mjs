@@ -85,6 +85,10 @@ await check("an accelerometer reading is an event, in m/s^2, rounded as Chromium
   assert.equal(e.bubbles, false);
   assert.equal(e.cancelable, false);
   assert.deepEqual(values(e), { a: [null, null, null], g: [1, -2.3000000000000003, 9.8], r: [null, null, null], interval: 20 });
+  // -9.75 is 97.5 tenths: a half, which std::round takes away from zero (Math.round would make it -9.7).
+  send("Accelerometer", 0, -9.75 / G, 1);
+  assert.equal(seen[1].accelerationIncludingGravity.y, -9.8);
+  seen.pop();
 });
 
 await check("the gyroscope's last reading goes with the next accelerometer reading, in degrees a second", () => {
