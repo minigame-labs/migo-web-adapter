@@ -155,6 +155,8 @@ adapter's code would otherwise find first. (The ESM entry has no such protection
 | Browser API | migo runtime call |
 |---|---|
 | `window.innerWidth` / `screen.width` / `devicePixelRatio` | `migo.getWindowInfo()` (one-shot snapshot at adapter load; assignment persists, host resize does NOT overwrite — see "BOM semantics" below) |
+| `window.event` | The event whose listeners are running (DOM's current event), for handlers that take no argument; `undefined` outside a dispatch, the inner event during a nested one. Assigning it replaces it, as Chromium's [Replaceable] does |
+| `window.orientation` / `orientationchange` | On a phone or tablet, as Chromium on Android: `screen.orientation.angle` (-90 for 270), and the window's `orientationchange` when it changes. Absent on a desktop, as in desktop Chromium. Assigning it replaces it |
 | `navigator.userAgent` / `navigator.platform` | derived from `migo.getSystemInfoSync()` |
 | `document.createElement('canvas')` / `new Canvas()` | `migo.createCanvas()` |
 | `document.createElement('img')` / `new Image()` | `migo.createImage()` |
