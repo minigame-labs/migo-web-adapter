@@ -17,6 +17,7 @@ import { noteActivation, UserActivation } from "./user-activation.js";
 import { MediaDevices } from "./media-devices.js";
 import { Clipboard } from "./clipboard.js";
 import { installWindowEvent, installWindowOrientation } from "./window-attributes.js";
+import { installDeviceMotion } from "./device-motion.js";
 import location, { history } from "./location.js";
 import { windowMembers } from "./window-members.js";
 import { htmlInterfaces } from "./html-interfaces.js";
@@ -30,7 +31,7 @@ import { CharacterData, Comment, Text } from "./character-data.js";
 import { HTMLFormElement, HTMLInputElement, HTMLTextAreaElement } from "./text-control.js";
 import EventTarget, { runEventHandler, setWindowTarget } from "./event-target.js";
 import { markTrusted } from "./event-state.js";
-import { Event, UIEvent, TouchEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, CompositionEvent, DeviceMotionEvent, ProgressEvent, CustomEvent, ErrorEvent, FocusEvent, InputEvent, SubmitEvent, keyCharCode } from "./events.js";
+import { Event, UIEvent, TouchEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, CompositionEvent, DeviceMotionEvent, DeviceOrientationEvent, ProgressEvent, CustomEvent, ErrorEvent, FocusEvent, InputEvent, SubmitEvent, keyCharCode } from "./events.js";
 import { MessageChannel, MessagePort, MessageEvent } from "./message-channel.js";
 import { OffscreenCanvas } from "./offscreen-canvas.js";
 import { GamepadEvent, connectGamepadEvents } from "./gamepad.js";
@@ -125,6 +126,8 @@ if (!globalThis.__migoWebAdapterInjected) {
   //    document AND window, so games listen on any of the three. Migo's
   //    globalThis has no native EventTarget, so back `window` with our own.
   const _winTarget = new EventTarget();
+  // The window's device motion events (device-motion.js), told when its listeners change; installed with the globals.
+  let motion = { listenersChanged() {} };
   // It stands for the global object in a dispatch: the target, the current target and the `this` of a listener are the window.
   _winTarget._eventSelf = globalThis;
   // Its `on<type>` properties run with its listeners (event-target.js).
@@ -544,7 +547,7 @@ if (!globalThis.__migoWebAdapterInjected) {
     HTMLFormElement,
     ...htmlInterfaces(),
     SVGElement, SVGTextContentElement,
-    EventTarget, Event, UIEvent, Touch, TouchEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, CompositionEvent, DeviceMotionEvent, GamepadEvent,
+    EventTarget, Event, UIEvent, Touch, TouchEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, CompositionEvent, DeviceMotionEvent, DeviceOrientationEvent, GamepadEvent,
     FocusEvent, InputEvent, SubmitEvent, PopStateEvent, HashChangeEvent,
     Image, Audio,
     UserActivation, MediaDevices, Clipboard,
@@ -552,8 +555,8 @@ if (!globalThis.__migoWebAdapterInjected) {
     Storage, localStorage, sessionStorage,
     // window EventTarget surface (touch/resize/etc.). Games commonly do
     // `window.addEventListener('touchstart', ...)`.
-    addEventListener: (type, listener, opts) => _winTarget.addEventListener(type, listener, opts),
-    removeEventListener: (type, listener, opts) => _winTarget.removeEventListener(type, listener, opts),
+    addEventListener: (type, listener, opts) => { _winTarget.addEventListener(type, listener, opts); motion.listenersChanged(String(type)); },
+    removeEventListener: (type, listener, opts) => { _winTarget.removeEventListener(type, listener, opts); motion.listenersChanged(String(type)); },
     dispatchEvent: (event) => _winTarget.dispatchEvent(event),
   };
 
@@ -662,6 +665,8 @@ if (!globalThis.__migoWebAdapterInjected) {
   // `window.event`, and `window.orientation` with its `orientationchange` (window-attributes.js).
   installWindowEvent(globalThis);
   installWindowOrientation(globalThis, bom.screen);
+  // The device's motion: `devicemotion` from its accelerometer and gyroscope while the window listens (device-motion.js).
+  motion = installDeviceMotion(globalThis, _winTarget);
   // An element with an id is a property of the window: `<canvas id=c1>` is the identifier `c1` (named-properties.js).
   // Not "GameCanvas", which document.getElementById answers for the screen as a convenience, not as a browser does.
   installNamedProperties(globalThis, (name) => (name === "GameCanvas" ? null : document.getElementById(name)));
