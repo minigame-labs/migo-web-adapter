@@ -1,0 +1,44 @@
+// A canvas is laid out where CSS puts it in its document, inside each of its ancestors (src/layout.js). Each case of
+// fixtures/canvas-layout-chromium.json is a page -- a style sheet and a body -- with the box Chromium 159 gives its canvas
+// in a 720 x 1280 window (headless, device pixel ratio 1, no-quirks mode): the canvas's content box, in CSS pixels of the
+// window, transformed. The adapter lays each page out and must find the same box. Six and Seven (js13k 2026), a canvas
+// centred by its body's flexbox, was drawn at the window's corner.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+
+const hostCanvas = () => ({ width: 0, height: 0, style: {}, getContext: () => ({}), toDataURL: () => "data:," });
+globalThis.migo = {
+  getWindowInfo: () => ({ windowWidth: 720, windowHeight: 1280, screenWidth: 720, screenHeight: 1280, pixelRatio: 1 }),
+  getSystemInfoSync: () => ({ platform: "android", system: "x", language: "en", version: "1", screenWidth: 720, screenHeight: 1280, pixelRatio: 1 }),
+  onWindowResize: () => {},
+  createImage: () => ({}), createCanvas: hostCanvas,
+  onTouchStart: () => {}, onTouchMove: () => {}, onTouchEnd: () => {}, onTouchCancel: () => {},
+};
+globalThis.requestAnimationFrame = () => 1;
+globalThis.cancelAnimationFrame = () => {};
+await import("../src/index.js");
+const { boxOf } = await import("../src/layout.js");
+const { document } = globalThis;
+
+const cases = JSON.parse(fs.readFileSync(new URL("./fixtures/canvas-layout-chromium.json", import.meta.url), "utf8"));
+let failed = 0;
+for (const { name, style, body, rect } of cases) {
+  for (const old of [...document.head.childNodes]) if (old.tagName === "STYLE") document.head.removeChild(old);
+  for (const old of [...document.body.childNodes]) document.body.removeChild(old);
+  const sheet = document.createElement("style");
+  sheet.textContent = style;
+  document.head.appendChild(sheet);
+  document.body.insertAdjacentHTML("beforeend", body);
+  const canvas = document.body.querySelector("canvas");
+  const box = boxOf(canvas, 720, 1280);
+  const got = [box.left, box.top, box.width, box.height].map((v) => Math.round(v * 100) / 100);
+  const close = got.every((v, i) => Math.abs(v - rect[i]) <= 0.5);
+  if (!close) {
+    failed++;
+    console.log(`FAIL ${name}: Chromium ${JSON.stringify(rect)}, the adapter ${JSON.stringify(got)}`);
+  } else {
+    console.log(`ok   ${name}`);
+  }
+}
+assert.equal(failed, 0, `${failed} of ${cases.length} pages laid out otherwise than Chromium`);
+console.log("canvas-layout tests: all passed");
