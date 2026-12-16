@@ -181,7 +181,7 @@ test("setAttributeNS throws what the DOM says: NamespaceError for a prefix witho
     assert.throws(() => el.setAttributeNS(XLINK, bad, "x"), kind("InvalidCharacterError"), JSON.stringify(bad));
   }
   // What DOM's name rules take since 2025, as Chromium 159 does: the prefix is what comes before the first ":".
-  for (const [name, prefix, local] of [["1:2", "1", "2"], ["a:b:c", "a", "b:c"], ["a<:b", "a<", "b"], ["-a", null, "-a"], ["\u00e9:\u00e9", "\u00e9", "\u00e9"]]) {
+  for (const [name, prefix, local] of [["1:2", "1", "2"], ["a:b:c", "a", "b:c"], ["a<:b", "a<", "b"], ["a:b<c", "a", "b<c"], ["-a", null, "-a"], ["\u00e9:\u00e9", "\u00e9", "\u00e9"]]) {
     el.setAttributeNS("urn:x", name, "v");
     const attr = el.getAttributeNode(name);
     assert.deepEqual([attr.prefix, attr.localName, attr.namespaceURI], [prefix, local, "urn:x"], name);

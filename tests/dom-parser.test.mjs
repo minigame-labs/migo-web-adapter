@@ -180,6 +180,8 @@ assert.equal(parse("<a/>", "application/xml").contentType, "application/xml");
   g.setAttribute("x", "1");
   assert.equal(attrs.length, 5, "the map is live");
   const x = g.getAttributeNode("x");
+  x.value = 7;
+  assert.equal(g.getAttribute("x"), "7", "a value is a string");
   x.value = "9";
   assert.deepEqual([g.getAttribute("x"), x.nodeValue, x.textContent], ["9", "9", "9"]);
   g.setAttribute("p:q", "1");
@@ -189,7 +191,7 @@ assert.equal(parse("<a/>", "application/xml").contentType, "application/xml");
   const title = g.getAttributeNodeNS(XLINK, "title");
   assert.deepEqual([title.name, title.prefix, g.getAttributeNS(XLINK, "title"), g.hasAttributeNS(XLINK, "title")], ["xlink:title", "xlink", "t", true]);
   g.setAttributeNS(XLINK, "other:title", "u");
-  assert.deepEqual([g.getAttributeNode("xlink:title").value, g.getAttributeNode("other:title")], ["u", null], "the prefix it had");
+  assert.deepEqual([g.getAttributeNode("xlink:title").value, g.getAttributeNode("xlink:title").prefix, g.getAttributeNode("other:title")], ["u", "xlink", null], "the prefix it had");
   for (const bad of ["", "a b", "a/b", "a=b", "a>b", "a\0"]) {
     assert.throws(() => g.setAttribute(bad, "v"), (e) => e.name === "InvalidCharacterError", JSON.stringify(bad));
   }
@@ -197,7 +199,7 @@ assert.equal(parse("<a/>", "application/xml").contentType, "application/xml");
   const nsError = [[null, "a:b"], ["urn:x", "xmlns"], ["urn:x", "xml:a"], ["http://www.w3.org/2000/xmlns/", "a"]];
   for (const [ns, name] of nsError) assert.throws(() => g.setAttributeNS(ns, name, "v"), (e) => e.name === "NamespaceError", name);
   for (const name of [":a", "a:"]) assert.throws(() => g.setAttributeNS("urn:x", name, "v"), (e) => e.name === "InvalidCharacterError", name);
-  assert.deepEqual([g.toggleAttribute("hidden"), g.toggleAttribute("hidden"), g.toggleAttribute("hidden", 1), g.toggleAttribute("hidden", true)], [true, false, true, true]);
+  assert.deepEqual([g.toggleAttribute("hidden"), g.toggleAttribute("hidden"), g.toggleAttribute("hidden", 0), g.toggleAttribute("hidden", 1), g.toggleAttribute("hidden", "yes")], [true, false, false, true, true], "force is a boolean");
   g.removeAttribute("transform");
   g.removeAttribute("missing");
   g.removeAttributeNS(XLINK, "title");
