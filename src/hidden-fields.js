@@ -13,15 +13,8 @@ export function setHidden(object, key, value) {
   Object.defineProperty(object, key, { value, writable: true, configurable: true, enumerable: false });
 }
 
-// Each of `fields` (name -> initial value) declared on `object`, non-enumerable: one it has already as an enumerable
-// property of its own keeps its value and is hidden; one it has through its prototype, or hidden already, is left alone.
+// Each of `fields` (name -> initial value) that `object` does not have yet declared on it, non-enumerable. One it has --
+// its own, or through its prototype -- is left as it is.
 export function declareHidden(object, fields) {
-  for (const [key, value] of Object.entries(fields)) {
-    const own = Object.getOwnPropertyDescriptor(object, key);
-    if (own) {
-      if (own.enumerable && own.configurable) Object.defineProperty(object, key, { ...own, enumerable: false });
-    } else if (!(key in object)) {
-      setHidden(object, key, value);
-    }
-  }
+  for (const [key, value] of Object.entries(fields)) if (!(key in object)) setHidden(object, key, value);
 }
