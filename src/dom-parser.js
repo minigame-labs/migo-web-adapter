@@ -7,10 +7,19 @@
 //
 // What it builds is the DOM a script reads an XML file with: a document with `documentElement` and `childNodes`; elements with
 // `nodeName`, `localName`, `namespaceURI`, `attributes` (array-like, `name` / `value`), `getAttribute`, `childNodes`, the sibling and
-// parent links, `textContent`, `getElementsByTagName`; text, CDATA, comment and processing-instruction nodes. Not built: the
-// DOCTYPE node (read and dropped), entity declarations (an entity other than the five and the numeric ones is a parse error), and
-// anything that mutates the tree. A document that is not well-formed answers, as Chrome and Firefox do, a document whose root is a
-// <parsererror> element carrying the message, not an exception: callers test for it by tag name.
+// parent links, `textContent`, `getElementsByTagName`; text, CDATA, comment and processing-instruction nodes. An element's
+// attributes can be set and removed (setAttribute, setAttributeNS, removeAttribute, removeAttributeNS, removeAttributeNode,
+// toggleAttribute), as DOM has it for an element of an XML document -- names kept as given, never lower-cased -- and the
+// serializer writes what they are now: They Took My Cat (js13k 2026) animates an SVG it parsed by setting each part's
+// `transform` and serializing the document into an image, frame by frame, and "e.setAttribute is not a function" stopped it.
+// Not built: the DOCTYPE node (read and dropped), entity declarations (an entity other than the five and the numeric ones is a
+// parse error), changes to the tree itself (appendChild and the rest), and the serializer's namespace fix-up (an attribute set
+// in a namespace no ancestor declares is written without the declaration). A document that is not well-formed answers, as
+// Chrome and Firefox do, a document whose root is a <parsererror> element carrying the message, not an exception: callers
+// test for it by tag name.
+
+import DOMException from "./dom-exception.js";
+import { isValidAttributeLocalName, validateAndExtract } from "./attributes.js";
 
 const ELEMENT = 1, ATTRIBUTE = 2, TEXT = 3, CDATA = 4, PROCESSING_INSTRUCTION = 7, COMMENT = 8, DOCUMENT = 9;
 const XML_NAMESPACE = "http://www.w3.org/XML/1998/namespace";
@@ -93,21 +102,28 @@ class XMLProcessingInstruction extends XMLCharacterData {
   constructor(target, data) { super(PROCESSING_INSTRUCTION, target, data); this.target = target; }
 }
 
+// An attribute parsed with a ":" in its name has the prefix before it; one setAttribute made has none, whatever its name holds.
 class XMLAttr {
-  constructor(name, value, namespaceURI, ownerElement) {
+  constructor(name, value, namespaceURI, ownerElement, prefix = name.includes(":") ? name.slice(0, name.indexOf(":")) : null) {
     this.nodeType = ATTRIBUTE;
     this.name = name;
     this.nodeName = name;
-    this.localName = name.includes(":") ? name.slice(name.indexOf(":") + 1) : name;
-    this.prefix = name.includes(":") ? name.slice(0, name.indexOf(":")) : null;
+    this.localName = prefix === null ? name : name.slice(prefix.length + 1);
+    this.prefix = prefix;
     this.namespaceURI = namespaceURI;
-    this.value = value;
-    this.nodeValue = value;
-    this.textContent = value;
+    this._value = value;
     this.ownerElement = ownerElement;
     this.specified = true;
   }
+  get value() { return this._value; }
+  set value(text) { this._value = String(text); }
+  get nodeValue() { return this._value; }
+  set nodeValue(text) { this._value = text === null ? "" : String(text); }
+  get textContent() { return this._value; }
+  set textContent(text) { this._value = text === null ? "" : String(text); }
 }
+
+const namespaceOf = (namespace) => (namespace === null || namespace === undefined || namespace === "" ? null : String(namespace));
 
 class XMLElement extends XMLNode {
   constructor(name, namespaceURI) {
@@ -126,12 +142,75 @@ class XMLElement extends XMLNode {
     const attr = this.getAttributeNode(name);
     return attr ? attr.value : null;
   }
-  getAttributeNode(name) { return this.attributes.find((a) => a.name === name) || null; }
+  getAttributeNode(name) {
+    const qualifiedName = String(name);
+    return this.attributes.find((a) => a.name === qualifiedName) || null;
+  }
   hasAttribute(name) { return this.getAttributeNode(name) !== null; }
   hasAttributes() { return this.attributes.length > 0; }
+  getAttributeNames() { return this.attributes.map((a) => a.name); }
+  getAttributeNodeNS(namespaceURI, localName) {
+    const ns = namespaceOf(namespaceURI), local = String(localName);
+    return this.attributes.find((a) => a.localName === local && (a.namespaceURI || null) === ns) || null;
+  }
   getAttributeNS(namespaceURI, localName) {
-    const attr = this.attributes.find((a) => a.localName === localName && (a.namespaceURI || null) === (namespaceURI || null));
+    const attr = this.getAttributeNodeNS(namespaceURI, localName);
     return attr ? attr.value : null;
+  }
+  hasAttributeNS(namespaceURI, localName) { return this.getAttributeNodeNS(namespaceURI, localName) !== null; }
+  // DOM 4.9: the first attribute of that qualified name has its value changed, or one with no namespace and no prefix is
+  // added last.
+  setAttribute(name, value) {
+    const qualifiedName = String(name), text = String(value);
+    if (!isValidAttributeLocalName(qualifiedName)) {
+      throw new DOMException(`Failed to execute 'setAttribute' on 'Element': '${qualifiedName}' is not a valid attribute name.`, "InvalidCharacterError");
+    }
+    const attr = this.getAttributeNode(qualifiedName);
+    if (attr) attr.value = text;
+    else this.attributes.push(new XMLAttr(qualifiedName, text, null, this, null));
+  }
+  // One of that namespace and local name has its value changed and keeps its prefix; else one is added as named.
+  setAttributeNS(namespaceURI, name, value) {
+    const { ns, prefix, local } = validateAndExtract("setAttributeNS", namespaceURI, name);
+    const text = String(value);
+    const attr = this.getAttributeNodeNS(ns, local);
+    if (attr) attr.value = text;
+    else this.attributes.push(new XMLAttr(String(name), text, ns, this, prefix));
+  }
+  removeAttribute(name) {
+    const attr = this.getAttributeNode(name);
+    if (attr) this._removeAttribute(attr);
+  }
+  removeAttributeNS(namespaceURI, localName) {
+    const attr = this.getAttributeNodeNS(namespaceURI, localName);
+    if (attr) this._removeAttribute(attr);
+  }
+  removeAttributeNode(attr) {
+    if (!this.attributes.includes(attr)) {
+      throw new DOMException("Failed to execute 'removeAttributeNode' on 'Element': The node provided is owned by another element.", "NotFoundError");
+    }
+    this._removeAttribute(attr);
+    return attr;
+  }
+  toggleAttribute(name, force) {
+    const qualifiedName = String(name);
+    if (!isValidAttributeLocalName(qualifiedName)) {
+      throw new DOMException(`Failed to execute 'toggleAttribute' on 'Element': '${qualifiedName}' is not a valid attribute name.`, "InvalidCharacterError");
+    }
+    const on = force === undefined ? undefined : !!force;
+    const attr = this.getAttributeNode(qualifiedName);
+    if (attr) {
+      if (on === true) return true;
+      this._removeAttribute(attr);
+      return false;
+    }
+    if (on === false) return false;
+    this.attributes.push(new XMLAttr(qualifiedName, "", null, this, null));
+    return true;
+  }
+  _removeAttribute(attr) {
+    this.attributes.splice(this.attributes.indexOf(attr), 1);
+    attr.ownerElement = null;
   }
   getElementsByTagName(name) {
     const out = [];

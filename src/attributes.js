@@ -44,17 +44,24 @@ export function copyAttributeNamespaces(from, to) {
   if (records) namespaced.set(to, new Map(records));
 }
 
-/// DOM 2.? "validate and extract": the namespace (null for none), prefix and local name of a qualified name, or a DOMException.
-function extract(method, namespace, qualifiedName) {
+/// DOM's name rules, as the standard has had them since 2025 and Chromium 159 applies them: a valid attribute local name
+/// is not empty and holds no ASCII whitespace, NULL, "/", "=" or ">"; a valid namespace prefix the same but for "=".
+/// They were XML's Name production, which refused "1a", "-a", "a<b" and "a:b:c" a browser takes.
+export const isValidAttributeLocalName = (name) => name !== "" && !/[\t\n\f\r \0/=>]/.test(name);
+const isValidNamespacePrefix = (prefix) => prefix !== "" && !/[\t\n\f\r \0/>]/.test(prefix);
+
+/// DOM's "validate and extract" for an attribute: the namespace (null for none), prefix and local name of a qualified
+/// name -- the prefix is what comes before its first ":" -- or a DOMException.
+export function validateAndExtract(method, namespace, qualifiedName) {
   const ns = namespace === null || namespace === undefined || namespace === "" ? null : String(namespace);
   const name = String(qualifiedName);
   const fail = (message, type) => new DOMException(`Failed to execute '${method}' on 'Element': ${message}`, type);
-  const parts = name.split(":");
-  if (name === "" || parts.length > 2 || parts.some((part) => !/^[^\s\d\-.:/>=<"'&][^\s:/>=<"'&]*$/u.test(part))) {
+  const colon = name.indexOf(":");
+  const prefix = colon === -1 ? null : name.slice(0, colon);
+  const local = colon === -1 ? name : name.slice(colon + 1);
+  if ((prefix !== null && !isValidNamespacePrefix(prefix)) || !isValidAttributeLocalName(local)) {
     throw fail(`'${name}' is not a valid attribute name.`, "InvalidCharacterError");
   }
-  const prefix = parts.length === 2 ? parts[0] : null;
-  const local = parts[parts.length - 1];
   if (prefix !== null && ns === null) throw fail("The namespace provided is null, and the name has a prefix.", "NamespaceError");
   if (prefix === "xml" && ns !== XML_NAMESPACE) throw fail("The 'xml' prefix is not in the XML namespace.", "NamespaceError");
   if ((name === "xmlns" || prefix === "xmlns") && ns !== XMLNS_NAMESPACE) {
@@ -78,7 +85,7 @@ function keyFor(element, ns, local) {
 
 /// setAttributeNS: an attribute of that namespace and local name has its value set, else one is made as `qualifiedName`.
 export function setAttributeNS(element, namespace, qualifiedName, value) {
-  const { ns, prefix, local } = extract("setAttributeNS", namespace, qualifiedName);
+  const { ns, prefix, local } = validateAndExtract("setAttributeNS", namespace, qualifiedName);
   const existing = keyFor(element, ns, local);
   if (existing !== null) {
     element.setAttribute(existing, value);
