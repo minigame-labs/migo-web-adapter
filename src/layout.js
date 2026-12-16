@@ -295,7 +295,7 @@ function layOut(chain, view) {
     bottom: s.length("paddingBottom", basis) ?? 0, left: s.length("paddingLeft", basis) ?? 0,
   });
   // A margin, null when `auto`; percentages are of the containing block's width, for every side.
-  const marginOf = (s, side, basis) => (s.isAuto(side) && s.raw(side).toLowerCase() === "auto" ? null : s.length(side, basis) ?? 0);
+  const marginOf = (s, side, basis) => (s.raw(side).toLowerCase() === "auto" ? null : s.length(side, basis) ?? 0);
   const edgesOf = (s, basis) => {
     const padding = paddingOf(s, basis);
     return {
@@ -378,11 +378,21 @@ function layOut(chain, view) {
     return clampOf(s, "w", content + edges.h, null, edges.h);
   }
 
+  /// The width of element `i`'s content and edges, whatever its own width says: a flex item's automatic minimum size.
+  function contentWidth(i) {
+    if (i === last) return maxContentWidth(i);
+    const s = chain[i];
+    const child = chain[i + 1];
+    const content = child.inFlow
+      ? maxContentWidth(i + 1) + (marginOf(child, "marginLeft", null) ?? 0) + (marginOf(child, "marginRight", null) ?? 0) : 0;
+    return content + edgesOf(s, null).h;
+  }
+
   /// Lays out element `i` in its containing block `cb` ({ width, height }: height null when indefinite), with its width
   /// found as `how` says when its own is auto ("fill" the containing block, or "shrink" to its content), or `forced` by
   /// its container. Records and answers { w, h } (its border box), its margins, the margins that collapse through it,
   /// and where its child's border box is within it.
-  function layout(i, cb, how, forced = {}, absolute = null) {
+  function layout(i, cb, how, forced = {}) {
     const s = chain[i];
     const margins = {
       top: marginOf(s, "marginTop", cb.width), right: marginOf(s, "marginRight", cb.width),
@@ -400,10 +410,8 @@ function layOut(chain, view) {
     if (w === undefined) {
       w = sizeOf(s, "width", cb.width, edges.h);
       if (w === null) {
-        w = how === "fill"
-          ? Math.max(edges.h, cb.width - (margins.left ?? 0) - (margins.right ?? 0))
-          : Math.min(maxContentWidth(i), Math.max(edges.h, cb.width - (margins.left ?? 0) - (margins.right ?? 0)));
-        if (how !== "fill") w = maxContentWidth(i);
+        // Filling the containing block, or shrunk to the content -- whose minimum is its maximum here: a canvas.
+        w = how === "fill" ? Math.max(edges.h, cb.width - (margins.left ?? 0) - (margins.right ?? 0)) : maxContentWidth(i);
       }
       w = clampOf(s, "w", w, cb.width, edges.h);
     }
@@ -412,8 +420,6 @@ function layOut(chain, view) {
     const inner = { width: Math.max(0, w - edges.h), height: h === null ? null : Math.max(0, h - edges.v) };
     // The height a min-height or max-height holds an auto-height box to, once its content is known.
     const settle = (contentHeight) => clampOf(s, "h", contentHeight + edges.v, cb.height, edges.v);
-    const positioned = s.position !== "static" || keywordOf(s.element, "transform") !== "" && keywordOf(s.element, "transform") !== "none";
-    const absoluteBlock = positioned ? null : absolute;
     const child = chain[i + 1];
     const pad = edges.padding;
     const startX = s.border.left + pad.left;
@@ -423,19 +429,18 @@ function layOut(chain, view) {
       // Out of flow: the child lays itself out in its own containing block, and this box is as tall as nothing.
       r.w = w;
       r.h = h ?? settle(0);
-      r.child = { x: startX, y: startY, static: true };
-      r.childAbsoluteBlock = absoluteBlock;
+      r.child = { x: startX, y: startY };
       if (s.inner === "flex" || s.inner === "grid") r.child.alignIn = { inner: { width: inner.width, height: r.h - edges.v }, s };
       return r;
     }
 
     if (s.inner === "flex") {
-      layoutFlexItem(i, s, w, h, inner, edges, startX, startY, settle, absoluteBlock, r);
+      layoutFlexItem(i, s, w, h, inner, edges, startX, startY, settle, r);
     } else if (s.inner === "grid") {
-      layoutGridItem(i, s, w, h, inner, edges, startX, startY, settle, absoluteBlock, r);
+      layoutGridItem(i, s, w, h, inner, edges, startX, startY, settle, r);
     } else if (child.outer === "inline") {
       // An inline-level child on a line of this block: placed by text-align, resting on the baseline.
-      const c = layout(i + 1, { width: inner.width, height: inner.height, absolute: absoluteBlock }, "shrink");
+      const c = layout(i + 1, { width: inner.width, height: inner.height }, "shrink");
       const cm = c.margins;
       const outerW = c.w + (cm.left ?? 0) + (cm.right ?? 0);
       const outerH = c.h + (cm.top ?? 0) + (cm.bottom ?? 0);
@@ -452,7 +457,7 @@ function layOut(chain, view) {
     } else {
       // A block child in this block's flow.
       const floated = child.float !== "none";
-      const c = layout(i + 1, { width: inner.width, height: inner.height, absolute: absoluteBlock }, floated || child.shrinks ? "shrink" : "fill");
+      const c = layout(i + 1, { width: inner.width, height: inner.height }, floated || child.shrinks ? "shrink" : "fill");
       const cm = c.margins;
       let x = cm.left ?? 0;
       const free = inner.width - c.w - (cm.left ?? 0) - (cm.right ?? 0);
@@ -488,10 +493,10 @@ function layOut(chain, view) {
     return r;
   }
 
-  function layoutFlexItem(i, s, w, h, inner, edges, startX, startY, settle, absoluteBlock, r) {
+  function layoutFlexItem(i, s, w, h, inner, edges, startX, startY, settle, r) {
     const child = chain[i + 1];
     const replaced = i + 1 === last;
-    const cbChild = { width: inner.width, height: inner.height, absolute: absoluteBlock };
+    const cbChild = { width: inner.width, height: inner.height };
     const margin = (side) => marginOf(child, side, inner.width);
     const m = { top: margin("marginTop"), right: margin("marginRight"), bottom: margin("marginBottom"), left: margin("marginLeft") };
     const mainStart = s.column ? "top" : "left";
@@ -525,7 +530,7 @@ function layOut(chain, view) {
       let target = itemMain + free;
       if (free < 0) {
         // Not below its content: a flex item's automatic minimum size.
-        const minimum = replaced ? itemMain : (s.column ? item.h : Math.min(itemMain, maxContentWidth(i + 1)));
+        const minimum = replaced ? itemMain : (s.column ? item.h : contentWidth(i + 1));
         target = Math.max(target, Math.min(itemMain, minimum));
       }
       const e = edgesOf(child, inner.width);
@@ -566,7 +571,7 @@ function layOut(chain, view) {
     r.h = h ?? (s.column ? innerMain + edges.v : lineCross + edges.v);
   }
 
-  function layoutGridItem(i, s, w, h, inner, edges, startX, startY, settle, absoluteBlock, r) {
+  function layoutGridItem(i, s, w, h, inner, edges, startX, startY, settle, r) {
     const child = chain[i + 1];
     const replaced = i + 1 === last;
     const margin = (side) => marginOf(child, side, inner.width);
@@ -580,7 +585,7 @@ function layOut(chain, view) {
     const forced = {};
     const stretchW = stretchesOf(justify, "width", m.left, m.right);
     if (stretchW && columnStretches) forced.w = Math.max(0, inner.width - (m.left ?? 0) - (m.right ?? 0));
-    let item = layout(i + 1, { width: inner.width, height: inner.height, absolute: absoluteBlock }, "shrink", { ...forced });
+    let item = layout(i + 1, { width: inner.width, height: inner.height }, "shrink", { ...forced });
     const columnW = columnStretches ? inner.width : item.w + (m.left ?? 0) + (m.right ?? 0);
     const columnX = columnStretches ? 0 : share(s.justifyContent, inner.width - columnW);
     // The row: stretched over a container of definite height unless align-content places it.
@@ -591,7 +596,7 @@ function layOut(chain, view) {
     const rowY = rowStretches ? 0 : share(s.alignContent, containerInnerH - rowH);
     if (stretchesOf(align, "height", m.top, m.bottom) && item.h !== rowH - (m.top ?? 0) - (m.bottom ?? 0)) {
       forced.h = Math.max(0, rowH - (m.top ?? 0) - (m.bottom ?? 0));
-      item = layout(i + 1, { width: inner.width, height: inner.height, absolute: absoluteBlock }, "shrink", { ...forced });
+      item = layout(i + 1, { width: inner.width, height: inner.height }, "shrink", { ...forced });
     }
     const place = (alignment, free, a, b) => {
       if (a === null && b === null) return Math.max(0, free) / 2;
@@ -681,12 +686,9 @@ function layOut(chain, view) {
       return { width: a.w - chain[index].border.left - chain[index].border.right, height: a.h - chain[index].border.top - chain[index].border.bottom };
     })();
     blockOf[i] = { index, ...block };
+    // It, and the in-flow chain below it.
     offsets[i] = layoutPositioned(i, block);
-    // Its own descendants are laid out again inside it.
-    relayoutBelow(i);
   }
-
-  function relayoutBelow() { /* the chain below an out-of-flow box was laid out by its layout() call */ }
 
   // Pass 2, the positions: each border box in the window, from the root down.
   const X = new Array(chain.length);

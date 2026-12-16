@@ -307,11 +307,30 @@ const INHERITED = new Set(["visibility", "color", "cursor", "direction", "fontFa
   "fontWeight", "letterSpacing", "lineHeight", "textAlign", "textIndent", "textTransform", "whiteSpace", "wordSpacing"]);
 
 /// The cascade's winner for one property, before `var()` and the wide keywords: "" when nothing declares it.
+// The side of `margin`, `padding` or `inset` a longhand is, in the shorthand's order (top, right, bottom, left).
+const SIDE_OF = {
+  marginTop: ["margin", 0], marginRight: ["margin", 1], marginBottom: ["margin", 2], marginLeft: ["margin", 3],
+  paddingTop: ["padding", 0], paddingRight: ["padding", 1], paddingBottom: ["padding", 2], paddingLeft: ["padding", 3],
+  top: ["inset", 0], right: ["inset", 1], bottom: ["inset", 2], left: ["inset", 3],
+};
+
+/// An element's own value for `key` from its style attribute: the longhand, else its part of the shorthand the style
+/// was given -- `element.style.margin = "0"` sets every side's margin, as a style sheet's `margin: 0` does.
+function ownValue(style, key) {
+  const own = style[key];
+  if ((typeof own === "string" && own !== "") || typeof own === "number" || !(key in SIDE_OF)) return { value: own, name: nameOf(key) };
+  const [shorthand, index] = SIDE_OF[key];
+  const whole = style[shorthand];
+  if (typeof whole !== "string" || whole.trim() === "") return { value: own, name: nameOf(key) };
+  const [top, right = top, bottom = top, left = right] = splitTopLevel(whole, " ");
+  return { value: [top, right, bottom, left][index], name: shorthand };
+}
+
 function specified(element, key) {
   const style = element && element.style;
-  const own = style ? style[key] : undefined;
+  const { value: own, name } = style ? ownValue(style, key) : { value: undefined, name: "" };
   const hasOwn = (typeof own === "string" && own !== "") || typeof own === "number";
-  if (hasOwn && typeof style.getPropertyPriority === "function" && style.getPropertyPriority(nameOf(key)) === "important") return own;
+  if (hasOwn && typeof style.getPropertyPriority === "function" && style.getPropertyPriority(name) === "important") return own;
   const declared = declaredFor(element);
   if (declared.important.has(key)) return declared.important.get(key);
   if (hasOwn) return own;
