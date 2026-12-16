@@ -4,6 +4,7 @@ import { reportException } from "./report.js";
 import { boxOf, isCanvas } from "./layout.js";
 import { theScreen } from "./screen.js";
 import { cascadedValue } from "./style-sheets.js";
+import { setHidden } from "./hidden-fields.js";
 
 // What the window shows: the canvases in the document.
 //
@@ -280,7 +281,7 @@ export function installDisplay(win, document) {
         presentLayers([], screen, false);
         return;
       }
-      document._mainCanvasRouted = true;
+      setHidden(document, "_mainCanvasRouted", true);
     }
     const ctx = screenContext;
     // With the runtime's layers, the screen holds the page's background alone -- painted when it changes -- and the

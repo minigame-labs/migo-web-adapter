@@ -26,6 +26,7 @@ import { documentWriteMembers } from "./document-write.js";
 import { theScreen } from "./screen.js";
 import { HTMLFormElement, HTMLInputElement, HTMLTextAreaElement } from "./text-control.js";
 import { makeElement } from "./html-interfaces.js";
+import { setHidden } from "./hidden-fields.js";
 
 // The document's visibility state (Page Visibility): "visible" or "hidden". index.js sets it from the app's show and
 // hide, before it fires `visibilitychange`.
@@ -98,10 +99,10 @@ const body = makeElement("body");
 // so the screen is left for a page that draws on it by name, and a page's own canvas is shown by the composite.
 function releaseScreenFromProbes(screen, doc) {
   if (screen._probeGuard || typeof screen.getContext !== "function") return;
-  screen._probeGuard = true;
+  setHidden(screen, "_probeGuard", true);
   const handed = { width: screen.width, height: screen.height, sized: !!screen._sizedByContent };
   const getContext = screen.getContext;
-  screen.getContext = function (type, options) {
+  setHidden(screen, "getContext", function (type, options) {
     const made = !this._context;
     const context = getContext.call(this, type, options);
     if (made && context && typeof context.getExtension === "function" && /^(webgl2?|experimental-webgl)$/.test(String(type))) {
@@ -131,7 +132,7 @@ function releaseScreenFromProbes(screen, doc) {
       };
     }
     return context;
-  };
+  });
 }
 
 const documentElement = makeElement("html");
@@ -231,7 +232,7 @@ const document = {
       if (this._domReady && !this._mainCanvasRouted
           && screen && !screen._context && !screen._sizedByContent
           && this.getElementsByTagName("canvas").length === 0) {
-        this._mainCanvasRouted = true;
+        setHidden(this, "_mainCanvasRouted", true);
         releaseScreenFromProbes(screen, this);
         return screen;
       }

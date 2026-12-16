@@ -12,6 +12,7 @@ import { compileHandler, isElementHandlerName } from "./element-event-handlers.j
 import { childNodeMembers, selectorMembers, setTabIndex, tabIndexOf, treeAccessors } from "./element.js";
 import { removeStyleAttribute, setStyleAttribute, styleAttribute, styleDeclaration } from "./css-style.js";
 import { blurElement, focusElement } from "./focus.js";
+import { declareHidden } from "./hidden-fields.js";
 
 function interceptBlobSources(image) {
   const proto = Object.getPrototypeOf(image);
@@ -20,7 +21,7 @@ function interceptBlobSources(image) {
   let shown = null;
   Object.defineProperty(image, "src", {
     configurable: true,
-    enumerable: true,
+    enumerable: false,
     get() { return shown !== null ? shown : descriptor.get.call(this); },
     set(value) {
       const url = String(value === undefined || value === null ? "" : value);
@@ -71,6 +72,8 @@ function installElementMembers(image) {
   // The `tabindex` attribute, -1 without one (element.js), and the attributes as Attr nodes (attributes.js).
   define("tabIndex", { get() { return tabIndexOf(this); }, set(value) { setTabIndex(this, value); } });
   define("attributes", { get() { return this._attributeMap || (this._attributeMap = new NamedNodeMap(this)); } });
+  // What is made later, declared hidden now (hidden-fields.js), as the canvas's are.
+  declareHidden(image, { id: "", parentNode: null, _dataset: undefined, _style: undefined, _attributeMap: undefined });
   for (const [name, value] of Object.entries(selectorMembers)) define(name, { value, writable: true });
   // A child in the tree, as the canvas is (element.js): remove(), before(), after(), replaceWith(), its siblings. A page
   // took an <img> it had shown out of the document with img.remove(), which threw.
