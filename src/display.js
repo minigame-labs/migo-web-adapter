@@ -35,8 +35,12 @@ import { cascadedValue } from "./style-sheets.js";
 // and keep what it did not redraw. The canvases above the screen are presented by the runtime instead, as layers over
 // the screen's frame (the canvas's `_presentAsLayer`, composited when the frame is presented, as a browser's compositor
 // does): each stretched over its CSS box, at its CSS opacity, smoothly or -- `image-rendering: pixelated` -- by the
-// nearest pixel, in stacking order. Nothing is drawn into the screen. A canvas stacked below the screen is not shown:
-// the screen's frame covers the window. A runtime without layers shows the screen alone, as before.
+// nearest pixel, in stacking order. Nothing is drawn into the screen. A canvas stacked below the screen is presented
+// under the screen's frame (`_presentUnderFrame`), seen where the screen's pixels are not opaque, as a browser shows
+// what is beneath a canvas; and beneath all of it the runtime shows what the page paints beneath its canvas (the
+// screen's `_setBackdrop`): what the browser shows behind the page, then the backgrounds of the root, of the body and of
+// every element the screen is in, outermost first, and the screen's own -- where Migo showed black. A runtime without
+// layers shows the screen alone, as before; one without layers under the frame leaves out what is beneath.
 //
 // A frame is also asked for after a timer's callback, when the document has canvases the screen shows by compositing:
 // a timer's callback is a task, and the HTML event loop gives the page a rendering update after its tasks. Games that
@@ -125,6 +129,23 @@ function usedColorScheme(document) {
   return words.includes("dark") && !words.includes("light") ? "dark" : "light";
 }
 
+/// What a browser shows beneath a canvas in the document, where its pixels are not opaque, as the CSS colours that
+/// paint it, lowest first: what the browser shows behind the page, then the background of each element the canvas is
+/// in, the root first, and the canvas's own. The runtime composites them into the one colour it shows beneath the
+/// screen's frame, and leaves out what is not a colour, so a value is passed as the cascade gives it. The root's and the
+/// body's come out right whichever paints the viewport (Backgrounds 3: the body's propagates when the root has none,
+/// and then its own box has none).
+function colorsBeneath(canvas, document) {
+  const colors = [usedColorScheme(document) === "dark" ? DARK_VIEWPORT : LIGHT_VIEWPORT];
+  const chain = [];
+  for (let node = canvas; node && node.nodeType === 1 && chain.length < 64; node = node.parentNode) chain.push(node);
+  for (let i = chain.length - 1; i >= 0; i--) {
+    const value = cascadedValue(chain[i], "backgroundColor");
+    if (value !== undefined && value !== null && String(value).trim() !== "") colors.push(String(value).trim());
+  }
+  return colors;
+}
+
 /// What CSS paints behind everything (Backgrounds 3, "the canvas background"): the root element's background, or --
 /// when it has none -- the body's, propagated to the viewport, over what the browser shows where that is not opaque
 /// (none at all, or a colour with alpha): the colours to fill the screen with, in order.
@@ -171,22 +192,26 @@ export function installDisplay(win, document) {
   let compositing = null;
   let layering = false;
   let checkedAt = 0;
-  // The canvases presented as layers over the screen's frame, to be withdrawn when they no longer are.
+  // The canvases presented as layers over or under the screen's frame, to be withdrawn when they no longer are.
   let layered = new Set();
+  // What was last given as the colours beneath the screen (`giveBackdrop`), so an unchanged list is not given again:
+  // at first none, as the runtime starts.
+  let backdropGiven = "";
   // What the screen was last painted with while the document's canvases are its layers: its background and size.
   let screenPainted = null;
 
-  // Present `above` -- the canvases stacked over the screen, lowest first -- as layers over the screen's frame, each
-  // over its CSS box in the screen's pixels; withdraw those that were and no longer are. A placement that has not
-  // changed is not sent again (the runtime keeps the last).
+  // Present `above` -- the canvases stacked over the screen, lowest first -- as layers over the screen's frame, and
+  // `below` -- those stacked under it, lowest first -- as layers under it, each over its CSS box in the screen's pixels;
+  // withdraw those that were and no longer are. A placement that has not changed is not sent again (the runtime keeps
+  // the last).
   //
   // The runtime shows the screen over the whole window whatever box CSS gives it, so a layer is placed as it stands to
   // the screen: relative to the screen's CSS box when the page sized the screen by CSS (The Cursed Mirror gives both
   // its canvases the same 16:9 box, centred, and its interface lines up with its scene only so), relative to the window
   // when it did not (a screen with no CSS size is the window, as the platform has it).
-  const presentLayers = (above, screen, screenShown) => {
+  const presentLayers = (above, screen, screenShown, below = []) => {
     const now = new Set();
-    if (above.length > 0) {
+    if (above.length > 0 || below.length > 0) {
       const innerWidth = win.innerWidth || screen.width;
       const innerHeight = win.innerHeight || screen.height;
       const sized = (name) => {
@@ -200,6 +225,14 @@ export function installDisplay(win, document) {
       }
       const sx = screen.width / frame.width;
       const sy = screen.height / frame.height;
+      for (let order = 0; order < below.length; order++) {
+        const canvas = below[order];
+        if (typeof canvas._presentUnderFrame !== "function") continue;
+        const box = boxOf(canvas, innerWidth, innerHeight);
+        canvas._presentUnderFrame(order, (box.left - frame.left) * sx, (box.top - frame.top) * sy, box.width * sx,
+          box.height * sy, opacityOf(canvas), smoothOf(canvas));
+        now.add(canvas);
+      }
       for (let order = 0; order < above.length; order++) {
         const canvas = above[order];
         if (typeof canvas._presentAsLayer !== "function") continue;
@@ -215,6 +248,17 @@ export function installDisplay(win, document) {
     layered = now;
   };
 
+  // Give the runtime the colours beneath the screen while it is a canvas in the document (`colorsBeneath`), or none
+  // while it is not -- the screen then holds the page's background itself, or shows no page -- when they change.
+  const giveBackdrop = (screen, inDocument) => {
+    if (typeof screen._setBackdrop !== "function") return;
+    const colors = inDocument ? colorsBeneath(screen, document) : [];
+    const key = colors.join("\n");
+    if (key === backdropGiven) return;
+    backdropGiven = key;
+    screen._setBackdrop(...colors);
+  };
+
   const composite = () => {
     const screen = theScreen();
     if (!screen || !document.documentElement) return;
@@ -222,10 +266,12 @@ export function installDisplay(win, document) {
     const at = shown.indexOf(screen);
     compositing = shown.length > 0 && at < 0;
     const above = at < 0 ? [] : shown.slice(at + 1);
-    layering = above.length > 0;
+    const below = at < 0 ? [] : shown.slice(0, at).filter((canvas) => typeof canvas._presentUnderFrame === "function");
+    layering = above.length > 0 || below.length > 0;
     checkedAt = Date.now();
+    giveBackdrop(screen, at >= 0);
     if (!compositing) {
-      presentLayers(above, screen, true);
+      presentLayers(above, screen, true, below);
       return;
     }
     if (!screenContext) {
@@ -317,14 +363,18 @@ export function installDisplay(win, document) {
   setRenderingUpdate(requestRenderingUpdate);
   setIntersectionRenderingUpdate(requestRenderingUpdate);
 
+  // The look is also where a page whose screen is its only canvas and that never asks for a frame has the colours
+  // beneath the screen given: the record goes with what the task drew.
   const composited = () => {
     if (compositing === null || (!compositing && !layering && Date.now() - checkedAt >= 250)) {
       const screen = theScreen();
       const shown = screen && document.documentElement ? shownCanvases(document.documentElement) : [];
       const at = shown.indexOf(screen);
       compositing = shown.length > 0 && at < 0;
-      layering = at >= 0 && at < shown.length - 1;
+      layering = at >= 0 && (at < shown.length - 1
+        || shown.slice(0, at).some((canvas) => typeof canvas._presentUnderFrame === "function"));
       checkedAt = Date.now();
+      if (screen) giveBackdrop(screen, at >= 0);
     }
     return compositing || layering;
   };
