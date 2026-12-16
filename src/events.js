@@ -335,6 +335,18 @@ export class DeviceMotionEvent extends Event {
   }
 }
 
+// The angles are null when the device cannot say them (DeviceOrientationEventInit: nullable, default null).
+export class DeviceOrientationEvent extends Event {
+  constructor(type, init = {}) {
+    super(type, init);
+    const angle = (value) => (value === undefined || value === null ? null : Number(value));
+    this.alpha = angle(init.alpha);
+    this.beta = angle(init.beta);
+    this.gamma = angle(init.gamma);
+    this.absolute = !!init.absolute;
+  }
+}
+
 // `document.createEvent(interface)` (DOM 2.? "legacy"): an uninitialised event of the interface's class -- the type "" until
 // its init method names one -- for the interfaces a browser takes, case-insensitively, and the ones the adapter has.
 // Cesium's timeline makes its `setzoom` event this way. An interface the adapter has no class for is, as in a browser
@@ -344,6 +356,7 @@ const LEGACY_INTERFACES = {
   customevent: CustomEvent, uievent: UIEvent, uievents: UIEvent,
   mouseevent: MouseEvent, mouseevents: MouseEvent, keyboardevent: KeyboardEvent, focusevent: FocusEvent,
   compositionevent: CompositionEvent, touchevent: TouchEvent, devicemotionevent: DeviceMotionEvent,
+  deviceorientationevent: DeviceOrientationEvent,
 };
 export function createEvent(name) {
   const Class = LEGACY_INTERFACES[String(name).toLowerCase()];
