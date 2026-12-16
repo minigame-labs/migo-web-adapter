@@ -156,6 +156,7 @@ check("the window a media query reads, and its pixel ratio", () => {
   globalThis.innerWidth = 480;
   assert.deepEqual(box(), [5, 0, 300, 150], "a window 480 wide, the layout's size unchanged");
   globalThis.innerWidth = innerWidth;
+  assert.deepEqual(box(), [0, 0, 300, 150]);
   globalThis.devicePixelRatio = 2;
   assert.deepEqual(box(), [0, 6, 300, 150]);
   globalThis.devicePixelRatio = devicePixelRatio;
@@ -171,6 +172,19 @@ check("a style sheet that selects by a sibling", () => {
   wrap.insertBefore(p, canvas);
   assert.deepEqual(box(), [44, 0, 300, 150]);
   wrap.removeChild(p);
+  assert.deepEqual(box(), [0, 0, 300, 150]);
+  // The sibling's classes, set as a property: neither the tree nor an attribute moved, and the canvas's ancestors are
+  // as they were.
+  sheet.textContent = "p.near + canvas { margin-left: 45px }";
+  const q = document.createElement("p");
+  q.style.display = "none";
+  wrap.insertBefore(q, canvas);
+  assert.deepEqual(box(), [0, 0, 300, 150]);
+  q.className = "near";
+  assert.deepEqual(box(), [45, 0, 300, 150]);
+  q.className = "";
+  assert.deepEqual(box(), [0, 0, 300, 150]);
+  wrap.removeChild(q);
   sheet.textContent = "";
   assert.deepEqual(box(), [0, 0, 300, 150]);
 });
