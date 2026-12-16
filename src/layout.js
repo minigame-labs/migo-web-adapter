@@ -26,14 +26,20 @@
 //   in the window, each at its insets, or where it would have been in the flow when they are `auto`, with auto margins
 //   centring one placed by both of its insets (`inset: 0; margin: auto`);
 // - `transform`, `translate` and `scale`, about the `transform-origin`, the canvas's own and its ancestors', as long as
-//   they keep a box a box: a rotation or a skew is left out.
-// Lengths: px, %, vw, vh, vmin, vmax, em, rem. A document is laid out in no-quirks mode: the adapter's document says it is
-// one ("CSS1Compat").
+//   they keep a box a box: a rotation or a skew is left out;
+// - `aspect-ratio`, and a width or height of `-webkit-fill-available` (`stretch`).
+// Lengths: px, %, vw, vh, vmin, vmax (and their s/d/l forms), em, rem, and calc(), min(), max() and clamp() of them. A
+// document is laid out in no-quirks mode: the adapter's document says it is one ("CSS1Compat").
+//
+// Laid out against Chromium 159, the canvases of 400 js13k games (a sample of every seventh, 344 canvases in no-quirks
+// pages) land where Chromium puts them, but for those a box beside their ancestors moves: a heading above, a sibling in
+// a column flexbox.
 import { cascadedValue } from "./style-sheets.js";
 import { computedFont } from "./computed-font.js";
 
-const NUMBER = String.raw`(-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)`;
-const CSS_LENGTH = new RegExp(String.raw`^\s*${NUMBER}\s*(px|%|vw|vh|vmin|vmax|em|rem)?\s*$`, "i");
+const NUMBER = String.raw`([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)`;
+const CSS_LENGTH = new RegExp(String.raw`^\s*${NUMBER}\s*(px|%|[sdl]?vw|[sdl]?vh|[sdl]?vmin|[sdl]?vmax|em|rem)?\s*$`, "i");
+const MATH_FUNCTION = /^\s*(?:calc|min|max|clamp)\(/i;
 
 // ---- the user agent's style sheet, for what the layout reads -----------------------------------------------------------
 
@@ -65,15 +71,10 @@ const valueOf = (element, key) => {
 };
 const keywordOf = (element, key) => valueOf(element, key).toLowerCase();
 
-/// A CSS length the layout can resolve against `basis` (what 100% is; null when a percentage resolves to nothing, as one
-/// of an indefinite height does), or null -- `auto`, `calc(...)`, a keyword.
-function lengthOf(value, basis, view, fontSize) {
-  if (value === undefined || value === null || value === "") return null;
-  if (typeof value === "number") return Number.isFinite(value) ? value : null;
-  const match = CSS_LENGTH.exec(String(value));
-  if (!match) return null;
-  const n = Number(match[1]);
-  switch ((match[2] || "px").toLowerCase()) {
+// One dimension in px: `n` of `unit`, a percentage of `basis` (null when it resolves to nothing).
+function pixelsOf(n, unit, basis, view, fontSize) {
+  switch (unit.toLowerCase().replace(/^[sdl](?=v)/, "")) {
+    case "": case "px": return n;
     case "%": return basis === null || basis === undefined ? null : (n / 100) * basis;
     case "vw": return (n / 100) * view.width;
     case "vh": return (n / 100) * view.height;
@@ -81,15 +82,145 @@ function lengthOf(value, basis, view, fontSize) {
     case "vmax": return (n / 100) * Math.max(view.width, view.height);
     case "em": return n * fontSize;
     case "rem": return n * view.rootFontSize;
-    default: return n;
+    default: return null;
   }
+}
+
+const MATH_TOKEN = /\s*(?:([a-z-]+)\(|((?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)(%|[a-z]+)?|([()+\-*/,]))/iy;
+
+/// A math function -- `calc()`, `min()`, `max()`, `clamp()`, nested -- as { length } (px) or { number }, or null when it
+/// is not one the layout can resolve: a unit it does not know, a percentage of nothing, a type error.
+function mathOf(text, basis, view, fontSize) {
+  const tokens = [];
+  MATH_TOKEN.lastIndex = 0;
+  const source = String(text);
+  while (MATH_TOKEN.lastIndex < source.length) {
+    const at = MATH_TOKEN.lastIndex;
+    const m = MATH_TOKEN.exec(source);
+    if (!m) { if (/^\s*$/.test(source.slice(at))) break; return null; }
+    if (m[1] !== undefined) tokens.push({ fn: m[1].toLowerCase() });
+    else if (m[2] !== undefined) {
+      if (m[3] === undefined) tokens.push({ number: Number(m[2]) });
+      else {
+        const px = pixelsOf(Number(m[2]), m[3], basis, view, fontSize);
+        if (px === null) return null;
+        tokens.push({ length: px });
+      }
+    } else tokens.push({ op: m[4] });
+  }
+  let i = 0;
+  const peek = () => tokens[i];
+  const isOp = (t, op) => t && t.op === op;
+  // A sign directly before a number or a parenthesis, where no value precedes it, is the value's own.
+  function factor() {
+    const t = tokens[i++];
+    if (!t) throw 0;
+    if (t.number !== undefined) return { number: t.number };
+    if (t.length !== undefined) return { length: t.length };
+    if (isOp(t, "-") || isOp(t, "+")) {
+      const v = factor();
+      return t.op === "+" ? v : v.length !== undefined ? { length: -v.length } : { number: -v.number };
+    }
+    if (isOp(t, "(")) { const v = sum(); if (!isOp(tokens[i++], ")")) throw 0; return v; }
+    if (t.fn) {
+      const args = [sum()];
+      while (isOp(peek(), ",")) { i++; args.push(sum()); }
+      if (!isOp(tokens[i++], ")")) throw 0;
+      const kind = args[0].length !== undefined ? "length" : "number";
+      if (args.some((a) => (a.length !== undefined ? "length" : "number") !== kind)) throw 0;
+      const values = args.map((a) => a[kind]);
+      let v;
+      if (t.fn === "calc" && values.length === 1) v = values[0];
+      else if (t.fn === "min") v = Math.min(...values);
+      else if (t.fn === "max") v = Math.max(...values);
+      else if (t.fn === "clamp" && values.length === 3) v = Math.max(values[0], Math.min(values[1], values[2]));
+      else throw 0;
+      return { [kind]: v };
+    }
+    throw 0;
+  }
+  function product() {
+    let v = factor();
+    while (isOp(peek(), "*") || isOp(peek(), "/")) {
+      const op = tokens[i++].op;
+      const w = factor();
+      if (op === "*") {
+        if (v.number !== undefined && w.number !== undefined) v = { number: v.number * w.number };
+        else if (v.number !== undefined) v = { length: v.number * w.length };
+        else if (w.number !== undefined) v = { length: v.length * w.number };
+        else throw 0;
+      } else {
+        if (w.number === undefined || w.number === 0) throw 0;
+        v = v.number !== undefined ? { number: v.number / w.number } : { length: v.length / w.number };
+      }
+    }
+    return v;
+  }
+  function sum() {
+    let v = product();
+    while (isOp(peek(), "+") || isOp(peek(), "-")) {
+      const sign = tokens[i++].op === "+" ? 1 : -1;
+      const w = product();
+      if ((v.length !== undefined) !== (w.length !== undefined)) throw 0;
+      v = v.length !== undefined ? { length: v.length + sign * w.length } : { number: v.number + sign * w.number };
+    }
+    return v;
+  }
+  try {
+    const v = factor();
+    return i === tokens.length ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/// A CSS length the layout can resolve against `basis` (what 100% is; null when a percentage resolves to nothing, as one
+/// of an indefinite height does), or null -- `auto`, a keyword, what it cannot resolve.
+function lengthOf(value, basis, view, fontSize) {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (MATH_FUNCTION.test(String(value))) {
+    const v = mathOf(value, basis, view, fontSize);
+    if (!v) return null;
+    return v.length !== undefined ? v.length : v.number === 0 ? 0 : null;
+  }
+  const match = CSS_LENGTH.exec(String(value));
+  if (!match) return null;
+  return pixelsOf(Number(match[1]), match[2] || "px", basis, view, fontSize);
+}
+
+/// A CSS number, or a percentage as one (`scale: 50%`), or a math function giving one; null when it is not.
+function numberOf(value, view, fontSize) {
+  const text = String(value).trim();
+  if (MATH_FUNCTION.test(text)) {
+    const v = mathOf(text, null, view, fontSize);
+    return v && v.number !== undefined ? v.number : null;
+  }
+  const n = text.endsWith("%") ? Number(text.slice(0, -1)) / 100 : Number(text);
+  return text !== "" && Number.isFinite(n) ? n : null;
 }
 
 const BORDER_STYLES = new Set(["none", "hidden", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset"]);
 const BORDER_WIDTHS = { thin: 1, medium: 3, thick: 5 };
 
-// The tokens of a shorthand, outside parentheses.
-const tokensOf = (value) => String(value).match(/[^\s(]+(\([^)]*\))?/g) || [];
+// The tokens of a value, split at the spaces outside parentheses: `translate(calc(50% - 4px), 0) scale(2)` is two.
+function tokensOf(value, separator = /\s/) {
+  const out = [];
+  let depth = 0;
+  let current = "";
+  for (const ch of String(value)) {
+    if (ch === "(") depth++;
+    else if (ch === ")") depth = Math.max(0, depth - 1);
+    if (depth === 0 && separator.test(ch)) {
+      if (current.trim() !== "") out.push(current.trim());
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  if (current.trim() !== "") out.push(current.trim());
+  return out;
+}
 
 /// A side's border width, in px: its `border-<side>-width`, else what `border-<side>`, `border-width` or `border` give it
 /// -- 0 when its style is none, as no style is.
@@ -203,6 +334,14 @@ function styleOf(element, parent, view) {
     || valueOf(element, "gridTemplate") !== "" || valueOf(element, "gridTemplateAreas") !== "";
   s.verticalAlign = keywordOf(element, "verticalAlign") || "baseline";
   s.lineHeight = keywordOf(element, "lineHeight") || "normal";
+  // `aspect-ratio`: a ratio (width / height) and whether `auto` puts a replaced element's own ahead of it.
+  const ratioTokens = keywordOf(element, "aspectRatio").replace(/\s*\/\s*/g, "/").split(/\s+/).filter(Boolean);
+  const ratioToken = ratioTokens.find((t) => t !== "auto");
+  if (ratioToken) {
+    const [a, b = "1"] = ratioToken.split("/");
+    const ratio = Number(a) / Number(b);
+    if (Number.isFinite(ratio) && ratio > 0) s.aspectRatio = { ratio, auto: ratioTokens.includes("auto") };
+  }
   return s;
 }
 
@@ -226,7 +365,9 @@ function textAlignOf(element) {
   return "left";
 }
 
+// A line's content too wide for it starts at the line's start, whatever its alignment (CSS Text 3, 7.1).
 const lineShare = (align, free) => {
+  if (free < 0) return 0;
   switch (align) {
     case "center": case "-webkit-center": return free / 2;
     case "right": case "end": case "-webkit-right": return free;
@@ -304,6 +445,16 @@ function layOut(chain, view) {
       v: padding.top + padding.bottom + s.border.top + s.border.bottom,
     };
   };
+  // `width: -webkit-fill-available` (`stretch`): the containing block's size less the margins, as a block's auto width
+  // is; null when it is something else.
+  const STRETCH = new Set(["stretch", "-webkit-fill-available", "-moz-available", "fill-available"]);
+  const stretchedOf = (s, key, cb, margins) => {
+    if (!STRETCH.has(s.raw(key).toLowerCase())) return null;
+    const size = key === "width" ? cb.width : cb.height;
+    if (size === null || size === undefined) return null;
+    const [a, b] = key === "width" ? [margins.left, margins.right] : [margins.top, margins.bottom];
+    return Math.max(0, size - (a ?? 0) - (b ?? 0));
+  };
   // A width or height property as the border box it gives, or null.
   const sizeOf = (s, key, basis, edges) => {
     const value = s.length(key, basis);
@@ -325,7 +476,9 @@ function layOut(chain, view) {
   function replacedBox(s, cb, forced = {}) {
     const edges = edgesOf(s, cb.width);
     const natural = { w: Math.max(0, +canvas.element.width || 0), h: Math.max(0, +canvas.element.height || 0) };
-    const ratio = natural.w > 0 && natural.h > 0 ? natural.w / natural.h : 0;
+    const ownRatio = natural.w > 0 && natural.h > 0 ? natural.w / natural.h : 0;
+    // `aspect-ratio` over the canvas's own shape, unless it is `auto <ratio>` (the canvas's own, which it always has).
+    const ratio = s.aspectRatio && !(s.aspectRatio.auto && ownRatio > 0) ? s.aspectRatio.ratio : ownRatio;
     const content = (border, e) => (border === null ? null : Math.max(0, border - e));
     let w = forced.w !== undefined ? content(forced.w, edges.h) : content(sizeOf(s, "width", cb.width, edges.h), edges.h);
     let h = forced.h !== undefined ? content(forced.h, edges.v) : content(sizeOf(s, "height", cb.height, edges.v), edges.v);
@@ -378,6 +531,27 @@ function layOut(chain, view) {
     return clampOf(s, "w", content + edges.h, null, edges.h);
   }
 
+  /// A canvas's automatic minimum size as a flex item, on the container's main axis: its content size suggestion (its own
+  /// size, or what its definite cross size -- its property's, or the line's it is stretched to, `stretched` -- gives
+  /// through its shape), no more than its specified size suggestion (its main size property, when definite), held to its
+  /// max size.
+  function replacedMinimum(s, column, inner, stretched) {
+    const edges = edgesOf(s, inner.width);
+    const natural = { w: Math.max(0, +canvas.element.width || 0), h: Math.max(0, +canvas.element.height || 0) };
+    const ownRatio = natural.w > 0 && natural.h > 0 ? natural.w / natural.h : 0;
+    const ratio = s.aspectRatio && !(s.aspectRatio.auto && ownRatio > 0) ? s.aspectRatio.ratio : ownRatio;
+    const contentOf = (key, basis, e) => { const v = sizeOf(s, key, basis, e); return v === null ? null : Math.max(0, v - e); };
+    const cross = stretched !== undefined ? Math.max(0, stretched - (column ? edges.h : edges.v))
+      : column ? contentOf("width", inner.width, edges.h) : contentOf("height", inner.height, edges.v);
+    let content = column ? natural.h : natural.w;
+    if (ratio > 0 && cross !== null) content = column ? cross / ratio : cross * ratio;
+    const specified = column ? contentOf("height", inner.height, edges.v) : contentOf("width", inner.width, edges.h);
+    if (specified !== null) content = Math.min(content, specified);
+    const max = column ? contentOf("maxHeight", inner.height, edges.v) : contentOf("maxWidth", inner.width, edges.h);
+    if (max !== null) content = Math.min(content, max);
+    return content + (column ? edges.v : edges.h);
+  }
+
   /// The width of element `i`'s content and edges, whatever its own width says: a flex item's automatic minimum size.
   function contentWidth(i) {
     if (i === last) return maxContentWidth(i);
@@ -408,14 +582,19 @@ function layOut(chain, view) {
     r.edges = edges;
     let w = forced.w;
     if (w === undefined) {
-      w = sizeOf(s, "width", cb.width, edges.h);
+      w = stretchedOf(s, "width", cb, margins) ?? sizeOf(s, "width", cb.width, edges.h);
       if (w === null) {
         // Filling the containing block, or shrunk to the content -- whose minimum is its maximum here: a canvas.
         w = how === "fill" ? Math.max(edges.h, cb.width - (margins.left ?? 0) - (margins.right ?? 0)) : maxContentWidth(i);
       }
       w = clampOf(s, "w", w, cb.width, edges.h);
     }
-    let h = forced.h !== undefined ? forced.h : sizeOf(s, "height", cb.height, edges.v);
+    let h = forced.h !== undefined ? forced.h : stretchedOf(s, "height", cb, margins) ?? sizeOf(s, "height", cb.height, edges.v);
+    if (h === null && s.aspectRatio) {
+      // The height its width and `aspect-ratio` give: of the content box with `auto`, else of the box `box-sizing` names.
+      const contentBox = s.aspectRatio.auto || s.boxSizing === "content-box";
+      h = contentBox ? Math.max(0, w - edges.h) / s.aspectRatio.ratio + edges.v : Math.max(edges.v, w / s.aspectRatio.ratio);
+    }
     if (h !== null && forced.h === undefined) h = clampOf(s, "h", h, cb.height, edges.v);
     const inner = { width: Math.max(0, w - edges.h), height: h === null ? null : Math.max(0, h - edges.v) };
     // The height a min-height or max-height holds an auto-height box to, once its content is known.
@@ -528,9 +707,11 @@ function layOut(chain, view) {
     let free = innerMain - itemMain - mainMargins;
     if ((free > 0 && child.grow > 0) || (free < 0 && child.shrink > 0)) {
       let target = itemMain + free;
-      if (free < 0) {
-        // Not below its content: a flex item's automatic minimum size.
-        const minimum = replaced ? itemMain : (s.column ? item.h : contentWidth(i + 1));
+      const minKey = s.column ? "minHeight" : "minWidth";
+      if (free < 0 && (child.raw(minKey) === "" || child.raw(minKey).toLowerCase() === "auto")) {
+        // Not below its content: a flex item's automatic minimum size -- none for a scroll container.
+        const scrolls = !["", "visible", "clip"].includes(child.overflow);
+        const minimum = scrolls ? 0 : replaced ? replacedMinimum(child, s.column, inner, forced[s.column ? "w" : "h"]) : (s.column ? item.h : contentWidth(i + 1));
         target = Math.max(target, Math.min(itemMain, minimum));
       }
       const e = edgesOf(child, inner.width);
@@ -634,20 +815,22 @@ function layOut(chain, view) {
       forced.h = Math.max(0, block.height - inset.top - inset.bottom - mt - mb);
     }
     const r = layout(i, { width: block.width, height: block.height }, "shrink", forced);
-    const axis = (start, end, size, total, a, b) => {
+    // Auto margins share the space both insets leave; on the inline axis, space that is negative goes to the end margin
+    // alone (CSS 2.1, 10.3.7), on the block axis to both (10.6.4).
+    const axis = (start, end, size, total, a, b, inline) => {
       if (start === null && end === null) return null;
       let ma = a ?? 0;
       if (start !== null && end !== null && (a === null || b === null)) {
         const free = total - start - end - size - (a ?? 0) - (b ?? 0);
-        if (a === null && b === null) ma = free >= 0 ? free / 2 : 0;
+        if (a === null && b === null) ma = free >= 0 || !inline ? free / 2 : 0;
         else if (a === null) ma = free;
       }
       return start !== null ? start + ma : total - end - (b ?? 0) - size;
     };
     const m = r.margins;
     return {
-      x: axis(inset.left, inset.right, r.w, block.width, m.left, m.right),
-      y: axis(inset.top, inset.bottom, r.h, block.height, m.top, m.bottom),
+      x: axis(inset.left, inset.right, r.w, block.width, m.left, m.right, true),
+      y: axis(inset.top, inset.bottom, r.h, block.height, m.top, m.bottom, false),
     };
   }
 
@@ -700,7 +883,13 @@ function layOut(chain, view) {
     let x;
     let y;
     if (s.inFlow) {
-      if (i === 0) { x = r.margins.left ?? 0; y = r.margins.top ?? 0; } else { x = X[i - 1] + parent.child.x; y = Y[i - 1] + parent.child.y; }
+      if (i === 0) {
+        // The root in the window: its auto margins share what its width leaves, as a block's do.
+        const free = view.width - r.w - (r.margins.left ?? 0) - (r.margins.right ?? 0);
+        const m = r.margins;
+        x = m.left === null && m.right === null ? Math.max(0, free) / 2 : m.left === null ? Math.max(0, free) : m.left;
+        y = m.top ?? 0;
+      } else { x = X[i - 1] + parent.child.x; y = Y[i - 1] + parent.child.y; }
     } else {
       const block = blockOf[i];
       const origin = block.index === -1 ? { x: 0, y: 0 }
@@ -765,8 +954,6 @@ function layOut(chain, view) {
   return { left, top, width: right - left, height: bottom - top };
 }
 
-const TRANSFORM_FUNCTION = /([a-zA-Z0-9]+)\(([^)]*)\)/g;
-
 /// An element's `translate`, `scale` and `transform`, as one matrix that keeps a box a box ({ a, d, e, f }: x' = a x + e,
 /// y' = d y + f, about the origin), or null when they move nothing. Percentages of a translation are of the element's
 /// border box. A rotation, a skew or a 3D function's depth is left out.
@@ -784,16 +971,18 @@ function transformOf(s, width, height, view) {
   if (translate.length && translate[0] !== "none") then({ a: 1, d: 1, e: along(translate[0], width), f: along(translate[1] ?? "0", height) });
   const scale = tokensOf(keywordOf(element, "scale"));
   if (scale.length && scale[0] !== "none") {
-    const factor = (t) => (t.endsWith("%") ? Number(t.slice(0, -1)) / 100 : Number(t));
-    const sx = factor(scale[0]);
-    const sy = scale.length > 1 ? factor(scale[1]) : sx;
-    if (Number.isFinite(sx) && Number.isFinite(sy)) then({ a: sx, d: sy, e: 0, f: 0 });
+    const sx = numberOf(scale[0], view, s.fontSize);
+    const sy = scale.length > 1 ? numberOf(scale[1], view, s.fontSize) : sx;
+    if (sx !== null && sy !== null) then({ a: sx, d: sy, e: 0, f: 0 });
   }
   const transform = keywordOf(element, "transform");
   if (transform !== "" && transform !== "none") {
-    for (const [, name, args] of transform.matchAll(TRANSFORM_FUNCTION)) {
-      const parts = args.split(/\s*,\s*|\s+/).filter(Boolean);
-      const number = (t, fallback) => (t === undefined ? fallback : t.endsWith("%") ? Number(t.slice(0, -1)) / 100 : Number(t));
+    for (const fn of tokensOf(transform)) {
+      const open = fn.indexOf("(");
+      if (open <= 0 || !fn.endsWith(")")) return null;
+      const name = fn.slice(0, open);
+      const parts = tokensOf(fn.slice(open + 1, -1), /[\s,]/);
+      const number = (t, fallback) => (t === undefined ? fallback : numberOf(t, view, s.fontSize) ?? NaN);
       switch (name.toLowerCase()) {
         case "translate": then({ a: 1, d: 1, e: along(parts[0], width), f: along(parts[1] ?? "0", height) }); break;
         case "translate3d": then({ a: 1, d: 1, e: along(parts[0], width), f: along(parts[1], height) }); break;
@@ -803,7 +992,7 @@ function transformOf(s, width, height, view) {
         case "scalex": then({ a: number(parts[0], 1), d: 1, e: 0, f: 0 }); break;
         case "scaley": then({ a: 1, d: number(parts[0], 1), e: 0, f: 0 }); break;
         case "matrix": {
-          const [a, , , d, e, f] = parts.map(Number);
+          const [a, , , d, e, f] = parts.map((t) => number(t, NaN));
           if ([a, d, e, f].every(Number.isFinite)) then({ a, d, e, f });
           break;
         }
@@ -811,6 +1000,7 @@ function transformOf(s, width, height, view) {
       }
     }
   }
+  if (![m.a, m.d, m.e, m.f].every(Number.isFinite)) return null;
   return moved && !(m.a === 1 && m.d === 1 && m.e === 0 && m.f === 0) ? m : null;
 }
 
