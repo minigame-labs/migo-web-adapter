@@ -1,5 +1,5 @@
 // Where the composite lays a canvas out: one CSS dimension keeps the canvas's shape, as a replaced element's auto size
-// does, and a transform's translations move the box -- a percentage of its own size, the `left: 50%; top: 50%;
+// does, and a transform moves the box -- a percentage of its own size, the `left: 50%; top: 50%;
 // transform: translate(-50%, -50%)` that LittleJS (and many pages) centre a canvas with, which drew it from the
 // screen's centre to the right and down.
 
@@ -19,9 +19,12 @@ assert.deepEqual(boxOf(canvas(200, 100, { width: "300px" }), 390, 844), { left: 
 assert.deepEqual(boxOf(canvas(200, 100, { width: "300px", height: "50px" }), 390, 844), { left: 0, top: 0, width: 300, height: 50 });
 assert.deepEqual(boxOf(canvas(200, 100, {}), 390, 844), { left: 0, top: 0, width: 200, height: 100 });
 
-// translateX / translateY, pixels, and the rest of a transform ignored.
+// A transform's functions, applied right to left about the box's centre, as Chromium 159 lays them out; `left` places a
+// positioned box only.
 assert.deepEqual(boxOf(canvas(100, 100, { left: "10px", transform: "translateX(5px) scale(2) translateY(-20%)" }), 390, 844),
-  { left: 15, top: -20, width: 100, height: 100 });
+  { left: -45, top: -90, width: 200, height: 200 });
+assert.deepEqual(boxOf(canvas(100, 100, { position: "absolute", left: "10px", transform: "translateX(5px) scale(2) translateY(-20%)" }), 390, 844),
+  { left: -35, top: -90, width: 200, height: 200 });
 assert.deepEqual(boxOf(canvas(100, 100, { transform: "none" }), 390, 844), { left: 0, top: 0, width: 100, height: 100 });
 
 console.log("layout-box tests: all passed");

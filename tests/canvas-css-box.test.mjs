@@ -43,8 +43,9 @@ screen.style.width = "390px"; screen.style.height = "844px";
 rect = screen.getBoundingClientRect();
 assert.equal(screen.width / rect.width, 3, "a pointer maps through box / buffer = the resolution");
 
-// Laid out as the composite lays it out: a percentage of the window, centred by a translation.
-screen.style.width = "50%"; screen.style.height = ""; screen.style.left = "50%"; screen.style.transform = "translate(-50%, 0)";
+// Laid out as the composite lays it out: a percentage of the window, centred by a translation (its `left` placing it as a
+// positioned box).
+screen.style.position = "absolute"; screen.style.width = "50%"; screen.style.height = ""; screen.style.left = "50%"; screen.style.transform = "translate(-50%, 0)";
 rect = screen.getBoundingClientRect();
 assert.equal(rect.width, 195);
 assert.equal(rect.left, 97.5);
