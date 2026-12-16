@@ -2,8 +2,9 @@
 // (src/display.js). The page's first canvas made once the document is ready is the screen; a second one, positioned
 // over it by CSS (a title, an interface), is presented over its CSS box, at its opacity, smoothly or by the nearest
 // pixel (`image-rendering`), in stacking order -- and nothing is drawn into the screen, whose pixels are the page's.
-// A canvas under the screen is not shown; one hidden or removed is withdrawn; when the screen is no longer among the
-// page's canvases they are composited into it as before, each smoothed as its `image-rendering` says.
+// A canvas under the screen is presented under its frame, and the colours the page paints beneath the screen are
+// given to the runtime; one hidden or removed is withdrawn; when the screen is no longer among the page's canvases they
+// are composited into it as before, each smoothed as its `image-rendering` says.
 
 import assert from "node:assert/strict";
 
@@ -14,6 +15,7 @@ const made = [];
 const frames = [];
 const draws = [];
 const layers = [];
+const backdrops = [];
 let hostIds = 0;
 let layersSupported = true;
 
@@ -35,6 +37,14 @@ function hostCanvas() {
       layers.push(["present", this.n, order, left, top, width, height, opacity, smooth]);
     };
     canvas._withdrawLayer = function () { layers.push(["withdraw", this.n]); };
+    canvas._presentUnderFrame = function (order, left, top, width, height, opacity, smooth) {
+      if (this.n === 0) throw new TypeError("The window canvas is not presented as a layer");
+      layers.push(["under", this.n, order, left, top, width, height, opacity, smooth]);
+    };
+    canvas._setBackdrop = function (...colors) {
+      if (this.n !== 0) throw new TypeError("Only the window canvas has a backdrop.");
+      backdrops.push(colors);
+    };
   }
   made.push(canvas);
   return canvas;
@@ -92,6 +102,27 @@ document.body.appendChild(scene);
 frame();
 assert.deepEqual(layers, [], "the screen alone: no layers");
 assert.deepEqual(draws, [], "and nothing drawn into it");
+assert.deepEqual(backdrops, [["#ffffff"]], "beneath it, what a browser shows behind a page without a background");
+frame();
+assert.equal(backdrops.length, 1, "given again only when it changes");
+
+// The backgrounds of what the screen is in, outermost first, and its own, as the cascade gives them; the root's
+// `color-scheme: dark` darkens what the browser shows behind the page. A page that runs from a timer alone has them
+// given when a timer task looks again, with what the task drew, without a frame.
+document.body.style.backgroundColor = "#204060";
+scene.style.backgroundColor = "rgba(255, 0, 0, 0.5)";
+frames.length = 0;
+await new Promise((resolve) => setTimeout(resolve, 300));
+assert.deepEqual(backdrops.at(-1), ["#ffffff", "#204060", "rgba(255, 0, 0, 0.5)"]);
+assert.equal(frames.length, 0, "a page with its screen alone asks for no frame for it");
+document.documentElement.style.colorScheme = "dark";
+frame();
+assert.deepEqual(backdrops.at(-1), ["#121212", "#204060", "rgba(255, 0, 0, 0.5)"]);
+document.documentElement.style.colorScheme = "";
+document.body.style.backgroundColor = "";
+scene.style.backgroundColor = "";
+frame();
+assert.deepEqual(backdrops.at(-1), ["#ffffff"]);
 
 // Its title, positioned over it: presented over its CSS box, in the screen's pixels, at its opacity, by the nearest
 // pixel as `image-rendering: pixelated` asks. A game that runs from a timer alone, with no frame callback, has it found
@@ -121,22 +152,46 @@ assert.deepEqual(layers, [
   ["present", hud.n, 1, 90, 80, 300, 200, 1, true],
 ], "lowest first, each with its order");
 
-// One stacked under the screen is not shown: the screen's frame covers the window.
+// One stacked under the screen is presented under its frame, over its box, lowest first.
 const under = document.createElement("canvas");
 under.width = 10; under.height = 10;
-under.style.cssText = "position: absolute; z-index: -1";
+under.style.cssText = "position: absolute; left: 10px; top: 20px; width: 50px; height: 60px; z-index: -1";
 document.body.appendChild(under);
 frame();
-assert.deepEqual(layers.map((call) => call[1]), [title.n, hud.n], "a canvas under the screen is not a layer");
+assert.deepEqual(layers, [
+  ["under", under.n, 0, 30, 40, 150, 120, 1, true],
+  ["present", title.n, 0, 0, 200, 1170, 300, 0.5, false],
+  ["present", hud.n, 1, 90, 80, 300, 200, 1, true],
+], "a canvas under the screen is a layer under its frame");
 
 // Hidden, a layer is withdrawn and the others close up.
 title.style.display = "none";
 frame();
 assert.deepEqual(layers, [
+  ["under", under.n, 0, 30, 40, 150, 120, 1, true],
   ["present", hud.n, 0, 90, 80, 300, 200, 1, true],
   ["withdraw", title.n],
 ]);
 title.style.display = "";
+
+// The screen alone with one under it: a timer task asks for a rendering update, for the one under it is presented.
+hud.style.display = "none";
+title.style.display = "none";
+frame();
+assert.deepEqual(layers, [
+  ["under", under.n, 0, 30, 40, 150, 120, 1, true],
+  ["withdraw", hud.n],
+], "the title was withdrawn already");
+frames.length = 0;
+await new Promise((resolve) => setTimeout(resolve, 0));
+assert.ok(frames.length > 0, "a timer task is followed by a rendering update while a layer is under the frame");
+runHostFrame();
+hud.style.display = "";
+title.style.display = "";
+// Removed, it is withdrawn.
+document.body.removeChild(under);
+frame();
+assert.deepEqual(layers.filter((call) => call[1] === under.n), [["withdraw", under.n]], "removed, withdrawn");
 
 // A timer's callback asks for a rendering update while there are layers: a game that draws its interface from
 // setInterval has it presented.
@@ -177,9 +232,9 @@ assert.deepEqual(layers, [
 // The screen taken out of the document: the document's canvases are what the window shows. With the runtime's layers
 // they are presented over the screen -- placed in the window, whatever box the screen had -- and the screen holds the
 // page's background, painted when it changes and not drawn into each frame.
-document.body.removeChild(under);
 document.body.removeChild(scene);
 frame();
+assert.deepEqual(backdrops.at(-1), [], "the screen out of the document has nothing beneath it: it holds the background");
 assert.deepEqual(layers, [
   ["present", title.n, 0, 0, 200, 1170, 300, 0.5, false],
   ["present", hud.n, 1, 90, 80, 300, 200, 1, true],
