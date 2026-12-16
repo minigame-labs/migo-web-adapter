@@ -162,4 +162,55 @@ assert.equal(parse("<a/>", "application/xml").contentType, "application/xml");
   assert.deepEqual([...sets].map((el) => el.getAttribute("href")), ["0", "1"], "and the list still iterates as an array");
 }
 
+// An element's attributes set and removed, as Chromium 159 does on an SVG document it parsed (They Took My Cat sets each part's
+// transform and serializes the document into an image): names kept as given, a new attribute last, the map live, an Attr's
+// value its attribute's, an existing namespaced attribute keeping its prefix.
+{
+  const XLINK = "http://www.w3.org/1999/xlink";
+  const doc = parse('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><g id="_a" Fill="red"/><use xlink:href="#x"/></svg>', "image/svg+xml");
+  const g = doc.getElementById("_a");
+  const s = () => new XMLSerializer().serializeToString(doc);
+  g.setAttribute("transform", "rotate(3 1 2)");
+  assert.equal(s(), '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><g id="_a" Fill="red" transform="rotate(3 1 2)"/><use xlink:href="#x"/></svg>');
+  g.setAttribute("fill", "blue");
+  assert.deepEqual([g.getAttribute("Fill"), g.getAttribute("fill"), g.getAttribute("FILL")], ["red", "blue", null], "names are not lower-cased");
+  g.setAttribute("transform", 5);
+  assert.deepEqual([g.getAttribute("transform"), g.attributes.length], ["5", 4], "set again, in place");
+  const attrs = g.attributes;
+  g.setAttribute("x", "1");
+  assert.equal(attrs.length, 5, "the map is live");
+  const x = g.getAttributeNode("x");
+  x.value = 7;
+  assert.equal(g.getAttribute("x"), "7", "a value is a string");
+  x.value = "9";
+  assert.deepEqual([g.getAttribute("x"), x.nodeValue, x.textContent], ["9", "9", "9"]);
+  g.setAttribute("p:q", "1");
+  const pq = g.getAttributeNode("p:q");
+  assert.deepEqual([pq.localName, pq.prefix, pq.namespaceURI], ["p:q", null, null], "setAttribute makes no prefix");
+  g.setAttributeNS(XLINK, "xlink:title", "t");
+  const title = g.getAttributeNodeNS(XLINK, "title");
+  assert.deepEqual([title.name, title.prefix, g.getAttributeNS(XLINK, "title"), g.hasAttributeNS(XLINK, "title")], ["xlink:title", "xlink", "t", true]);
+  g.setAttributeNS(XLINK, "other:title", "u");
+  assert.deepEqual([g.getAttributeNode("xlink:title").value, g.getAttributeNode("xlink:title").prefix, g.getAttributeNode("other:title")], ["u", "xlink", null], "the prefix it had");
+  for (const bad of ["", "a b", "a/b", "a=b", "a>b", "a\0"]) {
+    assert.throws(() => g.setAttribute(bad, "v"), (e) => e.name === "InvalidCharacterError", JSON.stringify(bad));
+  }
+  for (const fine of ["a<b", "1a", "-a", "\u00e9"]) { g.setAttribute(fine, "v"); g.removeAttribute(fine); }
+  const nsError = [[null, "a:b"], ["urn:x", "xmlns"], ["urn:x", "xml:a"], ["http://www.w3.org/2000/xmlns/", "a"]];
+  for (const [ns, name] of nsError) assert.throws(() => g.setAttributeNS(ns, name, "v"), (e) => e.name === "NamespaceError", name);
+  for (const name of [":a", "a:"]) assert.throws(() => g.setAttributeNS("urn:x", name, "v"), (e) => e.name === "InvalidCharacterError", name);
+  assert.deepEqual([g.toggleAttribute("hidden"), g.toggleAttribute("hidden"), g.toggleAttribute("hidden", 0), g.toggleAttribute("hidden", 1), g.toggleAttribute("hidden", "yes")], [true, false, false, true, true], "force is a boolean");
+  g.removeAttribute("transform");
+  g.removeAttribute("missing");
+  g.removeAttributeNS(XLINK, "title");
+  assert.equal(s(), '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><g id="_a" Fill="red" fill="blue" x="9" p:q="1" hidden=""/><use xlink:href="#x"/></svg>');
+  assert.equal(g.removeAttributeNode(x), x);
+  assert.deepEqual([g.hasAttribute("x"), x.ownerElement], [false, null]);
+  assert.throws(() => g.removeAttributeNode(x), (e) => e.name === "NotFoundError", "an Attr it no longer has");
+  assert.deepEqual(g.getAttributeNames(), ["id", "Fill", "fill", "p:q", "hidden"]);
+  // A changed id is what getElementById finds.
+  g.setAttribute("id", "moved");
+  assert.deepEqual([doc.getElementById("_a"), doc.getElementById("moved")], [null, g]);
+}
+
 console.log("dom-parser tests: all passed");

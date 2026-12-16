@@ -177,8 +177,14 @@ test("setAttributeNS throws what the DOM says: NamespaceError for a prefix witho
   assert.throws(() => el.setAttributeNS("http://www.w3.org/2000/xmlns/", "a:b", "x"), kind("NamespaceError"));
   el.setAttributeNS("http://www.w3.org/2000/xmlns/", "xmlns:xlink", XLINK);
   assert.equal(el.getAttribute("xmlns:xlink"), XLINK);
-  for (const bad of ["", "a b", "1a", "a:b:c", ":a", "a:", "a<b", "-a"]) {
+  for (const bad of ["", "a b", ":a", "a:", "a/:b", "a: b", "a=b", "a>b", "a\0"]) {
     assert.throws(() => el.setAttributeNS(XLINK, bad, "x"), kind("InvalidCharacterError"), JSON.stringify(bad));
+  }
+  // What DOM's name rules take since 2025, as Chromium 159 does: the prefix is what comes before the first ":".
+  for (const [name, prefix, local] of [["1:2", "1", "2"], ["a:b:c", "a", "b:c"], ["a<:b", "a<", "b"], ["a:b<c", "a", "b<c"], ["-a", null, "-a"], ["\u00e9:\u00e9", "\u00e9", "\u00e9"]]) {
+    el.setAttributeNS("urn:x", name, "v");
+    const attr = el.getAttributeNode(name);
+    assert.deepEqual([attr.prefix, attr.localName, attr.namespaceURI], [prefix, local, "urn:x"], name);
   }
 });
 
