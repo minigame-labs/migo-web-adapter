@@ -19,6 +19,7 @@ import { theScreen } from "./screen.js";
 import { compileHandler, isElementHandlerName } from "./element-event-handlers.js";
 import { cascadedValue, styleSheetsChanged } from "./style-sheets.js";
 import { installPageWebGLDefaults } from "./webgl-defaults.js";
+import { declareHidden } from "./hidden-fields.js";
 
 export default function Canvas() {
   if (typeof migo.createCanvas !== "function") {
@@ -46,7 +47,7 @@ export default function Canvas() {
     const declaration = styleDeclaration(c.style);
     Object.defineProperty(c, "style", {
       configurable: true,
-      enumerable: true,
+      enumerable: false,
       get() { return declaration; },
       set(value) { declaration.cssText = value === null ? "" : String(value); },
     });
@@ -217,6 +218,9 @@ function installElementMembers(c) {
   for (const [name, descriptor] of Object.entries(treeAccessors)) define(name, descriptor);
   for (const [name, descriptor] of Object.entries(parentNodeAccessors)) define(name, descriptor);
   define("hasAttribute", { value(name) { return typeof this.getAttribute === "function" && this.getAttribute(name) != null; }, writable: true });
+  // What is made later -- its parent when it is appended, its id when it is named (the screen's "GameCanvas" too), the
+  // lazily made dataset, class list and attribute nodes -- declared hidden now (hidden-fields.js).
+  declareHidden(c, { id: "", parentNode: null, _dataset: undefined, _classList: undefined, _attributeMap: undefined });
   reflectAttributes(c);
   // Its layout: the CSS box a browser lays it out in, not its drawing buffer. The runtime's getters answered the buffer's
   // size, which a page that sizes its buffer from its box then multiplies by devicePixelRatio -- a Unity WebGL build
