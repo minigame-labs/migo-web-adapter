@@ -3,6 +3,10 @@
 // browser-default-ish values.
 
 import { getGamepads } from "./gamepad.js";
+import { userActivation } from "./user-activation.js";
+import { vibrate } from "./vibration.js";
+import { mediaDevices } from "./media-devices.js";
+import { clipboard } from "./clipboard.js";
 
 let _info = {};
 try { if (typeof migo.getSystemInfoSync === "function") _info = migo.getSystemInfoSync() || {}; } catch {}
@@ -28,6 +32,13 @@ const navigator = {
   // Polled every frame by content; see gamepad.js for why this forwards
   // straight to the runtime instead of wrapping what it returns.
   getGamepads,
+
+  // Whether the player has interacted with the page (user-activation.js), what vibrate() asks.
+  userActivation,
+  vibrate,
+  // No camera or microphone (media-devices.js); the platform's clipboard for text (clipboard.js).
+  mediaDevices,
+  clipboard,
 
   // Stubs for APIs the runtime doesn't bridge yet.
   geolocation: {
