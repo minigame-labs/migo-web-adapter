@@ -801,5 +801,27 @@
    300,
    150
   ]
+ },
+ {
+  "name": "invalid-transform-is-none",
+  "style": "body{margin:0}canvas{display:block;transform:scale(2) translate(10px)x}",
+  "body": "<canvas width=\"300\" height=\"150\"></canvas>",
+  "rect": [
+   0,
+   0,
+   300,
+   150
+  ]
+ },
+ {
+  "name": "flex-replaced-specified-suggestion",
+  "style": "body{margin:0;display:flex;width:150px}canvas{flex-basis:500px;width:200px}",
+  "body": "<canvas width=\"300\" height=\"150\"></canvas>",
+  "rect": [
+   0,
+   0,
+   200,
+   100
+  ]
  }
 ]
