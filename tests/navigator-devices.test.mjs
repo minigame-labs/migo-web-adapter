@@ -35,7 +35,7 @@ globalThis.migo = {
 };
 
 await import("../src/index.js");
-const { resetActivationForTests } = await import("../src/user-activation.js");
+const { noteActivation, resetActivationForTests } = await import("../src/user-activation.js");
 const { navigator } = globalThis;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -98,6 +98,22 @@ await check("a keydown activates, Escape does not; a mousedown activates", () =>
   mouseDown({ x: 5, y: 5, button: 0, timeStamp: 5 });
   assert.equal(navigator.userActivation.hasBeenActive, true, "mousedown");
   mouseUp({ x: 5, y: 5, button: 0, timeStamp: 6 });
+});
+
+await check("each activation-triggering event alone activates the page, and nothing else does", () => {
+  const triggers = [
+    [{ type: "touchend" }, true], [{ type: "pointerup", pointerType: "touch" }, true], [{ type: "pointerup", pointerType: "pen" }, true],
+    [{ type: "pointerup", pointerType: "mouse" }, false], [{ type: "pointerdown", pointerType: "mouse" }, true],
+    [{ type: "pointerdown", pointerType: "touch" }, false], [{ type: "mousedown" }, true], [{ type: "keydown", key: "Enter" }, true],
+    [{ type: "keydown", key: "Escape" }, false], [{ type: "touchstart" }, false], [{ type: "mouseup" }, false], [{ type: "click" }, false],
+    [{ type: "keyup", key: "a" }, false], [{ type: "pointermove", pointerType: "touch" }, false],
+  ];
+  for (const [event, activates] of triggers) {
+    resetActivationForTests();
+    noteActivation(event);
+    assert.equal(navigator.userActivation.hasBeenActive, activates, JSON.stringify(event));
+  }
+  noteActivation({ type: "touchend" });
 });
 
 await check("vibrate(50): one medium tick, at once", () => {
