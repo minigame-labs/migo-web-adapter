@@ -16,6 +16,7 @@ import navigator from "./navigator.js";
 import { noteActivation, UserActivation } from "./user-activation.js";
 import { MediaDevices } from "./media-devices.js";
 import { Clipboard } from "./clipboard.js";
+import { installWindowEvent, installWindowOrientation } from "./window-attributes.js";
 import location, { history } from "./location.js";
 import { windowMembers } from "./window-members.js";
 import { htmlInterfaces } from "./html-interfaces.js";
@@ -658,6 +659,9 @@ if (!globalThis.__migoWebAdapterInjected) {
     }
   }
   installPointerLock(document);
+  // `window.event`, and `window.orientation` with its `orientationchange` (window-attributes.js).
+  installWindowEvent(globalThis);
+  installWindowOrientation(globalThis, bom.screen);
   // An element with an id is a property of the window: `<canvas id=c1>` is the identifier `c1` (named-properties.js).
   // Not "GameCanvas", which document.getElementById answers for the screen as a convenience, not as a browser does.
   installNamedProperties(globalThis, (name) => (name === "GameCanvas" ? null : document.getElementById(name)));

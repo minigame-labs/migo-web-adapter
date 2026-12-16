@@ -25,13 +25,15 @@ function windowSize() {
   }
 }
 
-function naturalIsPortrait() {
+/// Whether the platform is a phone or a tablet (natural orientation portrait), not a desktop.
+export function isHandheld() {
   try {
     return HANDHELD.has(String(migo.getSystemInfoSync().platform).toLowerCase());
   } catch {
     return true;
   }
 }
+const naturalIsPortrait = isHandheld;
 
 export class ScreenOrientation extends EventTarget {
   constructor() {
