@@ -22,6 +22,9 @@ const navigator = {
   appVersion: `5.0 (${platform === "android" ? `Linux; ${system}` : `iPhone; ${system}`})`,
   userAgent: `Mozilla/5.0 (${platform === "android" ? "Linux; Android" : "iPhone; iOS"}; ${system}) AppleWebKit/605.1.15 (KHTML, like Gecko) MiniGame/${version} migo`,
   vendor: "",
+  // What every browser answers, for the old sniffing code that asks.
+  appName: "Netscape",
+  appCodeName: "Mozilla",
   product: "Gecko",
   productSub: "20030107",
   cookieEnabled: false,

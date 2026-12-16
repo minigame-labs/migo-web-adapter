@@ -57,6 +57,8 @@ await check("the interfaces are the window's, and a page cannot make one", () =>
   assert.ok(navigator.mediaDevices instanceof globalThis.EventTarget);
   assert.ok(navigator.clipboard instanceof globalThis.Clipboard);
   assert.equal(Object.prototype.toString.call(navigator.userActivation), "[object UserActivation]");
+  assert.equal(navigator.appName, "Netscape");
+  assert.equal(navigator.appCodeName, "Mozilla");
 });
 
 await check("nobody has touched the page: not active, and vibrate() is refused", () => {
