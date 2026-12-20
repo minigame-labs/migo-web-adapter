@@ -20,6 +20,7 @@ import { compileHandler, isElementHandlerName } from "./element-event-handlers.j
 import { cascadedValue, styleSheetsChanged } from "./style-sheets.js";
 import { installPageWebGLDefaults } from "./webgl-defaults.js";
 import { declareHidden } from "./hidden-fields.js";
+import { canvasBlob } from "./canvas-blob.js";
 
 export default function Canvas() {
   if (typeof migo.createCanvas !== "function") {
@@ -212,6 +213,23 @@ function installElementMembers(c) {
   define("className", { value: "", writable: true });
   define("classList", { get() { return this._classList || (this._classList = new ClassList(this)); } });
   define("contains", { value(other) { return other === this; }, writable: true });
+  // toBlob(callback, type, quality) (HTML): the pixels as they are now, encoded as toDataURL's are, handed to the callback
+  // as a Blob in a task of its own -- null for a canvas with no pixels. An encoding that throws throws here, and the
+  // callback is never called. Babylon.js's DumpTools encodes through it the textures a glTF export writes as images:
+  // without it an export with a texture of raw pixels threw.
+  define("toBlob", {
+    value: function toBlob(callback, type, quality) {
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'toBlob' on 'HTMLCanvasElement': 1 argument required, but only 0 present.");
+      }
+      if (typeof callback !== "function") {
+        throw new TypeError("Failed to execute 'toBlob' on 'HTMLCanvasElement': parameter 1 is not of type 'BlobCallback'.");
+      }
+      const blob = canvasBlob(this, type === undefined ? "image/png" : String(type), quality);
+      setTimeout(() => callback(blob), 0);
+    },
+    writable: true,
+  });
   for (const [name, value] of Object.entries({ ...insertAdjacentMembers, ...parentNodeMembers, ...childNodeMembers, ...selectorMembers, ...pointerLockMembers() })) {
     define(name, { value, writable: true });
   }
