@@ -5,7 +5,8 @@
 // convertToBlob, which a canvas element's surface does not. transferToImageBitmap is the engine's own: an offscreen host
 // canvas has it, answering at once with an ImageBitmap the renderer made from a copy of the canvas, in the stream's
 // order (pdf.js decodes its images through it); the screen, an element, has none.
-import { Blob } from "./blob.js";
+import DOMException from "./dom-exception.js";
+import { canvasBlob } from "./canvas-blob.js";
 import { installPageWebGLDefaults } from "./webgl-defaults.js";
 
 const OFFSCREEN = Symbol("OffscreenCanvas");
@@ -18,17 +19,16 @@ function dimension(value, name) {
   return Math.trunc(number);
 }
 
+// A canvas with no pixels is an IndexSizeError (HTML), not an empty image.
 function convertToBlob(options = {}) {
   const type = options && options.type !== undefined ? String(options.type) : "image/png";
   const quality = options && options.quality;
   try {
-    const url = this.toDataURL(type, quality);
-    const comma = url.indexOf(",");
-    const mime = url.slice(5, url.indexOf(";")) || "image/png";
-    const binary = atob(url.slice(comma + 1));
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    return Promise.resolve(new Blob([bytes], { type: mime }));
+    const blob = canvasBlob(this, type, quality);
+    if (blob === null) {
+      return Promise.reject(new (globalThis.DOMException || DOMException)("The canvas has no pixels.", "IndexSizeError"));
+    }
+    return Promise.resolve(blob);
   } catch (error) {
     return Promise.reject(error);
   }
