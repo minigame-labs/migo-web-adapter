@@ -229,8 +229,13 @@ function installElementMembers(c) {
   // engine that draws at a resolution of its own (Pixi's autoDensity: a buffer of the CSS size times the resolution)
   // divides by box / buffer, which the buffer's size made 1. The box is the canvas's `style` size as the composite lays
   // it out (layout.js) when it has one; the screen without one fills the window, as Migo shows it; any other canvas is
-  // its intrinsic size, its buffer's in CSS pixels.
+  // its intrinsic size, its buffer's in CSS pixels. Any other canvas in no document has no box at all (CSSOM View: a zero
+  // rect, zero client sizes), as its getClientRects() says -- the screen has one wherever the page put it, since Migo
+  // shows it; one under `display: none` has none either, which the layout's chain answers. Its intrinsic size was answered: Babylon.js sizes its buffer from clientWidth and falls back to
+  // width * hardwareScalingLevel only for a zero, so a canvas it was never given to the page with grew to 667 x 444 at
+  // a scaling of 0.9 and stayed that size for every engine made on it after.
   const box = (canvas) => {
+    if (canvas !== theScreen() && !canvas.isConnected) return { left: 0, top: 0, width: 0, height: 0 };
     const innerWidth = +globalThis.innerWidth || canvas.width;
     const innerHeight = +globalThis.innerHeight || canvas.height;
     const styled = cascadedValue(canvas, "width") !== "" || cascadedValue(canvas, "height") !== "";

@@ -1,6 +1,6 @@
 // A canvas's layout members (getBoundingClientRect, clientWidth/Height, offsetWidth/Height) are its CSS box, not its
 // drawing buffer (src/canvas.js): the screen without a style fills the window; a canvas with a style is laid out as the
-// composite lays it out; any other is its intrinsic size. The runtime's answered the buffer: a Unity WebGL build,
+// composite lays it out; any other in the document is its intrinsic size, and one in no document has no box. The runtime's answered the buffer: a Unity WebGL build,
 // sizing its buffer each frame from its canvas's box times devicePixelRatio, grew it threefold a frame on a phone, and an
 // engine mapping pointers through box / buffer (Pixi's autoDensity) put a tap at a third of where it landed.
 import assert from "node:assert/strict";
@@ -50,10 +50,31 @@ rect = screen.getBoundingClientRect();
 assert.equal(rect.width, 195);
 assert.equal(rect.left, 97.5);
 
-// Any other canvas, unstyled: its intrinsic size.
+// Any other canvas in the document, unstyled: its intrinsic size.
 const { default: Canvas } = await import("../src/canvas.js");
 const other = new Canvas();
 other.width = 256; other.height = 128;
+globalThis.document.body.appendChild(other);
 assert.deepEqual([other.clientWidth, other.clientHeight], [256, 128]);
+assert.deepEqual([other.offsetWidth, other.offsetHeight], [256, 128]);
+rect = other.getBoundingClientRect();
+assert.deepEqual([rect.width, rect.height], [256, 128]);
+
+// One in no document has no box: zero sizes and a zero rect, as a browser answers. Babylon.js sizes its buffer from
+// clientWidth, falling back to width * hardwareScalingLevel for a zero; the intrinsic size it was given grew an offscreen
+// canvas to 667 x 444 at a scaling of 0.9.
+globalThis.document.body.removeChild(other);
+assert.deepEqual([other.clientWidth, other.clientHeight, other.offsetWidth, other.offsetHeight], [0, 0, 0, 0], "a canvas taken out of the document");
+rect = other.getBoundingClientRect();
+assert.deepEqual([rect.left, rect.top, rect.width, rect.height], [0, 0, 0, 0]);
+const made = globalThis.document.createElement("canvas");
+made.width = 600; made.height = 400;
+assert.deepEqual([made.clientWidth, made.clientHeight], [0, 0], "a canvas never put in the document");
+made.width = Math.round((made.clientWidth || made.width * 0.9) / 0.9);
+assert.equal(made.width, 600, "Babylon's resize at a scaling of 0.9 keeps its size");
+// The screen has its box though the page never put it in the document: Migo shows it.
+assert.equal(screen.isConnected, false);
+screen.style.position = ""; screen.style.width = ""; screen.style.left = ""; screen.style.transform = "";
+assert.deepEqual([screen.clientWidth, screen.clientHeight], [390, 844], "the screen fills the window");
 
 console.log("canvas-css-box tests: all passed");

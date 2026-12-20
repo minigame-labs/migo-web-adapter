@@ -82,7 +82,8 @@ const canvas = (props = {}) => {
   await settle();
   assert.deepEqual(seen, ["load"], "the link's load fires after it is read");
   container.remove();
-  assert.equal(c.clientWidth, 960, "out of the document: no style from a sheet");
+  assert.equal(cascadedValue(c, "width"), "", "out of the document: no style from a sheet");
+  assert.equal(c.clientWidth, 0, "and no box at all");
   link.remove();
 }
 
