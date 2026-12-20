@@ -136,5 +136,15 @@ await check("a runtime canvas without _encode is read through toDataURL", async 
   assert.equal(canvas.dataUrls, 1);
 });
 
+await check("and one of those with no pixels hands the callback null, without a data URL", async () => {
+  withEncode = false;
+  const canvas = document.createElement("canvas");
+  withEncode = true;
+  canvas.height = 0;
+  const { blob } = await toBlob(canvas);
+  assert.equal(blob, null);
+  assert.equal(canvas.dataUrls, undefined);
+});
+
 if (failures) { console.error(`${failures} failure(s)`); process.exit(1); }
 console.log("all toBlob/convertToBlob checks passed");
