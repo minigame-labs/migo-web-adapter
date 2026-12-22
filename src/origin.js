@@ -51,10 +51,16 @@ export function withinPackage(url) {
   const head = url.slice(0, BASE_URI.length).toLowerCase();
   if (head === BASE_URI) return url.slice(ORIGIN.length);
   if (url.toLowerCase() === ORIGIN) return "/";
-  if (baseDirectory && url && !url.startsWith("/") && !url.startsWith("#") && !SCHEME.test(url)) {
+  if (url && !url.startsWith("/") && !url.startsWith("#") && !SCHEME.test(url)) {
     const cut = url.search(/[?#]/);
     const path = cut === -1 ? url : url.slice(0, cut);
-    return "/" + normalize(baseDirectory + path) + (cut === -1 ? "" : url.slice(cut));
+    const rest = cut === -1 ? "" : url.slice(cut);
+    if (baseDirectory) return "/" + normalize(baseDirectory + path) + rest;
+    // At the package root a relative reference keeps its relative form, its dot segments resolved as a URL's are:
+    // nothing climbs above an origin's root, so `../physx.release.js` there is `physx.release.js`. Kept, `..` was a
+    // path out of the package, which the file system refuses -- Galacean's PhysX example names its loader so, from a
+    // page one directory down, and the script failed to load.
+    if (/(^|\/)\.\.?(\/|$)/.test(path)) return normalize(path) + rest;
   }
   return url;
 }

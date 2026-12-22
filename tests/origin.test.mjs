@@ -28,4 +28,13 @@ assert.equal(document.baseURI, BASE_URI);
 const joined = new URL("assets/preload/a.json", document.baseURI).href;
 assert.equal(withinPackage(joined), "/assets/preload/a.json");
 
+// At the package root, a relative reference's dot segments resolve as a URL's do -- never above the root -- and one
+// without any is left as it is.
+assert.equal(withinPackage("../physx.release.js"), "physx.release.js", "nothing climbs above the root");
+assert.equal(withinPackage("../../lib/a.js?v=1"), "lib/a.js?v=1");
+assert.equal(withinPackage("./a/../b.js#top"), "b.js#top");
+assert.equal(withinPackage("assets/a.png"), "assets/a.png", "a plain relative path is unchanged");
+assert.equal(withinPackage("a..b/c.js"), "a..b/c.js", "dots inside a segment are not one");
+assert.equal(new URL("../physx.release.js", document.baseURI).href, BASE_URI + "physx.release.js", "as a URL resolves it");
+
 console.log("origin: PASS");
