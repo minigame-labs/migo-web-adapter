@@ -37,4 +37,13 @@ assert.equal(withinPackage("assets/a.png"), "assets/a.png", "a plain relative pa
 assert.equal(withinPackage("a..b/c.js"), "a..b/c.js", "dots inside a segment are not one");
 assert.equal(new URL("../physx.release.js", document.baseURI).href, BASE_URI + "physx.release.js", "as a URL resolves it");
 
+// A URL string is read as the URL parser reads one: leading and trailing C0 controls and spaces dropped, and every tab
+// and newline.
+assert.equal(withinPackage(" https://example.com/a.png "), "https://example.com/a.png");
+assert.equal(withinPackage("\thttps://game/assets/a.png\n"), "/assets/a.png");
+assert.equal(withinPackage(" assets/a.png"), "assets/a.png");
+assert.equal(withinPackage("ass\nets/a.\tpng"), "assets/a.png");
+assert.equal(withinPackage("assets/a b.png"), "assets/a b.png", "a space inside is kept");
+assert.equal(new URL(" https://example.com/a.png ").href, "https://example.com/a.png", "as a URL parses it");
+
 console.log("origin: PASS");

@@ -48,6 +48,10 @@ export function setDocumentBase(href) {
 /// names from that base (`tiles.png` -> `/examples/breakout/tiles.png`); any other value unchanged.
 export function withinPackage(url) {
   if (typeof url !== "string") return url;
+  // Read as the URL standard's parser reads a string: leading and trailing C0 controls and spaces dropped, and every
+  // tab and newline. Galacean's particle example names a texture " https://mdn.alipayobjects.com/...": a browser loads
+  // it, and here the space hid the scheme, so the request was read from the package and failed.
+  url = url.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, "").replace(/[\t\n\r]/g, "");
   const head = url.slice(0, BASE_URI.length).toLowerCase();
   if (head === BASE_URI) return url.slice(ORIGIN.length);
   if (url.toLowerCase() === ORIGIN) return "/";
