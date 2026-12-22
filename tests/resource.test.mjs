@@ -37,11 +37,14 @@ globalThis.migo = {
   request(options) {
     requests.push(options);
     let aborted = false;
-    queueMicrotask(() => {
+    const answer = () => {
       if (aborted) return;
       if (options.url.includes("fail")) options.fail({ errMsg: "request:fail" });
       else options.success({ ...netResponse, data: netResponse.data.slice(0) });
-    });
+    };
+    // A "slow" URL answers after a timer of 20 ms, after any timer armed for 0.
+    if (options.url.includes("slow")) setTimeout(answer, 20);
+    else queueMicrotask(answer);
     return { abort() { aborted = true; } };
   },
 };
@@ -65,6 +68,25 @@ const xhr = (url, { type = "", method = "GET", body, setup } = {}) => new Promis
   if (setup) setup(x);
   x.onloadend = () => resolve({ x, events });
   x.send(body);
+});
+
+await test("XHR: timeout is an unsigned long, and Infinity (Galacean's default) is none", async () => {
+  const x = new XMLHttpRequest();
+  const read = [];
+  for (const value of [Infinity, -1, 1.9, "250", NaN, 2 ** 32 + 5, 0]) {
+    x.timeout = value;
+    read.push(x.timeout);
+  }
+  assert.deepEqual(read, [0, 4294967295, 1, 250, 0, 5, 0]);
+  assert.throws(() => { x.timeout = Symbol("t"); }, TypeError);
+  for (const timeout of [Infinity, -1]) {
+    const { x: done, events } = await xhr("https://example.com/slow", { setup: (r) => { r.timeout = timeout; } });
+    assert.deepEqual(events.filter((e) => e === "load" || e === "timeout"), ["load"], `timeout = ${timeout}`);
+    assert.equal(done.status, 200);
+  }
+  // A timeout that passes is still one.
+  const { events } = await xhr("https://example.com/slow", { setup: (r) => { r.timeout = 5; } });
+  assert.deepEqual(events.filter((e) => e === "load" || e === "timeout"), ["timeout"]);
 });
 
 await test("XHR: a package file by relative path, as an arraybuffer", async () => {

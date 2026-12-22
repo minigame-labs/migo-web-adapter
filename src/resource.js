@@ -138,7 +138,11 @@ export function loadResource(request) {
     const done = (fn, value) => { if (!finished) { finished = true; clearTimeout(timer); fn(value); } };
     let timer = 0;
     cancel = () => done(reject, { kind: "abort", error: new Error("aborted") });
-    if (request.timeout > 0) timer = setTimeout(() => done(reject, { kind: "timeout", error: new Error("timeout") }), request.timeout);
+    // A request's timeout is an unsigned long, up to 2^32 - 1 ms (XMLHttpRequest's); a timer's delay is a long, and
+    // past 2^31 - 1 it wraps to a negative delay, which is 0. Past that a timer is armed at its longest, ~24.8 days.
+    if (request.timeout > 0) {
+      timer = setTimeout(() => done(reject, { kind: "timeout", error: new Error("timeout") }), Math.min(request.timeout, 0x7fffffff));
+    }
 
     if (kind === "data") {
       const parsed = decodeDataUrl(url);
