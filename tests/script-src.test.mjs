@@ -60,4 +60,37 @@ await import("../src/index.js");
   assert.equal(globalThis.__loaded, 1);
 }
 
+// A script in the document given its src after it was inserted loads it, as Galacean's PhysX loader has it: appended to
+// the body empty, src set after. Once started it is not loaded again, whatever its src becomes; and a script outside
+// the document waits until it is inserted.
+{
+  const read = [];
+  globalThis.migo.getFileSystemManager = () => ({ readFileSync: (path) => { read.push(path); return "globalThis.__late = (globalThis.__late || 0) + 1;"; } });
+  const events = [];
+  const script = document.createElement("script");
+  document.body.appendChild(script);
+  script.async = true;
+  script.onload = () => events.push("load");
+  script.onerror = () => events.push("error");
+  script.src = "js/physx.js";
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(read, ["js/physx.js"], "the src set after insertion is loaded");
+  assert.deepEqual(events, ["load"]);
+  assert.equal(globalThis.__late, 1);
+  script.src = "js/other.js";
+  script.removeAttribute("src");
+  script.setAttribute("src", "js/again.js");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(read, ["js/physx.js"], "a script that started is not prepared again");
+
+  const detached = document.createElement("script");
+  document.createElement("div").appendChild(detached);
+  detached.src = "js/detached.js";
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(read, ["js/physx.js"], "a script outside the document waits");
+  document.body.appendChild(detached);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(read, ["js/physx.js", "js/detached.js"], "and loads when it is inserted");
+}
+
 console.log("script-src tests: all passed");

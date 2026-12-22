@@ -891,6 +891,10 @@ export default class HTMLElement extends Element {
     else if (/^[a-z_$][a-z0-9_$]*$/.test(key) && !reflectedByAccessor(this, key)) this[key] = text;
     if (key === "href" && this.tagName === "BASE" && this.parentNode) maybeSetBase(this);
     if ((key === "href" || key === "rel") && this.tagName === "LINK" && this.parentNode) maybeLoadStyleSheet(this);
+    // A script in the document that had no src is prepared when it is given one (HTML 4.12.1.1: "has a src attribute
+    // set where previously the element had no such attribute"), unless it already started. Galacean's PhysX loader
+    // appends an empty <script> to the body and sets its src after, and waited for a load that never came.
+    if (key === "src" && old === null && this.tagName === "SCRIPT" && this.isConnected) maybeLoadScript(this);
   }
   getAttribute(name) {
     const key = String(name).toLowerCase();
