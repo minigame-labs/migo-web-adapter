@@ -93,4 +93,16 @@ await import("../src/index.js");
   assert.deepEqual(read, ["js/physx.js", "js/detached.js"], "and loads when it is inserted");
 }
 
+// A script named from a page one directory down (`../physx.release.js`) is read from the package root, where a URL
+// resolved against the document puts it.
+{
+  const read = [];
+  globalThis.migo.getFileSystemManager = () => ({ readFileSync: (path) => { read.push(path); return ""; } });
+  const script = document.createElement("script");
+  script.src = "../physx.release.js";
+  document.body.appendChild(script);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(read, ["physx.release.js"]);
+}
+
 console.log("script-src tests: all passed");
