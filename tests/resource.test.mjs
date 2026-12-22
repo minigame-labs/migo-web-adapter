@@ -89,6 +89,14 @@ await test("XHR: timeout is an unsigned long, and Infinity (Galacean's default) 
   assert.deepEqual(events.filter((e) => e === "load" || e === "timeout"), ["timeout"]);
 });
 
+await test("XHR: a URL with a space before it is the network's, as a browser parses it", async () => {
+  const before = requests.length;
+  const { x } = await xhr(" https://example.com/particle.png ", { type: "arraybuffer" });
+  assert.equal(x.status, 200);
+  assert.equal(requests.length, before + 1, "asked of the network");
+  assert.equal(requests.at(-1).url, "https://example.com/particle.png");
+});
+
 await test("XHR: a package file by relative path, as an arraybuffer", async () => {
   const { x, events } = await xhr("assets/tone.wav", { type: "arraybuffer" });
   assert.equal(x.status, 200);
