@@ -23,6 +23,8 @@ function charsetOf(contentType) {
 }
 
 export default class XMLHttpRequest extends EventTarget {
+  #timeout = 0;
+
   constructor() {
     super();
     this._method = "GET";
@@ -54,6 +56,13 @@ export default class XMLHttpRequest extends EventTarget {
     this.onabort = null;
     this.onloadend = null;
   }
+
+  // `timeout` is a WebIDL unsigned long (`attribute unsigned long timeout`): what is assigned goes through ToUint32, so
+  // Infinity and NaN are 0 -- no timeout -- and -1 is 4294967295. Galacean leaves it at Infinity, its requests' default,
+  // which was kept as it was and armed a timer of Infinity ms: a delay of 0, so every model and texture it asked for
+  // timed out before the response came.
+  get timeout() { return this.#timeout; }
+  set timeout(value) { this.#timeout = Number(value) >>> 0; }
 
   _fire(type, extra) {
     const event = { type, target: this, currentTarget: this, lengthComputable: false, loaded: 0, total: 0, defaultPrevented: false, preventDefault() {}, stopPropagation() {}, ...extra };
