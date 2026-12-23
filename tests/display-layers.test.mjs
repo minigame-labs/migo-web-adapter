@@ -57,11 +57,13 @@ function recordingContext(canvas) {
     globalAlpha: 1,
     imageSmoothingEnabled: true,
     globalCompositeOperation: "source-over",
-    setTransform() {},
+    t: [1, 0, 0, 1, 0, 0],
+    setTransform(...m) { this.t = m; },
     clearRect(x, y, w, h) { draws.push(["clear", x, y, w, h]); },
     fillRect(x, y, w, h) { draws.push(["fill", x, y, w, h]); },
     drawImage(source, sx, sy, sw, sh, dx, dy, dw, dh) {
-      draws.push(["draw", source.n, dx, dy, dw, dh, this.globalAlpha, this.imageSmoothingEnabled]);
+      if (this.t.join() === "1,0,0,1,0,0") draws.push(["draw", source.n, dx, dy, dw, dh, this.globalAlpha, this.imageSmoothingEnabled]);
+      else draws.push(["drawTurned", source.n, ...this.t, dx, dy, dw, dh]);
     },
   };
 }
@@ -261,6 +263,26 @@ scene.style.cssText = "width: auto; height: auto";
 title.style.display = "none";
 frame();
 assert.deepEqual(layers, [["present", hud.n, 0, 90, 80, 300, 200, 1, true], ["withdraw", title.n]], "hidden, withdrawn");
+
+// A canvas a transform turns, skews or mirrors is no box, and a layer is one: the document's canvases are drawn into
+// the screen instead, the turned one through the matrix that puts its corners where the transform puts them, and the
+// layers withdrawn. LayaAir turns its stage a quarter turn so for a landscape game on a portrait screen, and was
+// presented as the box that matrix's zeros made, nothing: the window showed only the page's background.
+hud.style.transform = "matrix(0, 1, -1, 0, 0, 0)";
+hud.style.transformOrigin = "0 0";
+frame();
+assert.deepEqual(layers, [["withdraw", hud.n]], "a turned canvas is not a layer");
+assert.deepEqual(draws, [["clear", 0, 0, 1170, 1688], ["fill", 0, 0, 1170, 1688],
+  ["drawTurned", hud.n, 0, 2, -3, 0, 90, 80, 0, 0, 100, 100]],
+  "drawn into the screen turned a quarter turn about its top left corner, in the screen's pixels");
+hud.style.transform = "scaleX(-1)";
+hud.style.transformOrigin = "";
+frame();
+assert.deepEqual(draws.filter((call) => call[0] !== "clear" && call[0] !== "fill"),
+  [["drawTurned", hud.n, -3, 0, 0, 2, 390, 80, 0, 0, 100, 100]], "and one mirrored, mirrored about its centre");
+hud.style.transform = "";
+frame();
+assert.deepEqual(layers, [["present", hud.n, 0, 90, 80, 300, 200, 1, true]], "upright again, a layer again");
 
 // A canvas the runtime cannot present as a layer: the document's canvases are drawn into the screen instead, at the end
 // of the frame, each over its box, at its opacity, smoothed or by the nearest pixel as `image-rendering` says -- and

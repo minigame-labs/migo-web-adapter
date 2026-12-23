@@ -1,7 +1,7 @@
 import { deliverResizeObservations, setRenderingUpdate } from "./resize-observer.js";
 import { updateIntersectionObservations, setIntersectionRenderingUpdate } from "./intersection-observer.js";
 import { reportException } from "./report.js";
-import { boxOf, isCanvas } from "./layout.js";
+import { boxOf, isCanvas, placementOf } from "./layout.js";
 import { theScreen } from "./screen.js";
 import { cascadedValue } from "./style-sheets.js";
 import { setHidden } from "./hidden-fields.js";
@@ -284,13 +284,19 @@ export function installDisplay(win, document) {
       setHidden(document, "_mainCanvasRouted", true);
     }
     const ctx = screenContext;
+    const innerWidth = win.innerWidth || screen.width;
+    const innerHeight = win.innerHeight || screen.height;
     // With the runtime's layers, the screen holds the page's background alone -- painted when it changes -- and the
     // document's canvases are presented over it as layers, each over its box in the window, as for the canvases a
     // page stacks over its screen. They are then presented as a browser presents them: a frame that draws into none
     // of them is not presented again, and a WebGL one whose context did not ask for preserveDrawingBuffer is cleared
     // once it has been (the Khronos suite's buffer-offscreen-test, buffer-preserve-test and the pages that read a
-    // canvas back after a composite). Without layers, they are drawn into the screen, below.
-    if (shown.every((canvas) => typeof canvas._presentAsLayer === "function")) {
+    // canvas back after a composite). Without layers, they are drawn into the screen, below -- and so is a page whose
+    // canvas a transform turns, skews or mirrors, which a layer, a box, cannot show: LayaAir turns its stage a quarter
+    // turn by its canvas's `transform: matrix(0, 1, -1, 0, ...)` for a landscape game on a portrait screen, and it was
+    // presented as the box that matrix's zeros made, nothing.
+    if (shown.every((canvas) => typeof canvas._presentAsLayer === "function")
+      && shown.every((canvas) => placementOf(canvas, innerWidth, innerHeight).upright)) {
       const fills = viewportFills(ctx, document);
       const painted = `${fills.join(" ")} ${screen.width}x${screen.height}`;
       if (painted !== screenPainted) {
@@ -309,8 +315,6 @@ export function installDisplay(win, document) {
     }
     presentLayers([], screen, false);
     screenPainted = null;
-    const innerWidth = win.innerWidth || screen.width;
-    const innerHeight = win.innerHeight || screen.height;
     const sx = screen.width / innerWidth;
     const sy = screen.height / innerHeight;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -324,11 +328,22 @@ export function installDisplay(win, document) {
     }
     for (const canvas of shown) {
       if (canvas.width === 0 || canvas.height === 0) continue;
-      const box = boxOf(canvas, innerWidth, innerHeight);
-      if (!(box.width > 0 && box.height > 0)) continue;
+      const place = placementOf(canvas, innerWidth, innerHeight);
+      if (!(place.width > 0 && place.height > 0)) continue;
       ctx.globalAlpha = opacityOf(canvas);
       ctx.imageSmoothingEnabled = smoothOf(canvas);
-      ctx.drawImage(canvas, 0, 0, canvas.width, canvas.height, box.left * sx, box.top * sy, box.width * sx, box.height * sy);
+      if (place.upright) {
+        ctx.drawImage(canvas, 0, 0, canvas.width, canvas.height, place.left * sx, place.top * sy, place.width * sx, place.height * sy);
+        continue;
+      }
+      // Its content box, through the matrix that puts its corners where the transforms put them.
+      const { x0, y0, x1, y1, x2, y2 } = place.corners;
+      const w = place.contentWidth;
+      const h = place.contentHeight;
+      if (!(w > 0 && h > 0)) continue;
+      ctx.setTransform(sx * (x1 - x0) / w, sy * (y1 - y0) / w, sx * (x2 - x0) / h, sy * (y2 - y0) / h, sx * x0, sy * y0);
+      ctx.drawImage(canvas, 0, 0, canvas.width, canvas.height, 0, 0, w, h);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
     }
     ctx.globalAlpha = 1;
   };

@@ -25,8 +25,8 @@
 // - `position`: relative offsets, absolute boxes in their positioned ancestor's padding box (or the window), fixed boxes
 //   in the window, each at its insets, or where it would have been in the flow when they are `auto`, with auto margins
 //   centring one placed by both of its insets (`inset: 0; margin: auto`);
-// - `transform`, `translate` and `scale`, about the `transform-origin`, the canvas's own and its ancestors', as long as
-//   they keep a box a box: a rotation or a skew is left out;
+// - `translate`, `rotate`, `scale` and `transform`, about the `transform-origin`, the canvas's own and its ancestors': a
+//   box they turn, skew or mirror is where its four corners land (`placementOf`), and its box is what holds them;
 // - `aspect-ratio`, and a width or height of `-webkit-fill-available` (`stretch`).
 // Lengths: px, %, vw, vh, vmin, vmax (and their s/d/l forms), em, rem, and calc(), min(), max() and clamp() of them. A
 // document is laid out in no-quirks mode: the adapter's document says it is one ("CSS1Compat").
@@ -933,48 +933,103 @@ function layOut(chain, view) {
     Y[i] = y;
   }
 
-  // The canvas's content box, then the transforms, its own first and then each ancestor's, about each one's origin.
+  // The canvas's content box, then the transforms, its own first and then each ancestor's, about each one's origin. Its
+  // corners are carried through them, so a box a rotation or a skew turns ends as the four points a browser draws it
+  // at, and its box is what holds them (getBoundingClientRect's).
   const r = results[last];
   const edges = edgesOf(canvas, r.cb ? r.cb.width : view.width);
-  let left = X[last] + canvas.border.left + edges.padding.left;
-  let top = Y[last] + canvas.border.top + edges.padding.top;
-  let right = left + Math.max(0, r.w - edges.h);
-  let bottom = top + Math.max(0, r.h - edges.v);
+  const left = X[last] + canvas.border.left + edges.padding.left;
+  const top = Y[last] + canvas.border.top + edges.padding.top;
+  const ownWidth = Math.max(0, r.w - edges.h);
+  const ownHeight = Math.max(0, r.h - edges.v);
+  // Top left, top right, bottom left, bottom right.
+  let corners = [[left, top], [left + ownWidth, top], [left, top + ownHeight], [left + ownWidth, top + ownHeight]];
   for (let i = last; i >= 0; i--) {
     const m = transformOf(chain[i], results[i].w, results[i].h, view);
     if (!m) continue;
     const [ox, oy] = originOf(chain[i], results[i].w, results[i].h, view);
     const cx = X[i] + ox;
     const cy = Y[i] + oy;
-    const map = (px, py) => [cx + m.a * (px - cx) + m.e, cy + m.d * (py - cy) + m.f];
-    const [x1, y1] = map(left, top);
-    const [x2, y2] = map(right, bottom);
-    left = Math.min(x1, x2); right = Math.max(x1, x2);
-    top = Math.min(y1, y2); bottom = Math.max(y1, y2);
+    corners = corners.map(([px, py]) => [cx + m.a * (px - cx) + m.c * (py - cy) + m.e, cy + m.b * (px - cx) + m.d * (py - cy) + m.f]);
   }
-  return { left, top, width: right - left, height: bottom - top };
+  const xs = corners.map((c) => c[0]);
+  const ys = corners.map((c) => c[1]);
+  const boxLeft = Math.min(...xs);
+  const boxTop = Math.min(...ys);
+  const [[x0, y0], [x1, y1], [x2, y2]] = corners;
+  return {
+    left: boxLeft, top: boxTop, width: Math.max(...xs) - boxLeft, height: Math.max(...ys) - boxTop,
+    // Drawn into its box as it stands: neither turned, skewed nor mirrored.
+    upright: y1 === y0 && x2 === x0 && x1 >= x0 && y2 >= y0,
+    corners: { x0, y0, x1, y1, x2, y2 }, contentWidth: ownWidth, contentHeight: ownHeight,
+  };
 }
 
-/// An element's `translate`, `scale` and `transform`, as one matrix that keeps a box a box ({ a, d, e, f }: x' = a x + e,
-/// y' = d y + f, about the origin), or null when they move nothing. Percentages of a translation are of the element's
-/// border box. A rotation, a skew or a 3D function's depth is left out.
+const IDENTITY = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+
+/// m . n, for 2D matrices { a, b, c, d, e, f } (x' = a x + c y + e, y' = b x + d y + f); a part n leaves out is the
+/// identity's.
+function multiply(m, n) {
+  const { a = 1, b = 0, c = 0, d = 1, e = 0, f = 0 } = n;
+  return {
+    a: m.a * a + m.c * b, b: m.b * a + m.d * b,
+    c: m.a * c + m.c * d, d: m.b * c + m.d * d,
+    e: m.a * e + m.c * f + m.e, f: m.b * e + m.d * f + m.f,
+  };
+}
+
+/// A CSS <angle> (deg, rad, grad, turn; a unitless zero) in radians, or null.
+function angleOf(value) {
+  const match = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)(deg|rad|grad|turn)?$/i.exec(String(value ?? "").trim());
+  if (!match) return null;
+  const n = Number(match[1]);
+  switch ((match[2] || "").toLowerCase()) {
+    case "deg": return (n * Math.PI) / 180;
+    case "rad": return n;
+    case "grad": return (n * Math.PI) / 200;
+    case "turn": return n * 2 * Math.PI;
+    default: return n === 0 ? 0 : null;
+  }
+}
+
+/// A turn by `t` radians, clockwise on the screen. A quarter turn's sine and cosine are exactly 0 and +-1, as a
+/// browser's are, so the box it turns is a box again, not one a rounding error skews.
+function rotation(t) {
+  const exact = (v) => (Math.abs(v) < 1e-12 ? 0 : Math.abs(Math.abs(v) - 1) < 1e-12 ? Math.sign(v) : v);
+  const cos = exact(Math.cos(t));
+  const sin = exact(Math.sin(t));
+  return { a: cos, b: sin, c: -sin, d: cos };
+}
+
+/// An element's `translate`, `rotate`, `scale` and `transform`, in that order (CSS Transforms 2), as one 2D matrix
+/// ({ a, b, c, d, e, f }: x' = a x + c y + e, y' = b x + d y + f, about the origin), or null when they move nothing.
+/// Percentages of a translation are of the element's border box. A 3D function's depth, and a turn about any axis but
+/// the one the screen faces, are left out.
 function transformOf(s, width, height, view) {
   const element = s.element;
-  let m = { a: 1, d: 1, e: 0, f: 0 };
+  let m = IDENTITY;
   let moved = false;
   const then = (n) => {
-    // m = m · n
-    m = { a: m.a * n.a, d: m.d * n.d, e: m.a * n.e + m.e, f: m.d * n.f + m.f };
+    m = multiply(m, n);
     moved = true;
   };
   const along = (value, basis) => lengthOf(value, basis, view, s.fontSize) ?? 0;
   const translate = tokensOf(keywordOf(element, "translate"));
-  if (translate.length && translate[0] !== "none") then({ a: 1, d: 1, e: along(translate[0], width), f: along(translate[1] ?? "0", height) });
+  if (translate.length && translate[0] !== "none") then({ e: along(translate[0], width), f: along(translate[1] ?? "0", height) });
+  const rotate = tokensOf(keywordOf(element, "rotate"));
+  if (rotate.length && rotate[0] !== "none") {
+    // `<angle>`, `z <angle>`, or `0 0 <z> <angle>` with z > 0 (a negative axis turns the other way).
+    const axis = rotate.slice(0, -1);
+    const angle = angleOf(rotate[rotate.length - 1]);
+    const zAxis = axis.length === 3 && Number(axis[0]) === 0 && Number(axis[1]) === 0 ? Math.sign(Number(axis[2])) : 0;
+    const sense = axis.length === 0 || (axis.length === 1 && axis[0] === "z") ? 1 : zAxis;
+    if (angle !== null && sense !== 0) then(rotation(sense * angle));
+  }
   const scale = tokensOf(keywordOf(element, "scale"));
   if (scale.length && scale[0] !== "none") {
     const sx = numberOf(scale[0], view, s.fontSize);
     const sy = scale.length > 1 ? numberOf(scale[1], view, s.fontSize) : sx;
-    if (sx !== null && sy !== null) then({ a: sx, d: sy, e: 0, f: 0 });
+    if (sx !== null && sy !== null) then({ a: sx, d: sy });
   }
   const transform = keywordOf(element, "transform");
   if (transform !== "" && transform !== "none") {
@@ -984,25 +1039,39 @@ function transformOf(s, width, height, view) {
       const name = fn.slice(0, open);
       const parts = tokensOf(fn.slice(open + 1, -1), /[\s,]/);
       const number = (t, fallback) => (t === undefined ? fallback : numberOf(t, view, s.fontSize) ?? NaN);
+      const angle = (t) => (t === undefined ? 0 : angleOf(t) ?? NaN);
       switch (name.toLowerCase()) {
-        case "translate": then({ a: 1, d: 1, e: along(parts[0], width), f: along(parts[1] ?? "0", height) }); break;
-        case "translate3d": then({ a: 1, d: 1, e: along(parts[0], width), f: along(parts[1], height) }); break;
-        case "translatex": then({ a: 1, d: 1, e: along(parts[0], width), f: 0 }); break;
-        case "translatey": then({ a: 1, d: 1, e: 0, f: along(parts[0], height) }); break;
-        case "scale": case "scale3d": { const sx = number(parts[0], 1); then({ a: sx, d: number(parts[1], sx), e: 0, f: 0 }); break; }
-        case "scalex": then({ a: number(parts[0], 1), d: 1, e: 0, f: 0 }); break;
-        case "scaley": then({ a: 1, d: number(parts[0], 1), e: 0, f: 0 }); break;
+        case "translate": then({ e: along(parts[0], width), f: along(parts[1] ?? "0", height) }); break;
+        case "translate3d": then({ e: along(parts[0], width), f: along(parts[1], height) }); break;
+        case "translatex": then({ e: along(parts[0], width) }); break;
+        case "translatey": then({ f: along(parts[0], height) }); break;
+        case "scale": case "scale3d": { const sx = number(parts[0], 1); then({ a: sx, d: number(parts[1], sx) }); break; }
+        case "scalex": then({ a: number(parts[0], 1) }); break;
+        case "scaley": then({ d: number(parts[0], 1) }); break;
+        case "rotate": case "rotatez": { const t = angleOf(parts[0]); if (t !== null) then(rotation(t)); break; }
+        case "skew": then({ c: Math.tan(angle(parts[0])), b: Math.tan(angle(parts[1])) }); break;
+        case "skewx": then({ c: Math.tan(angle(parts[0])) }); break;
+        case "skewy": then({ b: Math.tan(angle(parts[0])) }); break;
         case "matrix": {
-          const [a, , , d, e, f] = parts.map((t) => number(t, NaN));
-          if ([a, d, e, f].every(Number.isFinite)) then({ a, d, e, f });
+          const [a, b, c, d, e, f] = parts.map((t) => number(t, NaN));
+          if ([a, b, c, d, e, f].every(Number.isFinite)) then({ a, b, c, d, e, f });
+          break;
+        }
+        case "matrix3d": {
+          // Column-major; the plane the screen shows is its x and y rows of the first, second and fourth columns.
+          const v = parts.map((t) => number(t, NaN));
+          if (v.length === 16 && [v[0], v[1], v[4], v[5], v[12], v[13]].every(Number.isFinite)) {
+            then({ a: v[0], b: v[1], c: v[4], d: v[5], e: v[12], f: v[13] });
+          }
           break;
         }
         default: break;
       }
     }
   }
-  if (![m.a, m.d, m.e, m.f].every(Number.isFinite)) return null;
-  return moved && !(m.a === 1 && m.d === 1 && m.e === 0 && m.f === 0) ? m : null;
+  if (![m.a, m.b, m.c, m.d, m.e, m.f].every(Number.isFinite)) return null;
+  const still = m.a === 1 && m.b === 0 && m.c === 0 && m.d === 1 && m.e === 0 && m.f === 0;
+  return moved && !still ? m : null;
 }
 
 /// The `transform-origin`, from the border box's top left corner: its centre by default.
@@ -1032,17 +1101,30 @@ function originOf(s, width, height, view) {
 /// Where `canvas` is laid out, in CSS pixels of the window: its content box, where CSS puts it in its document (see the
 /// top of this module). A canvas that is not in a document is laid out as the root of what holds it.
 export function boxOf(canvas, innerWidth, innerHeight) {
+  const box = laidOut(canvas, innerWidth, innerHeight);
+  return { left: box.left, top: box.top, width: box.width, height: box.height };
+}
+
+/// Where `canvas` is drawn, in CSS pixels of the window: its box (`boxOf`); whether it is drawn into that box as it
+/// stands -- `upright`, neither turned, skewed nor mirrored by a transform; and, for one that is not, the window points
+/// its content box's top left, top right and bottom left corners land at (`corners`: x0, y0, x1, y1, x2, y2) and that
+/// content box's size before the transforms (`contentWidth`, `contentHeight`).
+export function placementOf(canvas, innerWidth, innerHeight) {
+  const box = laidOut(canvas, innerWidth, innerHeight);
+  return {
+    left: box.left, top: box.top, width: box.width, height: box.height, upright: box.upright,
+    corners: box.corners ? { ...box.corners } : null, contentWidth: box.contentWidth ?? 0, contentHeight: box.contentHeight ?? 0,
+  };
+}
+
+function laidOut(canvas, innerWidth, innerHeight) {
   const stamp = stampOf(canvas, innerWidth, innerHeight);
   const kept = stamp !== null ? keptBoxes.get(canvas) : undefined;
-  let box;
-  if (kept !== undefined && sameStamp(kept.stamp, stamp)) {
-    box = kept.box;
-  } else {
-    box = withCascadePass(() => layOutCanvas(canvas, innerWidth, innerHeight));
-    if (stamp !== null) keptBoxes.set(canvas, { stamp, box });
-    else keptBoxes.delete(canvas);
-  }
-  return { left: box.left, top: box.top, width: box.width, height: box.height };
+  if (kept !== undefined && sameStamp(kept.stamp, stamp)) return kept.box;
+  const box = withCascadePass(() => layOutCanvas(canvas, innerWidth, innerHeight));
+  if (stamp !== null) keptBoxes.set(canvas, { stamp, box });
+  else keptBoxes.delete(canvas);
+  return box;
 }
 
 // A canvas's box as last laid out, with what it was laid out from. Engines ask for it every frame -- the canvas's
@@ -1087,7 +1169,7 @@ function layOutCanvas(canvas, innerWidth, innerHeight) {
   const rootElement = (() => { let node = canvas; while (node && node.parentNode && node.parentNode.nodeType !== 9) node = node.parentNode; return node; })();
   const view = { width: innerWidth, height: innerHeight, rootFontSize: parseFloat(computedFont(rootElement).fontSize) || 16 };
   const chain = chainOf(canvas, view);
-  if (!chain || chain.length === 0) return { left: 0, top: 0, width: 0, height: 0 };
+  if (!chain || chain.length === 0) return { left: 0, top: 0, width: 0, height: 0, upright: true };
   return layOut(chain, view);
 }
 
