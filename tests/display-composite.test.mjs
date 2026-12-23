@@ -34,7 +34,7 @@ function hostCanvas() {
 
 // A colour as a 2D context keeps it: #rrggbb and a few names as #rrggbb, transparent as rgba(0, 0, 0, 0), anything
 // else left as the colour before it -- what a context does with a colour it cannot parse.
-const COLOURS = { black: "#000000", white: "#ffffff", navy: "#000080", "#000000": "#000000", "#ffffff": "#ffffff", "#121212": "#121212",
+const COLOURS = { black: "#000000", white: "#ffffff", navy: "#000080", "#000080": "#000080", "#000000": "#000000", "#ffffff": "#ffffff", "#121212": "#121212",
   "#123456": "#123456", "#654321": "#654321", transparent: "rgba(0, 0, 0, 0)", "rgba(255, 0, 0, 0.5)": "rgba(255, 0, 0, 0.5)" };
 function recordingContext(canvas) {
   let fill = "#000000";
@@ -166,7 +166,7 @@ const frameFills = (time) => { draws.length = 0; requestAnimationFrame(() => {})
 document.body.style.backgroundColor = "black";
 assert.deepEqual(frameFills(97), ["#000000"], "the body's background when the root has none");
 document.documentElement.style.backgroundColor = "navy";
-assert.deepEqual(frameFills(98), ["#000080"], "the root's, which the body's does not override");
+assert.deepEqual(frameFills(98), ["#000080", "#000000"], "the root's, which the body's does not override: it is the body's box's");
 document.documentElement.style.backgroundColor = "transparent";
 assert.deepEqual(frameFills(99), ["#000000"], "a transparent root is no background: the body's again");
 document.body.style.backgroundColor = "not-a-colour";

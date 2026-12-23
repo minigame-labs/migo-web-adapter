@@ -81,6 +81,15 @@ const isColour = (token) => /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test
 
 const WIDE_KEYWORDS = new Set(["inherit", "initial", "unset", "revert", "revert-layer"]);
 
+/// The colour a `background` shorthand's value sets: the colour in it, `transparent` when it names none, or the value as
+/// it stands while it is one of the wide keywords or has a `var()` to be substituted first (resolve).
+function backgroundColourIn(value) {
+  if (WIDE_KEYWORDS.has(value.trim().toLowerCase()) || value.includes("var(")) return value.trim();
+  // Its components, split at the spaces and the `/` (position / size) outside functions: `rgb(0 0 0 / 50%)` is one.
+  const components = splitTopLevel(value, " ").flatMap((part) => splitTopLevel(part, "/"));
+  return components.filter(isColour).pop() || "transparent";
+}
+
 /// A block's declarations as the cascade keeps them, [{ key, value, important }], shorthands the layout reads expanded.
 function declarationsOf(text) {
   const out = [];
@@ -100,11 +109,7 @@ function declarationsOf(text) {
       push(side("left"), left);
       push(lower, value);
     } else if (lower === "background") {
-      const wide = WIDE_KEYWORDS.has(value.trim().toLowerCase());
-      // Its components, split at the spaces and the `/` (position / size) outside functions: `rgb(0 0 0 / 50%)` is one.
-      const components = splitTopLevel(value, " ").flatMap((part) => splitTopLevel(part, "/"));
-      const colour = wide ? value.trim() : components.filter(isColour).pop() || "transparent";
-      push("background-color", colour);
+      push("background-color", backgroundColourIn(value));
       push(lower, value);
     } else {
       push(lower, value);
@@ -367,11 +372,18 @@ const SIDE_OF = {
 };
 
 /// An element's own value for `key` from its style attribute: the longhand, else its part of the shorthand the style
-/// was given -- `element.style.margin = "0"` sets every side's margin, as a style sheet's `margin: 0` does.
+/// was given -- `element.style.margin = "0"` sets every side's margin, as a style sheet's `margin: 0` does, and
+/// `element.style.background = "#000"` the background's colour.
 // The name its priority is asked by is the longhand's, or the shorthand's when the value is the shorthand's part.
 function ownValue(style, key) {
   const own = styleValue(style, key);
-  if ((typeof own === "string" && own !== "") || typeof own === "number" || !(key in SIDE_OF)) return { value: own, name: null };
+  if ((typeof own === "string" && own !== "") || typeof own === "number") return { value: own, name: null };
+  if (key === "backgroundColor") {
+    const background = styleValue(style, "background");
+    if (typeof background !== "string" || background.trim() === "") return { value: own, name: null };
+    return { value: backgroundColourIn(background), name: "background" };
+  }
+  if (!(key in SIDE_OF)) return { value: own, name: null };
   const [shorthand, index] = SIDE_OF[key];
   const whole = styleValue(style, shorthand);
   if (typeof whole !== "string" || whole.trim() === "") return { value: own, name: null };
@@ -434,7 +446,10 @@ function resolve(element, key, value, depth) {
     return element.parentNode ? resolve(element.parentNode, key, specified(element.parentNode, key), depth + 1) : "";
   }
   if (WIDE_KEYWORDS.has(keyword)) return "";
-  return value.includes("var(") ? substitute(element, value, depth) : value;
+  if (!value.includes("var(")) return value;
+  const substituted = substitute(element, value, depth);
+  // What the custom properties made may be a `background` shorthand's whole value: its colour, unless it is one value.
+  return key === "backgroundColor" && splitTopLevel(substituted, " ").length > 1 ? backgroundColourIn(substituted) : substituted;
 }
 
 /// The cascaded value of a property (camel-cased, as `element.style` keeps it) for an element: its style attribute and the
