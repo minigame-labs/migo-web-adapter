@@ -16,6 +16,8 @@ globalThis.migo = {
 };
 
 await import("../src/index.js");
+const { Blob } = await import("../src/blob.js");
+const { createObjectURL, revokeObjectURL } = await import("../src/blob-url.js");
 
 // A script with no src has the empty one -- made by script, and parsed from markup.
 {
@@ -103,6 +105,44 @@ await import("../src/index.js");
   document.body.appendChild(script);
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.deepEqual(read, ["physx.release.js"]);
+}
+
+// A script the page made runs: a blob: URL of its source (URL.createObjectURL) or a data: URL, read as a Worker's script
+// is, with `load` after it ran. Galacean's KTX2 loader, given no workers, loads Basis's transcoder from a blob: URL, and
+// its error event rejected the texture's load. A revoked blob URL is an error and runs nothing; a module script from
+// one is not loaded.
+{
+  const events = [];
+  const read = [];
+  globalThis.migo.getFileSystemManager = () => ({ readFileSync: (path) => { read.push(path); return ""; } });
+  const add = (src, name, type) => {
+    const script = document.createElement("script");
+    if (type) script.type = type;
+    script.onload = () => events.push(`${name} load`);
+    script.onerror = () => events.push(`${name} error`);
+    script.src = src;
+    document.body.appendChild(script);
+    return script;
+  };
+  const blob = createObjectURL(new Blob(["globalThis.__fromBlob = (globalThis.__fromBlob || 0) + 1;"], { type: "text/javascript" }));
+  const seen = createObjectURL(new Blob(["globalThis.__current = document.currentScript;"]));
+  add(blob, "blob");
+  const seenScript = add(seen, "current");
+  add("data:text/javascript,globalThis.__fromData%20%3D%207%3B", "data");
+  const revoked = createObjectURL(new Blob(["globalThis.__revoked = 1;"]));
+  revokeObjectURL(revoked);
+  add(revoked, "revoked");
+  const moduleBlob = createObjectURL(new Blob(["globalThis.__module = 1;"]));
+  add(moduleBlob, "module", "module");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const current = globalThis.__current;
+  assert.deepEqual(events, ["blob load", "current load", "data load", "revoked error", "module error"]);
+  assert.equal(globalThis.__fromBlob, 1, "the blob's script ran once");
+  assert.equal(globalThis.__fromData, 7, "the data: URL's script ran");
+  assert.equal(current, seenScript, "document.currentScript is the element while it runs");
+  assert.equal(globalThis.__revoked, undefined, "a revoked URL runs nothing");
+  assert.equal(globalThis.__module, undefined);
+  assert.deepEqual(read, [], "none is read from the package");
 }
 
 console.log("script-src tests: all passed");
