@@ -114,7 +114,7 @@ const { createObjectURL, revokeObjectURL } = await import("../src/blob-url.js");
 {
   const events = [];
   const read = [];
-  globalThis.migo.getFileSystemManager = () => ({ readFileSync: (path) => { read.push(path); return ""; } });
+  globalThis.migo.getFileSystemManager = () => ({ readFileSync: (path) => { read.push(path); throw new Error(`no file ${path}`); } });
   const add = (src, name, type) => {
     const script = document.createElement("script");
     if (type) script.type = type;
