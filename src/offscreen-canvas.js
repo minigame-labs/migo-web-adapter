@@ -73,6 +73,32 @@ function convertToBlob(options = {}) {
   }
 }
 
+// OffscreenCanvas's getContext takes an `OffscreenRenderingContextId` (HTML), an enumeration: a name outside it -- "2D",
+// "", "experimental-webgl" -- is a TypeError, where an element's getContext answers null; a missing one is a TypeError
+// too (web-platform-tests' 2d.canvas.context.casesensitive, emptystring and arguments.missing, offscreen).
+const CONTEXT_IDS = ["2d", "bitmaprenderer", "webgl", "webgl2", "webgpu"];
+
+function enforceContextId(canvas) {
+  const hostGetContext = canvas.getContext;
+  if (typeof hostGetContext !== "function") return;
+  Object.defineProperty(canvas, "getContext", {
+    value: function getContext(contextId, ...options) {
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'getContext' on 'OffscreenCanvas': 1 argument required, but only 0 present.");
+      }
+      const id = String(contextId);
+      if (!CONTEXT_IDS.includes(id)) {
+        throw new TypeError(
+          `Failed to execute 'getContext' on 'OffscreenCanvas': The provided value '${id}' is not a valid enum value of type OffscreenRenderingContextId.`,
+        );
+      }
+      return hostGetContext.call(this, id, ...options);
+    },
+    configurable: true,
+    writable: true,
+  });
+}
+
 export class OffscreenCanvas {
   constructor(width, height) {
     if (arguments.length < 2) {
@@ -87,6 +113,7 @@ export class OffscreenCanvas {
     Object.defineProperty(canvas, OFFSCREEN, { value: true });
     // Its WebGL contexts are a page's, as an element's are (webgl-defaults.js).
     installPageWebGLDefaults(canvas);
+    enforceContextId(canvas);
     Object.defineProperty(canvas, Symbol.toStringTag, { value: "OffscreenCanvas", configurable: true });
     if (typeof canvas.convertToBlob !== "function") {
       Object.defineProperty(canvas, "convertToBlob", { value: convertToBlob, configurable: true, writable: true });
