@@ -20,6 +20,7 @@ import { installNodeMembers, treeParent } from "./node-members.js";
 import { installReflectedAttributes } from "./reflect.js";
 import { requestFullscreen } from "./fullscreen.js";
 import { reportException } from "./report.js";
+import { readScript } from "./worker.js";
 import { datasetOf } from "./dataset.js";
 import {
   NamedNodeMap, attributeNames, attributeNode, copyAttributeNamespaces, forgetAttributeNamespace, forgetAttributeNode,
@@ -120,18 +121,25 @@ function maybeLoadScript(node) {
   node._migoLoaded = true;
   Promise.resolve().then(() => {
     const src = withinPackage(String(node.src));
+    // A script the page made -- `URL.createObjectURL` of its source, or a data: URL -- is read as a Worker's is, and runs
+    // under its URL. Galacean's KTX2 loader, given no workers, loads Basis's transcoder so: its script's error event
+    // rejected the load with nothing, and the HDR texture never came.
+    const made = /^(blob|data):/i.test(src);
     let code;
     let path;
     try {
-      if (/^(https?:)?\/\//i.test(src) || /^data:/i.test(src)) {
-        throw new Error("non-local script blocked");
+      if (made && kind === "module") throw new Error("a module script from a blob: or data: URL is not loaded");
+      if (made) {
+        code = readScript(src);
+      } else {
+        if (/^(https?:)?\/\//i.test(src)) throw new Error("non-local script blocked");
+        path = src.replace(/^\.?\//, "").split("?")[0].split("#")[0];
+        const fs = typeof migo !== "undefined" && migo.getFileSystemManager && migo.getFileSystemManager();
+        if (!fs || typeof fs.readFileSync !== "function") {
+          throw new Error("no filesystem manager to read local script");
+        }
+        code = fs.readFileSync(path, "utf8");
       }
-      path = src.replace(/^\.?\//, "").split("?")[0].split("#")[0];
-      const fs = typeof migo !== "undefined" && migo.getFileSystemManager && migo.getFileSystemManager();
-      if (!fs || typeof fs.readFileSync !== "function") {
-        throw new Error("no filesystem manager to read local script");
-      }
-      code = fs.readFileSync(path, "utf8");
     } catch (e) {
       console.warn("[migo-web-adapter] the script " + src + " could not be loaded:", e);
       fireScriptEvent(node, "error", e);
@@ -170,7 +178,7 @@ function maybeLoadScript(node) {
     const previous = doc ? doc.currentScript : null;
     if (doc) doc.currentScript = node;
     try {
-      runClassicScript(code, path);
+      runClassicScript(code, !made ? "https://game/" + path : /^blob:/i.test(src) ? src : "data:");
     } catch (e) {
       reportException(e);
     } finally {
@@ -186,8 +194,8 @@ function maybeLoadScript(node) {
 // it has none, an indirect eval still runs it in the global scope (webpack and engine bundles are top-level IIFEs that
 // install globals), its own lexical declarations kept to itself.
 const evaluateScript = globalThis[Symbol.for("migo.evaluateScript")];
-function runClassicScript(code, path) {
-  if (typeof evaluateScript === "function") return evaluateScript(code, "https://game/" + path);
+function runClassicScript(code, name) {
+  if (typeof evaluateScript === "function") return evaluateScript(code, name);
   return (0, eval)(code);
 }
 
@@ -200,7 +208,7 @@ export function runInlineScript(node) {
   const previous = doc ? doc.currentScript : null;
   if (doc) doc.currentScript = node;
   try {
-    runClassicScript(code, "inline-script.js");
+    runClassicScript(code, "https://game/inline-script.js");
   } catch (e) {
     reportException(e);
   } finally {
