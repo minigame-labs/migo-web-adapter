@@ -14,7 +14,6 @@ export class SVGElement extends HTMLElement {
   constructor(tagName) {
     super(tagName);
     this.tagName = String(tagName);
-    this.nodeName = this.tagName;
   }
 
   get namespaceURI() { return SVG_NAMESPACE; }

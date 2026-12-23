@@ -274,11 +274,31 @@ function fireScriptEvent(node, type, error) {
   node.dispatchEvent(event);
 }
 
+// What `node` answers for `name` by a member of its own or of its kind's, under Node.prototype's: how the runtime's canvas and
+// image, and the page's document, which are not made by Node's constructor, have what a Node keeps.
+function ofItsKind(node, name) {
+  for (let o = node; o && o !== Node.prototype; o = Object.getPrototypeOf(o)) {
+    const member = Object.getOwnPropertyDescriptor(o, name);
+    if (member) return member.get ? member.get.call(node) : member.value;
+  }
+  return undefined;
+}
+
+// `nodeType`, `nodeName`, `childNodes` and `parentNode` are accessors of the interface (DOM 4.4), not properties of the node:
+// DOMPurify takes them from Node.prototype and asks each node through them, so that a <form> whose <input name="childNodes">
+// hides its own is still read right, and takes for tampered with -- and removes -- every node they do not answer for.
 export class Node extends EventTarget {
-  constructor() {
-    super();
-    this.childNodes = [];
-    this.parentNode = null;
+  #childNodes = [];
+  #parentNode = null;
+
+  get nodeType() { return ofItsKind(this, "nodeType"); }
+  get nodeName() { return ofItsKind(this, "nodeName"); }
+  get childNodes() { return #childNodes in this ? this.#childNodes : ofItsKind(this, "childNodes") || []; }
+  get parentNode() { return #parentNode in this ? this.#parentNode : ofItsKind(this, "parentNode"); }
+  // The adapter's: what puts a node in a tree says so here.
+  set parentNode(node) {
+    if (#parentNode in this) this.#parentNode = node;
+    else Object.defineProperty(this, "parentNode", { value: node, writable: true, configurable: true });
   }
 
   // The document an element was made by: the page's, unless a DOMParser's document took it (dom-parser.js sets it).
@@ -759,6 +779,15 @@ export class Element extends Node {
     this.scrollTop = 0;
   }
 
+  // The name an element is known by (DOM 4.9): its tag in lower case, an HTML element's in the HTML namespace.
+  get nodeName() { return this.tagName; }
+  get namespaceURI() { return "http://www.w3.org/1999/xhtml"; }
+  get prefix() { return null; }
+  get localName() { return this.tagName.toLowerCase(); }
+
+  // Its attributes as Attr nodes (attributes.js).
+  get attributes() { return this._attributeMap || (this._attributeMap = new NamedNodeMap(this)); }
+
   // ELEMENT_NODE, as Node.prototype.nodeType answers for an element (a host canvas carries the same, canvas.js).
   get nodeType() { return 1; }
 
@@ -832,7 +861,6 @@ export default class HTMLElement extends Element {
   constructor(tagName = "") {
     super();
     this.tagName = String(tagName).toUpperCase();
-    this.nodeName = this.tagName;
   }
 
   // innerHTML (DOM Parsing 2.4): setting it replaces the children with the nodes the markup describes; reading it
@@ -888,11 +916,6 @@ export default class HTMLElement extends Element {
   scrollTo() {}
   scrollBy() {}
   scrollIntoView() {}
-
-  // The name an element is known by (DOM 4.9): its tag in lower case, an HTML element's in the HTML namespace.
-  get namespaceURI() { return "http://www.w3.org/1999/xhtml"; }
-  get prefix() { return null; }
-  get localName() { return this.tagName.toLowerCase(); }
 
   // outerHTML (DOM Parsing 2.4): the element's own markup, and setting it replaces the element with the nodes the markup
   // describes -- in the parent it has; one with none is left as it is, and one in the document itself cannot be replaced.
@@ -967,7 +990,6 @@ export default class HTMLElement extends Element {
   }
   getAttributeNames() { return attributeNames(this); }
   // Attribute nodes (attributes.js): Ace -- inside Phaser 4's dev build, through Spector.js -- walks each script's.
-  get attributes() { return this._attributeMap || (this._attributeMap = new NamedNodeMap(this)); }
   getAttributeNode(name) { return attributeNode(this, name); }
   setAttributeNode(attr) { return setAttributeNode(this, attr); }
   setAttributeNodeNS(attr) { return setAttributeNode(this, attr, "setAttributeNodeNS"); }
@@ -1197,4 +1219,25 @@ export class HTMLVideoElement extends HTMLMediaElement {
 // Pointer capture on every element, as engines call it on whatever they were handed (pointer.js).
 for (const name of Object.keys(pointerCaptureMethods)) {
   Object.defineProperty(HTMLElement.prototype, name, { value: pointerCaptureMethods[name], writable: true, configurable: true });
+}
+
+// What a browser has on Element.prototype (DOM 4.9, DOM Parsing, CSSOM View, Pointer Events, Fullscreen), and not on
+// HTMLElement's: a library that takes a method off the interface it belongs to looks for it there. DOMPurify takes
+// `removeAttributeNode`, `attributes` and `remove` from Element.prototype, and where one is missing does nothing in its
+// place: it answered markup with every `onerror` still in it.
+for (const name of [
+  "tagName", "attributes", "hasAttributes", "getAttributeNames", "getAttribute", "getAttributeNS", "setAttribute", "setAttributeNS",
+  "removeAttribute", "removeAttributeNS", "toggleAttribute", "hasAttribute", "hasAttributeNS", "getAttributeNode",
+  "getAttributeNodeNS", "setAttributeNode", "setAttributeNodeNS", "removeAttributeNode", "closest", "matches",
+  "webkitMatchesSelector", "getElementsByTagName", "getElementsByTagNameNS", "getElementsByClassName", "querySelector",
+  "querySelectorAll", "insertAdjacentElement", "insertAdjacentText", "insertAdjacentHTML", "innerHTML", "outerHTML",
+  "getClientRects", "getBoundingClientRect", "checkVisibility", "scroll", "scrollTo", "scrollBy", "scrollIntoView", "scrollTop",
+  "scrollLeft", "scrollWidth", "scrollHeight", "clientTop", "clientLeft", "clientWidth", "clientHeight", "requestFullscreen",
+  "requestPointerLock", "setPointerCapture", "releasePointerCapture", "hasPointerCapture", "getAnimations", "animate",
+  "prepend", "append", "replaceChildren", "before", "after", "replaceWith", "remove",
+]) {
+  const member = Object.getOwnPropertyDescriptor(HTMLElement.prototype, name);
+  if (!member) continue;
+  Object.defineProperty(Element.prototype, name, member);
+  delete HTMLElement.prototype[name];
 }

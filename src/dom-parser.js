@@ -2,8 +2,10 @@
 //
 // Egret builds a DOMParser while its web platform loads and parses every bitmap font and XML asset with it; Cocos's SAXParser and
 // Laya's XML utilities use the same pair for .fnt, .tmx and .plist files. The runtime has no DOM, so a parser has to come with the
-// adapter. It is the XML half of the interface: `text/xml`, `application/xml`, `application/xhtml+xml` and `image/svg+xml` are parsed
-// as XML; `text/html` throws NotSupportedError rather than answering a tree that is not an HTML document.
+// adapter: `text/xml`, `application/xml`, `application/xhtml+xml` and `image/svg+xml` are parsed as XML, into the nodes below;
+// `text/html` is parsed into a document of the page's kind of node (document.js, `createInertDocument`; html-fragment.js says how
+// much of HTML's parser there is). DOMPurify parses what it is to sanitize so, and with neither that nor `createDocument` to fall
+// back on it threw while Cesium 1.141 made its first widget: every Cesium page was black.
 //
 // What it builds is the DOM a script reads an XML file with: a document with `documentElement` and `childNodes`; elements with
 // `nodeName`, `localName`, `namespaceURI`, `attributes` (array-like, `name` / `value`), `getAttribute`, `childNodes`, the sibling and
@@ -12,18 +14,23 @@
 // toggleAttribute), as DOM has it for an element of an XML document -- names kept as given, never lower-cased -- and the
 // serializer writes what they are now: They Took My Cat (js13k 2026) animates an SVG it parsed by setting each part's
 // `transform` and serializing the document into an image, frame by frame, and "e.setAttribute is not a function" stopped it.
-// Not built: the DOCTYPE node (read and dropped), entity declarations (an entity other than the five and the numeric ones is a
-// parse error), changes to the tree itself (appendChild and the rest), and the serializer's namespace fix-up (an attribute set
-// in a namespace no ancestor declares is written without the declaration). A document that is not well-formed answers, as
+// The tree can be changed too (appendChild, insertBefore, removeChild, replaceChild, `textContent`), with nodes the document makes,
+// and the serializer declares the namespaces an element or attribute made so is in. Not built: the DOCTYPE node of a parsed
+// document (read and dropped) and entity declarations (an entity other than the five and the numeric ones is a parse error). A document that is not well-formed answers, as
 // Chrome and Firefox do, a document whose root is a <parsererror> element carrying the message, not an exception: callers
 // test for it by tag name.
 
 import DOMException from "./dom-exception.js";
 import { isValidAttributeLocalName, validateAndExtract } from "./attributes.js";
+import { nodesRemoved, traversalMembers } from "./node-iterator.js";
+import { createInertDocument } from "./document.js";
+import { parseHtmlDocument } from "./html-fragment.js";
 
-const ELEMENT = 1, ATTRIBUTE = 2, TEXT = 3, CDATA = 4, PROCESSING_INSTRUCTION = 7, COMMENT = 8, DOCUMENT = 9;
+const ELEMENT = 1, ATTRIBUTE = 2, TEXT = 3, CDATA = 4, PROCESSING_INSTRUCTION = 7, COMMENT = 8, DOCUMENT = 9, DOCUMENT_TYPE = 10, FRAGMENT = 11;
 const XML_NAMESPACE = "http://www.w3.org/XML/1998/namespace";
 const XMLNS_NAMESPACE = "http://www.w3.org/2000/xmlns/";
+const XHTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
+const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 const PARSER_ERROR_NAMESPACE = "http://www.mozilla.org/newlayout/xml/parsererror.xml";
 
 // A NodeList, an HTMLCollection and a NamedNodeMap are array-like with `item()`; these are arrays with it, which is not
@@ -76,6 +83,133 @@ class XMLNode {
     child.parentNode = this;
     this.childNodes.push(child);
   }
+
+  appendChild(node) { return this._insert("appendChild", node, null); }
+  insertBefore(node, child) { return this._insert("insertBefore", node, child ?? null); }
+  removeChild(child) {
+    if (!child || child.parentNode !== this) throw notAChild("removeChild", "The node to be removed is not a child of this node.");
+    child._remove();
+    return child;
+  }
+  replaceChild(node, child) {
+    if (!child || child.parentNode !== this) throw notAChild("replaceChild", "The node to be replaced is not a child of this node.");
+    if (node === child) return child;
+    this._check("replaceChild", node, child);
+    let next = child.nextSibling;
+    if (next === node) next = node.nextSibling;
+    child._remove();
+    this._insert("replaceChild", node, next);
+    return child;
+  }
+  remove() { if (this.parentNode) this._remove(); }
+  contains(node) {
+    for (let n = node; n; n = n.parentNode) if (n === this) return true;
+    return false;
+  }
+  cloneNode(deep = false) {
+    const copy = this._copy();
+    copy.ownerDocument = this.ownerDocument;
+    if (deep) for (const child of this.childNodes) copy._append(child.cloneNode(true));
+    return copy;
+  }
+
+  // DOM 4.2.3, "ensure pre-insert validity": `replaced` is on its way out.
+  _check(method, node, replaced) {
+    if (!isXMLNode(node)) {
+      throw new TypeError(`Failed to execute '${method}' on 'Node': parameter 1 is not a node of an XML document.`);
+    }
+    const refuse = (message) => new DOMException(`Failed to execute '${method}' on 'Node': ${message}`, "HierarchyRequestError");
+    if (![ELEMENT, DOCUMENT, FRAGMENT].includes(this.nodeType)) throw refuse("This node type does not support this method.");
+    if (node.contains(this)) throw refuse("The new child element contains the parent.");
+    if (node.nodeType === DOCUMENT) throw refuse("Nodes of type '#document' may not be inserted inside other nodes.");
+    if (this.nodeType !== DOCUMENT) {
+      if (node.nodeType === DOCUMENT_TYPE) throw refuse("Nodes of type 'doctype' may not be inserted inside other nodes.");
+      return;
+    }
+    const added = node.nodeType === FRAGMENT ? node.childNodes : [node];
+    if (added.some((n) => n.nodeType === TEXT || n.nodeType === CDATA)) throw refuse("Nodes of type '#text' may not be inserted inside nodes of type '#document'.");
+    const roots = this.childNodes.filter((n) => n !== replaced && n !== node).concat(added).filter((n) => n.nodeType === ELEMENT);
+    if (roots.length > 1) throw refuse("Only one element on document allowed.");
+  }
+  _insert(method, node, before) {
+    if (before !== null && before.parentNode !== this) {
+      throw notAChild(method, "The node before which the new node is to be inserted is not a child of this node.");
+    }
+    this._check(method, node, null);
+    const next = before === node ? node.nextSibling : before;
+    for (const added of node.nodeType === FRAGMENT ? node.childNodes.slice() : [node]) {
+      if (added.parentNode) added._remove();
+      this.childNodes.splice(next === null ? this.childNodes.length : this.childNodes.indexOf(next), 0, added);
+      added.parentNode = this;
+      if (added.ownerDocument !== this._document) own(added, this._document);
+    }
+    return node;
+  }
+  _remove() {
+    const parent = this.parentNode, previous = this.previousSibling, next = this.nextSibling;
+    parent.childNodes.splice(parent.childNodes.indexOf(this), 1);
+    this.parentNode = null;
+    nodesRemoved(parent, [this], previous, next);
+  }
+  // The document a node put here belongs to.
+  get _document() { return this.nodeType === DOCUMENT ? this : this.ownerDocument; }
+  _setText(text) {
+    for (const child of this.childNodes.slice()) child._remove();
+    const data = text === null || text === undefined ? "" : String(text);
+    if (data) this._append(Object.assign(new XMLText(data), { ownerDocument: this._document }));
+  }
+}
+
+const notAChild = (method, message) => new DOMException(`Failed to execute '${method}' on 'Node': ${message}`, "NotFoundError");
+function own(node, document) {
+  node.ownerDocument = document;
+  for (const child of node.childNodes) own(child, document);
+}
+
+/// Whether `node` is one of a parsed or made XML document's, not of the page's kind.
+export const isXMLNode = (node) => node instanceof XMLNode;
+
+/// A copy of `node` for `document`, whose nodes are the page's kind.
+export function importedXMLNode(node, deep, document) {
+  let copy;
+  switch (node.nodeType) {
+    case ELEMENT:
+      copy = document.createElementNS(node.namespaceURI, node.nodeName);
+      for (const a of node.attributes) {
+        if (a.namespaceURI === null) copy.setAttribute(a.name, a.value);
+        else copy.setAttributeNS(a.namespaceURI, a.name, a.value);
+      }
+      break;
+    case FRAGMENT: copy = document.createDocumentFragment(); break;
+    case TEXT: case CDATA: return document.createTextNode(node.data);
+    case COMMENT: return document.createComment(node.data);
+    default:
+      throw new DOMException(`Failed to execute 'importNode' on 'Document': a node of type ${node.nodeType} is not supported here.`, "NotSupportedError");
+  }
+  if (deep) {
+    for (const child of node.childNodes) {
+      if (child.nodeType !== PROCESSING_INSTRUCTION) copy.appendChild(importedXMLNode(child, true, document));
+    }
+  }
+  return copy;
+}
+
+class XMLFragment extends XMLNode {
+  constructor() { super(FRAGMENT, "#document-fragment"); }
+  get textContent() { return super.textContent; }
+  set textContent(text) { this._setText(text); }
+  _copy() { return new XMLFragment(); }
+}
+
+class XMLDocumentType extends XMLNode {
+  constructor(name, publicId, systemId) {
+    super(DOCUMENT_TYPE, name);
+    this.name = name;
+    this.publicId = publicId;
+    this.systemId = systemId;
+  }
+  get textContent() { return null; }
+  _copy() { return new XMLDocumentType(this.name, this.publicId, this.systemId); }
 }
 
 class XMLCharacterData extends XMLNode {
@@ -84,7 +218,10 @@ class XMLCharacterData extends XMLNode {
     this.data = data;
   }
   get nodeValue() { return this.data; }
+  set nodeValue(text) { this.data = text === null || text === undefined ? "" : String(text); }
   get textContent() { return this.data; }
+  set textContent(text) { this.nodeValue = text; }
+  _copy() { return new this.constructor(this.data); }
   get length() { return this.data.length; }
 }
 
@@ -100,6 +237,7 @@ class XMLComment extends XMLCharacterData {
 }
 class XMLProcessingInstruction extends XMLCharacterData {
   constructor(target, data) { super(PROCESSING_INSTRUCTION, target, data); this.target = target; }
+  _copy() { return new XMLProcessingInstruction(this.target, this.data); }
 }
 
 // An attribute parsed with a ":" in its name has the prefix before it; one setAttribute made has none, whatever its name holds.
@@ -126,13 +264,20 @@ class XMLAttr {
 const namespaceOf = (namespace) => (namespace === null || namespace === undefined || namespace === "" ? null : String(namespace));
 
 class XMLElement extends XMLNode {
-  constructor(name, namespaceURI) {
+  constructor(name, namespaceURI, prefix = name.includes(":") ? name.slice(0, name.indexOf(":")) : null) {
     super(ELEMENT, name);
     this.tagName = name;
-    this.localName = name.includes(":") ? name.slice(name.indexOf(":") + 1) : name;
-    this.prefix = name.includes(":") ? name.slice(0, name.indexOf(":")) : null;
+    this.localName = prefix === null ? name : name.slice(prefix.length + 1);
+    this.prefix = prefix;
     this.namespaceURI = namespaceURI;
     this.attributes = namedNodeMap([]);
+  }
+  get textContent() { return super.textContent; }
+  set textContent(text) { this._setText(text); }
+  _copy() {
+    const copy = new XMLElement(this.nodeName, this.namespaceURI, this.prefix);
+    for (const a of this.attributes) copy.attributes.push(new XMLAttr(a.name, a.value, a.namespaceURI, copy, a.prefix));
+    return copy;
   }
   get children() { return collection(this.childNodes.filter((n) => n.nodeType === ELEMENT)); }
   get firstElementChild() { return this.children[0] || null; }
@@ -236,6 +381,56 @@ class XMLDocument extends XMLNode {
     this.contentType = "application/xml";
   }
   get documentElement() { return this.childNodes.find((n) => n.nodeType === ELEMENT) || null; }
+  get doctype() { return this.childNodes.find((n) => n.nodeType === DOCUMENT_TYPE) || null; }
+  get textContent() { return null; }
+  set textContent(text) { void text; }
+  _copy() { return Object.assign(new XMLDocument(), { contentType: this.contentType, xmlStandalone: this.xmlStandalone, xmlVersion: this.xmlVersion }); }
+
+  _made(node) {
+    node.ownerDocument = this;
+    return node;
+  }
+  // DOM 4.5: an element createElement makes is in no namespace, but in an XHTML document.
+  createElement(name) {
+    const local = String(name);
+    if (!isValidElementName(local)) throw invalidName("createElement", local);
+    return this._made(new XMLElement(local, this.contentType === "application/xhtml+xml" ? XHTML_NAMESPACE : null, null));
+  }
+  createElementNS(namespace, name) {
+    const { ns, prefix } = validateAndExtract("createElementNS", namespace, name, "Document");
+    return this._made(new XMLElement(String(name), ns, prefix));
+  }
+  createTextNode(data) { return this._made(new XMLText(String(data))); }
+  createComment(data) { return this._made(new XMLComment(String(data))); }
+  createCDATASection(data) {
+    const text = String(data);
+    if (text.includes("]]>")) {
+      throw new DOMException("Failed to execute 'createCDATASection' on 'Document': String cannot contain ']]>' since that is the end delimiter of a CData section.", "InvalidCharacterError");
+    }
+    return this._made(new XMLCDATASection(text));
+  }
+  createProcessingInstruction(target, data) {
+    const name = String(target), text = String(data);
+    if (!isValidElementName(name) || text.includes("?>")) throw invalidName("createProcessingInstruction", name);
+    return this._made(new XMLProcessingInstruction(name, text));
+  }
+  createDocumentFragment() { return this._made(new XMLFragment()); }
+  importNode(node, deep = false) {
+    if (!isXMLNode(node) || node.nodeType === DOCUMENT) {
+      throw new DOMException("Failed to execute 'importNode' on 'Document': only a node of an XML document is supported here.", "NotSupportedError");
+    }
+    const copy = node.cloneNode(Boolean(deep));
+    own(copy, this);
+    return copy;
+  }
+  adoptNode(node) {
+    if (!isXMLNode(node) || node.nodeType === DOCUMENT) {
+      throw new DOMException("Failed to execute 'adoptNode' on 'Document': only a node of an XML document is supported here.", "NotSupportedError");
+    }
+    node.remove();
+    own(node, this);
+    return node;
+  }
   getElementsByTagName(name) {
     const root = this.documentElement;
     if (!root) return collection([]);
@@ -253,6 +448,23 @@ class XMLDocument extends XMLNode {
     };
     return find(this);
   }
+}
+
+Object.assign(XMLDocument.prototype, traversalMembers);
+
+const isValidElementName = (name) => NAME_START.test(name[0] || "") && [...name].every((c) => NAME_CHAR.test(c));
+const invalidName = (method, name) => new DOMException(`Failed to execute '${method}' on 'Document': '${name}' is not a valid name.`, "InvalidCharacterError");
+
+/// DOMImplementation.createDocument (DOM 4.5.1).
+export function createXMLDocument(namespace, qualifiedName, doctype) {
+  const doc = new XMLDocument();
+  const name = qualifiedName === null ? "" : String(qualifiedName);
+  const root = name === "" ? null : doc.createElementNS(namespace, name);
+  if (doctype) doc._append(doc._made(new XMLDocumentType(String(doctype.name), String(doctype.publicId), String(doctype.systemId))));
+  if (root) doc._append(root);
+  const ns = namespaceOf(namespace);
+  doc.contentType = ns === XHTML_NAMESPACE ? "application/xhtml+xml" : ns === SVG_NAMESPACE ? "image/svg+xml" : "application/xml";
+  return doc;
 }
 
 class XMLParseError extends Error {}
@@ -439,8 +651,7 @@ function parserErrorDocument(message) {
 const XML_TYPES = new Set(["text/xml", "application/xml", "application/xhtml+xml", "image/svg+xml"]);
 
 /// The XML `string` is, as a document, or null where it is not well-formed: what an XMLHttpRequest's document response is
-/// when a browser's XML parser fails (DOMParser answers the same text with a `<parsererror>` document). The HTML a request
-/// may name is not parsed here, as DOMParser's `text/html` is not.
+/// when a browser's XML parser fails (DOMParser answers the same text with a `<parsererror>` document).
 export function parseXMLDocument(string, mime = "text/xml") {
   let doc;
   try {
@@ -458,7 +669,7 @@ export class DOMParser {
     const mime = String(type).toLowerCase();
     if (!XML_TYPES.has(mime)) {
       if (mime === "text/html") {
-        throw new (globalThis.DOMException || Error)("DOMParser.parseFromString: 'text/html' is not supported; this adapter parses XML", "NotSupportedError");
+        return parseHtmlDocument(String(string), createInertDocument());
       }
       throw new TypeError(`DOMParser.parseFromString: '${type}' is not a valid MIME type for parsing`);
     }
@@ -477,13 +688,37 @@ export class DOMParser {
 const escapeText = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const escapeAttribute = (s) => escapeText(s).replace(/"/g, "&quot;");
 
-function serialize(node) {
+// `scope` is what the elements above declare: prefix (or "" for the default) to namespace. An element or attribute in a
+// namespace its prefix does not stand for there gets the declaration (DOM Parsing 3.2.1.1), under the prefix it has.
+function serialize(node, scope = { "": null, xml: XML_NAMESPACE, xmlns: XMLNS_NAMESPACE }) {
   switch (node.nodeType) {
-    case DOCUMENT: return node.childNodes.map(serialize).join("");
+    case DOCUMENT: case FRAGMENT: return node.childNodes.map((child) => serialize(child, scope)).join("");
     case ELEMENT: {
-      const attributes = node.attributes.map((a) => ` ${a.name}="${escapeAttribute(a.value)}"`).join("");
+      const inner = Object.assign({}, scope);
+      let declared = "";
+      const declare = (prefix, ns) => {
+        inner[prefix] = ns;
+        declared += ` xmlns${prefix && ":" + prefix}="${escapeAttribute(ns ?? "")}"`;
+      };
+      let written = node.attributes;
+      for (const a of written) {
+        if (a.name === "xmlns") inner[""] = a.value || null;
+        else if (a.name.startsWith("xmlns:")) inner[a.name.slice(6)] = a.value;
+      }
+      const prefix = node.prefix || "";
+      if ((inner[prefix] ?? null) !== node.namespaceURI) {
+        const own = prefix ? `xmlns:${prefix}` : "xmlns";
+        written = written.filter((a) => a.name !== own);
+        declare(prefix, node.namespaceURI);
+      }
+      for (const a of written) if (a.prefix && (inner[a.prefix] ?? null) !== a.namespaceURI) declare(a.prefix, a.namespaceURI);
+      const attributes = declared + written.map((a) => ` ${a.name}="${escapeAttribute(a.value)}"`).join("");
       if (!node.childNodes.length) return `<${node.nodeName}${attributes}/>`;
-      return `<${node.nodeName}${attributes}>${node.childNodes.map(serialize).join("")}</${node.nodeName}>`;
+      return `<${node.nodeName}${attributes}>${node.childNodes.map((child) => serialize(child, inner)).join("")}</${node.nodeName}>`;
+    }
+    case DOCUMENT_TYPE: {
+      const id = node.publicId ? ` PUBLIC "${node.publicId}"${node.systemId ? ` "${node.systemId}"` : ""}` : node.systemId ? ` SYSTEM "${node.systemId}"` : "";
+      return `<!DOCTYPE ${node.name}${id}>`;
     }
     case TEXT: return escapeText(node.data);
     case CDATA: return `<![CDATA[${node.data}]]>`;

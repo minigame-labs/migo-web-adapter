@@ -58,6 +58,9 @@ function installElementMembers(image) {
   define(Symbol.toStringTag, { value: "HTMLImageElement" });
   define("tagName", { value: "IMG", writable: true });
   define("nodeName", { value: "IMG", writable: true });
+  define("namespaceURI", { value: "http://www.w3.org/1999/xhtml", writable: true });
+  define("prefix", { value: null, writable: true });
+  define("localName", { value: "img", writable: true });
   define("ownerDocument", { get() { return globalThis.document; } });
   define("parentElement", { get() { return this.parentNode || null; } });
   define("dataset", { get() { return this._dataset || (this._dataset = datasetOf(this)); } });

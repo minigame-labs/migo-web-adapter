@@ -175,7 +175,7 @@ await test("XHR: XML that is not well-formed, and HTML, are no document", async 
   assert.equal(r.x.responseXML, null);
   assert.equal(r.x.responseText, "<a><b></a>", "the text is still there");
   r = await xhr("data/page.html", { type: "document" });
-  assert.equal(r.x.response, null, "no HTML document parser here");
+  assert.ok(r.x.response instanceof HTMLDocument, "HTML is parsed for a page that asked for a document");
   r = await xhr("data/page.html");
   assert.equal(r.x.responseXML, null, "the standard answers null for HTML of the default type");
 });

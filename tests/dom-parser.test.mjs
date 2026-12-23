@@ -114,7 +114,7 @@ for (const [name, text] of [
 }
 
 // Types.
-assert.throws(() => parse("<a/>", "text/html"), (e) => e.name === "NotSupportedError", "HTML is refused, not answered with an XML tree");
+assert.equal(parse("<a/>", "text/html").contentType, "text/html", "HTML is a document of the page's kind (tests/parsed-documents.test.mjs)");
 assert.throws(() => parse("<a/>", "text/plain"), TypeError);
 for (const type of ["text/xml", "application/xml", "application/xhtml+xml", "image/svg+xml", "TEXT/XML"]) {
   assert.equal(parse("<a/>", type).documentElement.nodeName, "a", type);

@@ -183,6 +183,9 @@ function installElementMembers(c) {
   define(Symbol.toStringTag, { value: "HTMLCanvasElement" });
   define("tagName", { value: "CANVAS", writable: true });
   define("nodeName", { value: "CANVAS", writable: true });
+  define("namespaceURI", { value: "http://www.w3.org/1999/xhtml", writable: true });
+  define("prefix", { value: null, writable: true });
+  define("localName", { value: "canvas", writable: true });
   // The `tabindex` attribute, -1 without one (element.js): Babylon.js gives the canvas its own unless it has one.
   define("tabIndex", { get() { return tabIndexOf(this); }, set(value) { setTabIndex(this, value); } });
   // Its attributes as Attr nodes (attributes.js), as any element's.
