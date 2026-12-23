@@ -86,15 +86,36 @@ function maybeLoadStyleSheet(node) {
 }
 
 /// What an inserted node brings into the tree: its scripts run, a <base> sets the base URL, style sheets are read.
+///
+/// HTML prepares every script element that becomes connected, in tree order: the inserted one and the scripts inside
+/// it. One with a file starts loading; one with its code inline runs now, during the insertion; an empty one waits for
+/// its code or its src. A node inserted into a connected script that has not started prepares that script: what
+/// `script.text = code` after the insertion does. A script parsed from markup by innerHTML is started already, and runs
+/// never (html-fragment.js).
 function inserted(node) {
   styleSheetsChanged();
   maybeLoadScript(node);
   maybeSetBase(node);
   const visit = (n, depth) => {
     maybeLoadStyleSheet(n);
+    if (n !== node) prepareScript(n);
     if (depth < 64 && n && n.childNodes) for (const child of n.childNodes) if (child && child.nodeType !== 3) visit(child, depth + 1);
   };
   visit(node, 0);
+  prepareScript(node);
+  const parent = node && node.parentNode;
+  if (parent && parent.tagName === "SCRIPT") prepareScript(parent);
+}
+
+// HTML's "prepare the script element" for one this adapter runs: connected and not started, it loads its file, or runs
+// its inline classic code now. A module script's inline code is not run here.
+function prepareScript(node) {
+  if (!node || node.tagName !== "SCRIPT" || node._migoLoaded || !node.isConnected) return;
+  if (node.src) {
+    maybeLoadScript(node);
+    return;
+  }
+  runInlineScript(node);
 }
 
 // The page's scripts run in a browser's global scope. The runtime's global object also has the platform's module
@@ -200,10 +221,13 @@ function runClassicScript(code, name) {
 }
 
 /// An inline classic script, run now in the global scope with `document.currentScript` the element, as the parser runs one
-/// it has built: what `document.write` brings into the page (document-write.js). What it throws is reported.
+/// it has built: what `document.write` brings into the page (document-write.js), and what a page inserts. What it throws
+/// is reported. A script runs once: it is started from then on.
 export function runInlineScript(node) {
+  if (node._migoLoaded) return;
   const code = String(node.textContent ?? "");
   if (code === "" || scriptKind(node) !== "classic") return;
+  node._migoLoaded = true;
   const doc = globalThis.document;
   const previous = doc ? doc.currentScript : null;
   if (doc) doc.currentScript = node;
