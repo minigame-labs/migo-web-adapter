@@ -61,8 +61,10 @@ assert.equal(refs.childNodes[0].childNodes[0].textContent, "<x> © &unknown; �
 assert.deepEqual(tags(refs), ["span", "br", "input", "s", "div"], "br and input are void: the <s> is their sibling");
 assert.deepEqual(tags(refs.childNodes[4]), ["#inside"]);
 refs.insertAdjacentHTML("beforeend", "<!-- a comment --><style>p > a { color: red }</style><textarea>&lt;kept&gt;</textarea>");
-assert.equal(refs.childNodes[5].childNodes[0].textContent, "p > a { color: red }", "style content is raw text");
-assert.equal(refs.childNodes[6].childNodes[0].textContent, "<kept>", "textarea content decodes references");
+assert.equal(refs.childNodes[5].nodeType, 8);
+assert.equal(refs.childNodes[5].data, " a comment ");
+assert.equal(refs.childNodes[6].childNodes[0].textContent, "p > a { color: red }", "style content is raw text");
+assert.equal(refs.childNodes[7].childNodes[0].textContent, "<kept>", "textarea content decodes references");
 
 // A script that arrives as markup never runs, wherever it goes.
 refs.insertAdjacentHTML("beforeend", '<script src="inserted.js"></script>');

@@ -52,15 +52,15 @@ const isValidNamespacePrefix = (prefix) => prefix !== "" && !/[\t\n\f\r \0/>]/.t
 
 /// DOM's "validate and extract" for an attribute: the namespace (null for none), prefix and local name of a qualified
 /// name -- the prefix is what comes before its first ":" -- or a DOMException.
-export function validateAndExtract(method, namespace, qualifiedName) {
+export function validateAndExtract(method, namespace, qualifiedName, interfaceName = "Element") {
   const ns = namespace === null || namespace === undefined || namespace === "" ? null : String(namespace);
   const name = String(qualifiedName);
-  const fail = (message, type) => new DOMException(`Failed to execute '${method}' on 'Element': ${message}`, type);
+  const fail = (message, type) => new DOMException(`Failed to execute '${method}' on '${interfaceName}': ${message}`, type);
   const colon = name.indexOf(":");
   const prefix = colon === -1 ? null : name.slice(0, colon);
   const local = colon === -1 ? name : name.slice(colon + 1);
   if ((prefix !== null && !isValidNamespacePrefix(prefix)) || !isValidAttributeLocalName(local)) {
-    throw fail(`'${name}' is not a valid attribute name.`, "InvalidCharacterError");
+    throw fail(`'${name}' is not a valid ${interfaceName === "Element" ? "attribute " : ""}name.`, "InvalidCharacterError");
   }
   if (prefix !== null && ns === null) throw fail("The namespace provided is null, and the name has a prefix.", "NamespaceError");
   if (prefix === "xml" && ns !== XML_NAMESPACE) throw fail("The 'xml' prefix is not in the XML namespace.", "NamespaceError");

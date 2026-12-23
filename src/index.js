@@ -55,6 +55,7 @@ import FileReader from "./file-reader.js";
 import Intl from "./intl.js";
 import DOMException from "./dom-exception.js";
 import { DOMParser, XMLSerializer } from "./dom-parser.js";
+import { NodeFilter, NodeIterator, TreeWalker } from "./node-iterator.js";
 import { ScreenOrientation } from "./screen-orientation.js";
 import { Window, adoptWindowPrototype } from "./window.js";
 import { ResizeObserver, ResizeObserverEntry, ResizeObserverSize, requestResizeCheck } from "./resize-observer.js";
@@ -593,7 +594,7 @@ if (!globalThis.__migoWebAdapterInjected) {
   // Attr and NamedNodeMap: what `element.attributes` holds (attributes.js). PerformanceTiming and PerformanceNavigation:
   // what `performance.timing` and `performance.navigation` are (navigation-timing.js).
   // The CSSOM's interfaces: a page adds a rule -- most often an @font-face -- through a <style>'s sheet (cssom.js).
-  const standard = { Attr, NamedNodeMap, HTMLCollection, NodeList, DOMRectList, PerformanceTiming, PerformanceNavigation, CSSStyleDeclaration, StyleSheet, CSSStyleSheet, StyleSheetList, CSSRuleList, CSSRule, CSSStyleRule, CSSGroupingRule, CSSMediaRule, CSSFontFaceRule, MediaList, TextEncoder, TextDecoder, Blob, File, FormData, AbortController, AbortSignal, Headers, Request, Response, fetch, DOMParser, XMLSerializer, Worker, FontFace, FontFaceSet, FontFaceSetLoadEvent, ReadableStream, ReadableStreamDefaultReader, WritableStream, WritableStreamDefaultWriter, TransformStream, CompressionStream, DecompressionStream, ProgressEvent, ScreenOrientation, ResizeObserver, ResizeObserverEntry, ResizeObserverSize, IntersectionObserver, IntersectionObserverEntry, MutationObserver, MutationRecord, CustomEvent, ErrorEvent, PromiseRejectionEvent, MessageChannel, MessagePort, MessageEvent, OffscreenCanvas };
+  const standard = { Attr, NamedNodeMap, HTMLCollection, NodeList, DOMRectList, PerformanceTiming, PerformanceNavigation, CSSStyleDeclaration, StyleSheet, CSSStyleSheet, StyleSheetList, CSSRuleList, CSSRule, CSSStyleRule, CSSGroupingRule, CSSMediaRule, CSSFontFaceRule, MediaList, TextEncoder, TextDecoder, Blob, File, FormData, AbortController, AbortSignal, Headers, Request, Response, fetch, DOMParser, XMLSerializer, NodeFilter, NodeIterator, TreeWalker, Worker, FontFace, FontFaceSet, FontFaceSetLoadEvent, ReadableStream, ReadableStreamDefaultReader, WritableStream, WritableStreamDefaultWriter, TransformStream, CompressionStream, DecompressionStream, ProgressEvent, ScreenOrientation, ResizeObserver, ResizeObserverEntry, ResizeObserverSize, IntersectionObserver, IntersectionObserverEntry, MutationObserver, MutationRecord, CustomEvent, ErrorEvent, PromiseRejectionEvent, MessageChannel, MessagePort, MessageEvent, OffscreenCanvas };
   for (const name of Object.keys(standard)) {
     if (typeof globalThis[name] === "undefined") surface[name] = standard[name];
   }

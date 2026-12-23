@@ -13,6 +13,7 @@
 // `observe(document, { subtree: true })` treats it as the root above documentElement. With no observer, a change costs
 // one check.
 import { reportException } from "./report.js";
+import { nodesRemoved } from "./node-iterator.js";
 
 const live = new Set();
 let pending = [];
@@ -148,6 +149,7 @@ function notify(node, type, make, attributeName) {
 
 // `parent` gained `added` and lost `removed` between `previousSibling` and `nextSibling`.
 export function noteChildList(parent, added, removed, previousSibling, nextSibling) {
+  if (removed.length > 0) nodesRemoved(parent, removed, previousSibling, nextSibling);
   if (live.size === 0) return;
   notify(parent, "childList", () => new MutationRecord({
     type: "childList",

@@ -3,7 +3,7 @@
 // Not the specification's HTML parser -- there is no tree construction's error recovery here, no foster parenting and no
 // implied end tags beyond the void elements -- but the markup a page's scripts write into it at run time: elements with
 // attributes (double-quoted, single-quoted, unquoted or bare; the first of a repeated name wins), text, character
-// references, comments (dropped), and the raw-text elements whose content is not markup. Defold's loader inserts its
+// references, comments, and the raw-text elements whose content is not markup. Defold's loader inserts its
 // progress bar this way, and an exception there stopped the game before its engine was fetched.
 //
 // As in a browser, a <script> that arrives as markup is marked already started and never runs, wherever it is inserted.
@@ -49,14 +49,16 @@ const SECTIONS = ["tbody", "thead", "tfoot"];
 
 // The nodes `html` describes, in order, each with its descendants; made with `document`'s factories and joined with
 // `appendChildTo(parent, child)` (a host canvas has no appendChild of its own). `context` is the element they will be the
-// children of (HTML's fragment parsing context element): a <tr> parsed into a <table>'s innerHTML is in a table.
-export function parseHtmlFragment(html, document, appendChildTo = (parent, child) => parent.appendChild(child), context = null) {
+// children of (HTML's fragment parsing context element): a <tr> parsed into a <table>'s innerHTML is in a table. `page` is
+// given for a whole document's markup (`parseHtmlDocument`), whose <html>, <head> and <body> are there already.
+export function parseHtmlFragment(html, document, appendChildTo = (parent, child) => parent.appendChild(child), context = null, page = null) {
   const s = String(html);
   const roots = [];
   const open = [];
   const append = (node) => {
     const parent = open[open.length - 1];
     if (parent) appendChildTo(parent, node);
+    else if (page) page.append(node);
     else roots.push(node);
   };
   const current = () => tagOf(open.length ? open[open.length - 1] : context);
@@ -94,6 +96,7 @@ export function parseHtmlFragment(html, document, appendChildTo = (parent, child
     if (lt > i) { text(decodeCharacterReferences(s.slice(i, lt))); i = lt; }
     if (s.startsWith("<!--", i)) {
       const end = s.indexOf("-->", i + 4);
+      append(document.createComment(s.slice(i + 4, end === -1 ? s.length : end)));
       i = end === -1 ? s.length : end + 3;
       continue;
     }
@@ -107,6 +110,7 @@ export function parseHtmlFragment(html, document, appendChildTo = (parent, child
       const end = /^<\/([A-Za-z][^\s/>]*)[^>]*(>|$)/.exec(s.slice(i));
       if (!end) { text("<"); i += 1; continue; }
       const name = end[1].toLowerCase();
+      if (page) page.endTag(name, open.length === 0);
       for (let k = open.length - 1; k >= 0; k--) {
         if (tagOf(open[k]) === name) { open.length = k; break; }
       }
@@ -144,12 +148,14 @@ export function parseHtmlFragment(html, document, appendChildTo = (parent, child
       }
       if (!attributes.some(([n]) => n === attrName)) attributes.push([attrName, value]);
     }
+    if (page && page.startTag(name, attributes, open.length === 0)) continue;
     tableStructure(name);
     const element = document.createElement(name);
     if (name === "script") element._migoLoaded = true;
     for (const [n, v] of attributes) setAttribute(element, n, v);
     append(element);
-    if (RAW_TEXT.has(name) || RCDATA.has(name)) {
+    // A document parsed from text runs no script, so what a <noscript> in it holds is markup.
+    if ((RAW_TEXT.has(name) && !(page && name === "noscript")) || RCDATA.has(name)) {
       const rest = s.slice(i);
       const close = new RegExp(`</${name}(?=[\\s/>]|$)`, "i").exec(rest);
       const content = rest.slice(0, close ? close.index : rest.length);
@@ -162,6 +168,62 @@ export function parseHtmlFragment(html, document, appendChildTo = (parent, child
     if (!VOID.has(name)) open.push(element);
   }
   return roots;
+}
+
+const HEAD_CONTENT = new Set(["base", "basefont", "bgsound", "link", "meta", "title", "noscript", "noframes", "style", "script", "template"]);
+
+// A document's markup, into `document`, which has an empty <html>, <head> and <body> (HTML 13.2.6.4.1-6): metadata before
+// the body goes in the head, anything else opens the body, and a second <html>, <head> or <body> tag adds the attributes
+// the element has not -- none, for a second <head>.
+export function parseHtmlDocument(html, document) {
+  const { documentElement, head, body } = document;
+  let at = "before html";
+  const beforeHead = () => at === "before html" || at === "before head";
+  const merge = (element, attributes) => {
+    for (const [name, value] of attributes) if (!element.hasAttribute(name)) setAttribute(element, name, value);
+  };
+  parseHtmlFragment(html, document, undefined, null, {
+    append(node) {
+      if (at === "body") { body.appendChild(node); return; }
+      const space = node.nodeType === 3 ? /^[\t\n\f\r ]*/.exec(node.data)[0] : "";
+      if (node.nodeType === 3 && space.length < node.data.length) {
+        at = "body";
+        // White space before the body's first text is the head's, or nothing's.
+        if (space) node.data = node.data.slice(space.length);
+        body.appendChild(node);
+      } else if (node.nodeType === 3) {
+        if (at === "in head") head.appendChild(node);
+        else if (at === "after head") documentElement.insertBefore(node, body);
+      } else if (node.nodeType === 8) {
+        // One before <html> is the document's own child, and a document's one child here is its <html>.
+        if (at === "before html") return;
+        if (at === "before head") documentElement.insertBefore(node, head);
+        else if (at === "in head") head.appendChild(node);
+        else documentElement.insertBefore(node, body);
+      } else if (HEAD_CONTENT.has(tagOf(node))) {
+        if (beforeHead()) at = "in head";
+        head.appendChild(node);
+      } else {
+        at = "body";
+        body.appendChild(node);
+      }
+    },
+    startTag(name, attributes, outermost) {
+      if (name === "html") {
+        merge(documentElement, attributes);
+        if (at === "before html") at = "before head";
+      } else if (name === "head") {
+        if (beforeHead()) { merge(head, attributes); at = "in head"; }
+      } else if (name === "body") {
+        if (at === "body" || outermost) { merge(body, attributes); at = "body"; }
+      } else return false;
+      return true;
+    },
+    endTag(name, outermost) {
+      if (name === "head" && outermost && at !== "body") at = "after head";
+    },
+  });
+  return document;
 }
 
 const escapeText = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\u00a0/g, "&nbsp;");

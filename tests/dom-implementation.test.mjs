@@ -110,8 +110,8 @@ context.removeEventListener("ping", onEvent);
 context.dispatchEvent(new Event("ping"));
 assert.equal(heard, 1);
 
-// The XML half is the DOMParser's: a document made from script is refused by name; a doctype is a plain record.
-assert.throws(() => document.implementation.createDocument(null, "root"), (e) => e.name === "NotSupportedError");
+// The XML half is tests/parsed-documents.test.mjs's; a doctype is a plain record.
+assert.equal(document.implementation.createDocument(null, "root").documentElement.nodeName, "root");
 const doctype = document.implementation.createDocumentType("html", "", "");
 assert.equal(doctype.nodeType, 10);
 assert.equal(doctype.name, "html");

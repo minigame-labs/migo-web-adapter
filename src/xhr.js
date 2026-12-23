@@ -11,7 +11,7 @@ import { TextDecoder } from "./text-codec.js";
 import { Blob } from "./blob.js";
 import { loadResource, statusText } from "./resource.js";
 import { FormData, encodeFormData } from "./form-data.js";
-import { parseXMLDocument } from "./dom-parser.js";
+import { DOMParser, parseXMLDocument } from "./dom-parser.js";
 
 const UNSENT = 0, OPENED = 1, HEADERS_RECEIVED = 2, LOADING = 3, DONE = 4;
 
@@ -220,15 +220,16 @@ export default class XMLHttpRequest extends EventTarget {
   }
 
   // The response as a Document (XHR standard, "document response"): the bytes parsed as XML when the final MIME type is an
-  // XML one (text/xml, application/xml, or one ending in +xml), null when the XML is not well-formed. An HTML type is null
-  // too: this adapter has no HTML document parser (DOMParser's text/html throws for the same reason), and with the default
-  // response type the standard answers null for HTML in any case.
+  // XML one (text/xml, application/xml, or one ending in +xml), null when the XML is not well-formed; as HTML when it is
+  // text/html and the page asked for a document -- with the default response type the standard answers null for HTML.
   _responseDocument() {
     if (this._document !== undefined) return this._document;
     const received = this._received;
     let document = null;
     if (received && /^(text\/xml|application\/xml|[^\s;]+\+xml)$/.test(received.mime)) {
       document = parseXMLDocument(received.text(), received.mime);
+    } else if (received && received.mime === "text/html" && this.responseType === "document") {
+      document = new DOMParser().parseFromString(received.text(), "text/html");
     }
     return (this._document = document);
   }

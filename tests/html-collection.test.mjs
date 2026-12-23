@@ -15,8 +15,8 @@ await import("../src/index.js");
 
 const list = document.createElement("div");
 list.innerHTML = " <p id=first>one</p> text <span name=second>two</span><!-- note --><i>three</i> ";
-// Three elements among the text around them (the parser makes no node of a comment).
-assert.equal(list.childNodes.length, 6);
+// Three elements among the text and the comment around them.
+assert.equal(list.childNodes.length, 7);
 assert.equal(list.children.length, 3);
 assert.deepEqual([...list.children].map((e) => e.tagName), ["P", "SPAN", "I"]);
 assert.equal(list.children[0].id, "first");

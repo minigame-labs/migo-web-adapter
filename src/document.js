@@ -27,6 +27,8 @@ import { theScreen } from "./screen.js";
 import { HTMLFormElement, HTMLInputElement, HTMLTextAreaElement } from "./text-control.js";
 import { makeElement } from "./html-interfaces.js";
 import { setHidden } from "./hidden-fields.js";
+import { traversalMembers } from "./node-iterator.js";
+import { createXMLDocument, importedXMLNode, isXMLNode } from "./dom-parser.js";
 
 // The document's visibility state (Page Visibility): "visible" or "hidden". index.js sets it from the app's show and
 // hide, before it fires `visibilitychange`.
@@ -142,6 +144,19 @@ documentElement.appendChild(body);
 // What the document's lookups walk: the document's child nodes, which are its root element. query.js walks a root's
 // descendants, so a lookup from <html> itself never found <html> (DOM 4.2.6: a document's descendants include it).
 const documentTree = { get childNodes() { return [documentElement]; } };
+
+// The lookups, which are of the document they are called on -- the page's unless it is one made from script or text
+// (`createInertDocument`), whose tree is here. DOMPurify takes them off the page's document and calls them on the one it parsed
+// into: of the page's tree whatever they were called on, they handed it the page's own <body> to sanitize.
+const trees = new WeakMap();
+const treeOf = (doc) => trees.get(doc) || documentTree;
+const lookupMembers = {
+  getElementsByTagName(tag) { return byTagName(treeOf(this), tag); },
+  getElementsByName(name) { return byName(treeOf(this), name); },
+  getElementsByClassName(names) { return byClassName(treeOf(this), names); },
+  querySelector(selector) { return queryFirst(treeOf(this), selector, null); },
+  querySelectorAll(selector) { return queryAllStatic(treeOf(this), selector, null); },
+};
 const documentChildren = htmlCollection(() => [documentElement]);
 
 const document = {
@@ -282,8 +297,11 @@ const document = {
     if (node.nodeType === 9) {
       throw new DOMException("Failed to execute 'importNode' on 'Document': The node provided is a document, which may not be imported.", "NotSupportedError");
     }
+    // A parsed XML document's nodes are another kind (dom-parser.js): the copy is of the page's.
+    if (isXMLNode(node)) return importedXMLNode(node, Boolean(deep), this);
     return node.cloneNode(Boolean(deep));
   },
+  ...traversalMembers,
   // Web Animations: the document's running animations -- none, as an element's (element.js).
   getAnimations() { return []; },
 
@@ -300,11 +318,7 @@ const document = {
 
   // Lookups walk the document's tree (query.js) -- <html> and everything under it: what an engine appended to <head> or
   // <body> can be found again, and so can <html>, which style-loader (in Phaser 4's dev build) inserts its styles into.
-  getElementsByTagName(tag) { return byTagName(documentTree, tag); },
-  getElementsByName(name) { return byName(documentTree, name); },
-  getElementsByClassName(names) { return byClassName(documentTree, names); },
-  querySelector(selector) { return queryFirst(documentTree, selector, null); },
-  querySelectorAll(selector) { return queryAllStatic(documentTree, selector, null); },
+  ...lookupMembers,
 
   // `write`, `writeln`, `open`, `close`: markup a script writes while the page loads goes in after it (document-write.js).
   ...documentWriteMembers,
@@ -328,7 +342,7 @@ Object.setPrototypeOf(document, HTMLDocument.prototype);
 // one window and the one document (`new Document()` throws); this is a document of an HTML string's, not a page.
 const own = Symbol("DOMImplementation");
 
-function createInertDocument(title) {
+export function createInertDocument(title) {
   const html = makeElement("html");
   const docHead = makeElement("head");
   const docBody = makeElement("body");
@@ -398,18 +412,16 @@ function createInertDocument(title) {
       if (node.parentNode && typeof node.parentNode.removeChild === "function") node.parentNode.removeChild(node);
       return made(node);
     },
+    ...traversalMembers,
     hasFocus() { return false; },
     contains(node) {
       if (node === null || node === undefined) return false;
       return node === this || html === node || html.contains(node);
     },
     getElementById(id) { return byId(tree, id); },
-    getElementsByTagName(tag) { return byTagName(tree, tag); },
-    getElementsByName(name) { return byName(tree, name); },
-    getElementsByClassName(names) { return byClassName(tree, names); },
-    querySelector(selector) { return queryFirst(tree, selector, null); },
-    querySelectorAll(selector) { return queryAllStatic(tree, selector, null); },
+    ...lookupMembers,
   };
+  trees.set(doc, tree);
   Object.setPrototypeOf(doc, HTMLDocument.prototype);
   // `html` and what it holds are this document's.
   made(html); made(docHead); made(docBody);
@@ -431,10 +443,13 @@ export class DOMImplementation {
     return createInertDocument(title === undefined ? undefined : String(title));
   }
 
-  // The XML documents and doctypes this makes are the DOMParser's business (dom-parser.js), which builds an XML document from
-  // text, and no tree of nodes a script can edit.
-  createDocument() {
-    throw new DOMException("Failed to execute 'createDocument' on 'DOMImplementation': an XML document made from script is not supported here; DOMParser parses one.", "NotSupportedError");
+  // DOM 4.5.1: an XML document (dom-parser.js) with the root element the name says, or none for an empty name. Cesium builds
+  // the KML it exports in one.
+  createDocument(namespace, qualifiedName, doctype = null) {
+    if (arguments.length < 2) {
+      throw new TypeError(`Failed to execute 'createDocument' on 'DOMImplementation': 2 arguments required, but only ${arguments.length} present.`);
+    }
+    return createXMLDocument(namespace, qualifiedName, doctype);
   }
 
   createDocumentType(qualifiedName, publicId, systemId) {
