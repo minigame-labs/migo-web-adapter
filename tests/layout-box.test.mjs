@@ -55,7 +55,7 @@ assert.deepEqual(box({ position: "absolute", left: "0", top: "0", transformOrigi
   transform: "matrix3d(0,1,0,0,-1,0,0,0,0,0,1,0,300,0,0,1)" }, 200, 100), { left: 200, top: 0, width: 100, height: 200 });
 // `translate`, then `rotate`, then `scale`, then `transform`.
 assert.deepEqual(box({ position: "absolute", left: "100px", top: "100px", translate: "10px 20px", rotate: "90deg",
-  scale: "2", transform: "translateX(5px)" }, 100, 50), { left: 110, top: 55, width: 100, height: 200 });
+  scale: "2 1", transform: "translateX(5px)" }, 100, 50), { left: 135, top: 55, width: 50, height: 200 });
 // Any angle: Chromium's [94.19873046875, 78.349365234375, 111.6025390625, 93.30126953125], in single precision.
 near(box({ position: "absolute", left: "100px", top: "100px", transform: "rotate(30deg)" }, 100, 50),
   { left: 94.19873046875, top: 78.349365234375, width: 111.6025390625, height: 93.30126953125 }, "rotate(30deg)");
