@@ -19,6 +19,45 @@ function dimension(value, name) {
   return Math.trunc(number);
 }
 
+// `width` and `height` are `[EnforceRange] unsigned long long` attributes (HTML): a value that is not a finite
+// number, or that is outside 0 to 2^53 - 1 once its fraction is dropped, is a TypeError. A canvas element's are
+// `unsigned long`, which wraps such a value instead. They were the host canvas's, which converts as an element's does,
+// so `canvas.width = -100` set the default size where a browser throws (web-platform-tests'
+// 2d.canvas.host.size.attributes.parse.minus and size.invalid.attributes.idl, offscreen). What passes is handed to
+// the host canvas's own member. They are not enumerable, as a member of the interface is not.
+function enforceRange(value, name) {
+  const number = +value;
+  const message = Number.isFinite(number)
+    ? "Value is outside the 'unsigned long long' value range."
+    : "Value is not a finite number.";
+  const integer = Math.trunc(number);
+  if (!Number.isFinite(number) || integer < 0 || integer > Number.MAX_SAFE_INTEGER) {
+    throw new TypeError(`Failed to set the '${name}' property on 'OffscreenCanvas': ${message}`);
+  }
+  return integer === 0 ? 0 : integer;
+}
+
+function enforceSizeRange(canvas) {
+  for (const name of ["width", "height"]) {
+    let holder = canvas;
+    let descriptor;
+    while (holder !== null && (descriptor = Object.getOwnPropertyDescriptor(holder, name)) === undefined) {
+      holder = Object.getPrototypeOf(holder);
+    }
+    if (descriptor === undefined) continue;
+    // A host canvas's size is an accessor; a plain value (a stand-in's) is kept here.
+    let kept = descriptor.value;
+    const get = descriptor.get || (() => kept);
+    const set = descriptor.set || ((value) => { kept = value; });
+    Object.defineProperty(canvas, name, {
+      configurable: true,
+      enumerable: false,
+      get() { return get.call(this); },
+      set(value) { set.call(this, enforceRange(value, name)); },
+    });
+  }
+}
+
 // A canvas with no pixels is an IndexSizeError (HTML), not an empty image.
 function convertToBlob(options = {}) {
   const type = options && options.type !== undefined ? String(options.type) : "image/png";
@@ -44,6 +83,7 @@ export class OffscreenCanvas {
     const canvas = migo.createCanvas();
     canvas.width = w;
     canvas.height = h;
+    enforceSizeRange(canvas);
     Object.defineProperty(canvas, OFFSCREEN, { value: true });
     // Its WebGL contexts are a page's, as an element's are (webgl-defaults.js).
     installPageWebGLDefaults(canvas);
