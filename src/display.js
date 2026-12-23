@@ -1,7 +1,7 @@
 import { deliverResizeObservations, setRenderingUpdate } from "./resize-observer.js";
 import { updateIntersectionObservations, setIntersectionRenderingUpdate } from "./intersection-observer.js";
 import { reportException } from "./report.js";
-import { boxOf, isCanvas, placementOf } from "./layout.js";
+import { borderBoxesOf, boxOf, isCanvas, placementOf } from "./layout.js";
 import { theScreen } from "./screen.js";
 import { cascadedValue } from "./style-sheets.js";
 import { setHidden } from "./hidden-fields.js";
@@ -149,13 +149,70 @@ function colorsBeneath(canvas, document) {
 
 /// What CSS paints behind everything (Backgrounds 3, "the canvas background"): the root element's background, or --
 /// when it has none -- the body's, propagated to the viewport, over what the browser shows where that is not opaque
-/// (none at all, or a colour with alpha): the colours to fill the screen with, in order.
+/// (none at all, or a colour with alpha): `fills`, the colours to fill the screen with, in order, and `from`, the element
+/// whose background that took, which has none of its own left to paint.
 function viewportFills(ctx, document) {
-  const colour = (element) => element ? paintable(ctx, cascadedValue(element, "backgroundColor")) : null;
-  const background = colour(document.documentElement) || colour(document.body);
-  if (background && background.startsWith("#")) return [background];
+  let from = null;
+  let background = null;
+  for (const element of [document.documentElement, document.body]) {
+    background = element ? backgroundOf(ctx, element) : null;
+    if (background) { from = element; break; }
+  }
+  if (background && background.startsWith("#")) return { fills: [background], from };
   const behind = usedColorScheme(document) === "dark" ? DARK_VIEWPORT : LIGHT_VIEWPORT;
-  return background ? [behind, background] : [behind];
+  return { fills: background ? [behind, background] : [behind], from };
+}
+
+function backgroundOf(ctx, element) {
+  return paintable(ctx, cascadedValue(element, "backgroundColor"));
+}
+
+/// The backgrounds a page paints beneath each of `canvases` (lowest first) and above those before it: for each, the
+/// `colour`, border `box` and `opacity` of every element it is in that no canvas before it is in too, outermost first,
+/// and its own. `from` is the element whose background the viewport took.
+function backgroundsUnder(ctx, canvases, from, innerWidth, innerHeight) {
+  const painted = new Set([from]);
+  return canvases.map((canvas) => {
+    const backgrounds = [];
+    for (const box of borderBoxesOf(canvas, innerWidth, innerHeight)) {
+      if (painted.has(box.element)) continue;
+      painted.add(box.element);
+      const colour = backgroundOf(ctx, box.element);
+      if (colour && box.width > 0 && box.height > 0) {
+        backgrounds.push({ colour, box, opacity: box.element === canvas ? opacityOf(canvas) : 1 });
+      }
+    }
+    return backgrounds;
+  });
+}
+
+const overlap = (a, b) => a.left < b.left + b.width && b.left < a.left + a.width
+  && a.top < b.top + b.height && b.top < a.top + a.height;
+
+// Set the context to draw a box's own coordinates, 0, 0 its top left corner, where its transforms put it.
+function throughCorners(ctx, box, sx, sy) {
+  const { x0, y0, x1, y1, x2, y2 } = box.corners;
+  const w = box.contentWidth;
+  const h = box.contentHeight;
+  ctx.setTransform(sx * (x1 - x0) / w, sy * (y1 - y0) / w, sx * (x2 - x0) / h, sy * (y2 - y0) / h, sx * x0, sy * y0);
+}
+
+// Paint `backgrounds`, an upright one's edges on whole pixels, as a browser snaps them.
+function paintBackgrounds(ctx, backgrounds, sx, sy) {
+  for (const { colour, box, opacity } of backgrounds) {
+    ctx.globalAlpha = opacity;
+    ctx.fillStyle = colour;
+    if (box.upright) {
+      const left = Math.round(box.left * sx);
+      const top = Math.round(box.top * sy);
+      ctx.fillRect(left, top, Math.round((box.left + box.width) * sx) - left, Math.round((box.top + box.height) * sy) - top);
+    } else if (box.contentWidth > 0 && box.contentHeight > 0) {
+      throughCorners(ctx, box, sx, sy);
+      ctx.fillRect(0, 0, box.contentWidth, box.contentHeight);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+    }
+  }
+  ctx.globalAlpha = 1;
 }
 
 // CSS `image-rendering`: whether a canvas drawn larger than its pixels is smoothed, or scaled by the nearest pixel
@@ -294,11 +351,20 @@ export function installDisplay(win, document) {
     // canvas back after a composite). Without layers, they are drawn into the screen, below -- and so is a page whose
     // canvas a transform turns, skews or mirrors, which a layer, a box, cannot show: LayaAir turns its stage a quarter
     // turn by its canvas's `transform: matrix(0, 1, -1, 0, ...)` for a landscape game on a portrait screen, and it was
-    // presented as the box that matrix's zeros made, nothing.
-    if (shown.every((canvas) => typeof canvas._presentAsLayer === "function")
-      && shown.every((canvas) => placementOf(canvas, innerWidth, innerHeight).upright)) {
-      const fills = viewportFills(ctx, document);
-      const painted = `${fills.join(" ")} ${screen.width}x${screen.height}`;
+    // presented as the box that matrix's zeros made, nothing. So is one where the background of a canvas, or of what it
+    // is in, covers a canvas below it, which the screen, beneath them all, cannot show.
+    const canvases = shown.filter((canvas) => canvas.width > 0 && canvas.height > 0);
+    const places = canvases.map((canvas) => placementOf(canvas, innerWidth, innerHeight));
+    const { fills, from } = viewportFills(ctx, document);
+    const backgrounds = backgroundsUnder(ctx, canvases, from, innerWidth, innerHeight);
+    const sx = screen.width / innerWidth;
+    const sy = screen.height / innerHeight;
+    if (canvases.every((canvas) => typeof canvas._presentAsLayer === "function")
+      && places.every((place) => place.upright)
+      && !backgrounds.some((own, i) => own.some(({ box }) => places.slice(0, i).some((place) => overlap(box, place))))) {
+      const under = backgrounds.flat();
+      const painted = JSON.stringify([fills, screen.width, screen.height, innerWidth, innerHeight,
+        under.map(({ colour, box, opacity }) => [colour, opacity, box.corners])]);
       if (painted !== screenPainted) {
         screenPainted = painted;
         ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -309,26 +375,26 @@ export function installDisplay(win, document) {
           ctx.fillStyle = fill;
           ctx.fillRect(0, 0, screen.width, screen.height);
         }
+        paintBackgrounds(ctx, under, sx, sy);
       }
-      presentLayers(shown.filter((canvas) => canvas.width > 0 && canvas.height > 0), screen, false);
+      presentLayers(canvases, screen, false);
       return;
     }
     presentLayers([], screen, false);
     screenPainted = null;
-    const sx = screen.width / innerWidth;
-    const sy = screen.height / innerHeight;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = "source-over";
     ctx.globalAlpha = 1;
     ctx.imageSmoothingEnabled = true;
     ctx.clearRect(0, 0, screen.width, screen.height);
-    for (const fill of viewportFills(ctx, document)) {
+    for (const fill of fills) {
       ctx.fillStyle = fill;
       ctx.fillRect(0, 0, screen.width, screen.height);
     }
-    for (const canvas of shown) {
-      if (canvas.width === 0 || canvas.height === 0) continue;
-      const place = placementOf(canvas, innerWidth, innerHeight);
+    for (let i = 0; i < canvases.length; i++) {
+      const canvas = canvases[i];
+      const place = places[i];
+      paintBackgrounds(ctx, backgrounds[i], sx, sy);
       if (!(place.width > 0 && place.height > 0)) continue;
       ctx.globalAlpha = opacityOf(canvas);
       ctx.imageSmoothingEnabled = smoothOf(canvas);
@@ -337,11 +403,10 @@ export function installDisplay(win, document) {
         continue;
       }
       // Its content box, through the matrix that puts its corners where the transforms put them.
-      const { x0, y0, x1, y1, x2, y2 } = place.corners;
       const w = place.contentWidth;
       const h = place.contentHeight;
       if (!(w > 0 && h > 0)) continue;
-      ctx.setTransform(sx * (x1 - x0) / w, sy * (y1 - y0) / w, sx * (x2 - x0) / h, sy * (y2 - y0) / h, sx * x0, sy * y0);
+      throughCorners(ctx, place, sx, sy);
       ctx.drawImage(canvas, 0, 0, canvas.width, canvas.height, 0, 0, w, h);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
     }

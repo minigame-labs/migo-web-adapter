@@ -943,25 +943,39 @@ function layOut(chain, view) {
   const ownWidth = Math.max(0, r.w - edges.h);
   const ownHeight = Math.max(0, r.h - edges.v);
   // Top left, top right, bottom left, bottom right.
-  let corners = [[left, top], [left + ownWidth, top], [left, top + ownHeight], [left + ownWidth, top + ownHeight]];
+  const cornersOf = (x, y, w, h) => [[x, y], [x + w, y], [x, y + h], [x + w, y + h]];
+  let corners = cornersOf(left, top, ownWidth, ownHeight);
+  // Each element's border box, carried through its own transform and its ancestors' the same way: what its background
+  // covers.
+  const borders = chain.map((_, i) => cornersOf(X[i], Y[i], results[i].w, results[i].h));
   for (let i = last; i >= 0; i--) {
     const m = transformOf(chain[i], results[i].w, results[i].h, view);
     if (!m) continue;
     const [ox, oy] = originOf(chain[i], results[i].w, results[i].h, view);
     const cx = X[i] + ox;
     const cy = Y[i] + oy;
-    corners = corners.map(([px, py]) => [cx + m.a * (px - cx) + m.c * (py - cy) + m.e, cy + m.b * (px - cx) + m.d * (py - cy) + m.f]);
+    const through = ([px, py]) => [cx + m.a * (px - cx) + m.c * (py - cy) + m.e, cy + m.b * (px - cx) + m.d * (py - cy) + m.f];
+    corners = corners.map(through);
+    for (let j = i; j <= last; j++) borders[j] = borders[j].map(through);
   }
+  return {
+    ...placed(corners, ownWidth, ownHeight),
+    borderBoxes: borders.map((own, i) => ({ element: chain[i].element, ...placed(own, results[i].w, results[i].h) })),
+  };
+}
+
+/// A box of `width` x `height` whose corners -- top left, top right, bottom left, bottom right -- are drawn at `corners`.
+function placed(corners, width, height) {
   const xs = corners.map((c) => c[0]);
   const ys = corners.map((c) => c[1]);
-  const boxLeft = Math.min(...xs);
-  const boxTop = Math.min(...ys);
+  const left = Math.min(...xs);
+  const top = Math.min(...ys);
   const [[x0, y0], [x1, y1], [x2, y2]] = corners;
   return {
-    left: boxLeft, top: boxTop, width: Math.max(...xs) - boxLeft, height: Math.max(...ys) - boxTop,
+    left, top, width: Math.max(...xs) - left, height: Math.max(...ys) - top,
     // Drawn into its box as it stands: neither turned, skewed nor mirrored.
     upright: y1 === y0 && x2 === x0 && x1 >= x0 && y2 >= y0,
-    corners: { x0, y0, x1, y1, x2, y2 }, contentWidth: ownWidth, contentHeight: ownHeight,
+    corners: { x0, y0, x1, y1, x2, y2 }, contentWidth: width, contentHeight: height,
   };
 }
 
@@ -1115,6 +1129,12 @@ export function placementOf(canvas, innerWidth, innerHeight) {
     left: box.left, top: box.top, width: box.width, height: box.height, upright: box.upright,
     corners: box.corners ? { ...box.corners } : null, contentWidth: box.contentWidth ?? 0, contentHeight: box.contentHeight ?? 0,
   };
+}
+
+/// The border boxes of the elements `canvas` is in, from the root down, and its own last: `element` and, as
+/// `placementOf` gives them, where it is drawn. An element that makes no box (`display: contents`) is left out.
+export function borderBoxesOf(canvas, innerWidth, innerHeight) {
+  return laidOut(canvas, innerWidth, innerHeight).borderBoxes || [];
 }
 
 function laidOut(canvas, innerWidth, innerHeight) {
