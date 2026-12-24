@@ -17,7 +17,7 @@ globalThis.migo = {
 class AudioNode {
   constructor(context) { this.context = context; this.connections = []; }
   connect(destination) { this.connections.push(destination); return destination; }
-  disconnect() {}
+  disconnect(destination) { this.connections = destination instanceof AudioNode ? this.connections.filter((c) => c !== destination) : []; }
 }
 class ScriptProcessorNode extends AudioNode {
   constructor(context, bufferSize, inputs, outputs) {
@@ -39,6 +39,11 @@ class Buffer {
 class BaseAudioContext {
   constructor() { this.sampleRate = 48000; this.destination = new AudioNode(this); }
   createScriptProcessor(bufferSize, inputs, outputs) { return new ScriptProcessorNode(this, bufferSize, inputs, outputs); }
+  _createScriptProcessorWithBuses(bufferSize, inputs, channelsIn, outputs, channelsOut) {
+    const node = new ScriptProcessorNode(this, bufferSize, inputs * channelsIn, outputs * channelsOut);
+    node.buses = [inputs, channelsIn, outputs, channelsOut];
+    return node;
+  }
   createGain() { return new GainNode(this); }
 }
 class AudioContext extends BaseAudioContext {}
@@ -143,12 +148,54 @@ console.error = originalError;
 assert.equal(reported, "processorerror");
 
 // 7. What this cannot be is refused, not half-done.
-assert.throws(() => new AudioWorkletNode(ctx, "tone", { numberOfOutputs: 2 }), { name: "NotSupportedError" });
+const { _createScriptProcessorWithBuses } = BaseAudioContext.prototype;
+delete BaseAudioContext.prototype._createScriptProcessorWithBuses;
+assert.throws(() => new AudioWorkletNode(ctx, "tone", { numberOfOutputs: 2 }), { name: "NotSupportedError" }, "a runtime that has one of each");
+BaseAudioContext.prototype._createScriptProcessorWithBuses = _createScriptProcessorWithBuses;
+assert.throws(() => new AudioWorkletNode(ctx, "tone", { numberOfOutputs: 2, outputChannelCount: [2] }), { name: "IndexSizeError" }, "a count for each output");
 assert.throws(() => new AudioWorkletNode(ctx, "tone", { numberOfInputs: 0, numberOfOutputs: 0 }), { name: "NotSupportedError" });
 files.set("worklets/dup.js", 'registerProcessor("tone", class extends AudioWorkletProcessor {})');
 await assert.rejects(ctx.audioWorklet.addModule("worklets/dup.js"), { name: "NotSupportedError" }, "a name is registered once");
 
-// 8. Installing twice changes nothing; a runtime without ScriptProcessorNode gets no worklet.
+// 8. Several inputs and outputs, as GameMaker's audio bus has them: each input's channels, none for one nothing is
+// connected into, and each output's, from one block.
+files.set("worklets/bus.js", `
+  registerProcessor("bus", class extends AudioWorkletProcessor {
+    constructor(options) { super(); globalThis.__busOptions = options; }
+    process(inputs, outputs) {
+      globalThis.__busShape = [inputs.map((i) => i.length), outputs.map((o) => o.length)];
+      if (inputs[1].length) outputs[0].forEach((channel, c) => channel.set(inputs[1][c]));
+      outputs[1][0].fill(0.5);
+      return true;
+    }
+  });
+`);
+await ctx.audioWorklet.addModule("worklets/bus.js");
+const bus = new AudioWorkletNode(ctx, "bus", { numberOfInputs: 2, numberOfOutputs: 2, outputChannelCount: [2, 1], channelCount: 2 });
+assert.deepEqual(bus.buses, [2, 2, 2, 2]);
+assert.equal(bus.bufferSize, 1024, "longer than a frame");
+assert.deepEqual(globalThis.__busOptions.outputChannelCount, [2, 1]);
+block(bus, 0);
+assert.deepEqual(globalThis.__busShape, [[0, 0], [2, 1]], "nothing connected yet");
+source.connect(bus, 0, 1);
+const mixed = block(bus, 0, (c, i) => c * 1000 + i);
+assert.deepEqual(globalThis.__busShape, [[0, 2], [2, 1]], "the second input alone");
+assert.equal(mixed.channels[0][300], 2300, "the second input's left channel is the block's third");
+assert.equal(mixed.channels[1][300], 3300);
+assert.ok(mixed.channels[2].every((s) => s === 0.5) && mixed.channels[3].every((s) => s === 0.5), "a mono output is on its whole bus");
+const single = new AudioWorkletNode(ctx, "tone", { numberOfInputs: 2 });
+assert.equal(single.buses[3], 2, "one output takes as many channels as an input has");
+
+// disconnect() takes content's connections, not the path that keeps the node processed.
+const listener = new AudioNode(ctx);
+bus.connect(listener);
+bus.disconnect();
+assert.deepEqual(bus.connections.map((c) => c instanceof GainNode && c.gain.value), [0]);
+bus.connect(listener);
+bus.disconnect(listener);
+assert.equal(bus.connections.length, 1);
+
+// 9. Installing twice changes nothing; a runtime without ScriptProcessorNode gets no worklet.
 assert.deepEqual(installAudioWorklet(fake), {});
 assert.deepEqual(installAudioWorklet({ AudioContext: class {} }), {});
 

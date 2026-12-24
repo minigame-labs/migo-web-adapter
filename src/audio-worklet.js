@@ -9,6 +9,10 @@
 // addModule, registerProcessor, AudioWorkletProcessor and its port, AudioWorkletNode with its port and parameters. What
 // it costs is the ScriptProcessorNode's latency (two blocks of BLOCK frames) and that a processor shares the game's
 // thread, which is where a single-threaded web export's audio is mixed anyway.
+//
+// A node of several inputs or outputs runs on a script processor of as many, which the runtime makes for it
+// (`_createScriptProcessorWithBuses`): GameMaker's audio bus is two such nodes, one's two outputs the other's two inputs,
+// and with them refused no sound of a game reached the speakers.
 
 import { readScript } from "./worker.js";
 import DOMException from "./dom-exception.js";
@@ -17,6 +21,10 @@ const QUANTUM = 128;
 // Frames per ScriptProcessorNode block: four quanta. Smaller than a game's own output buffer (Godot's is about 1024
 // frames), so a block never asks for more than the processor has been given; ~21 ms of latency at 48 kHz.
 const BLOCK = 512;
+// And for a node of several inputs or outputs, which is a mixer the game's sound goes through as it plays, with nothing
+// queued behind it: a block that comes back late is silence. The game's thread can be a whole frame from the next one,
+// 16.7 ms at 60 frames a second, and a block of 512 leaves 10.7.
+const BUS_BLOCK = 1024;
 
 // --- MessagePort, in-thread -------------------------------------------------------------------------------------------
 
@@ -227,26 +235,36 @@ function workletOf(context) {
 // --- AudioWorkletNode -----------------------------------------------------------------------------------------------
 
 const nodeState = new WeakMap();
-// The worklet nodes something is connected into: only those hand their processor an input with channels, as a node
-// with nothing connected gets an input of none.
-const fed = new WeakSet();
 
 function runBlock(node, event) {
   const state = nodeState.get(node);
   if (!state || !state.active) return;
+  processBlock(node, state, event);
+  // An output of fewer channels than the widest: a mono one is heard on every channel of its bus.
+  state.outputChannels.forEach((count, o) => {
+    if (count !== 1) return;
+    const first = o * state.outputStride;
+    const mono = event.outputBuffer.getChannelData(first);
+    for (let c = 1; c < state.outputStride; c++) event.outputBuffer.getChannelData(first + c).set(mono);
+  });
+}
+
+function processBlock(node, state, event) {
   const { worklet, processor, parameters, inputChannels, outputChannels } = state;
   const scope = worklet._scope;
   const rate = scope.sampleRate;
-  const inputData = [];
-  for (let c = 0; c < inputChannels; c++) inputData.push(event.inputBuffer.getChannelData(c));
-  const outputData = [];
-  for (let c = 0; c < outputChannels; c++) outputData.push(event.outputBuffer.getChannelData(c));
+  const channelsOf = (buffer, count, first) => Array.from({ length: count }, (_, c) => buffer.getChannelData(first + c));
+  const inputData = Array.from({ length: state.numberOfInputs }, (_, i) => (
+    // An input nothing was connected into has no channels.
+    state.fed[i] ? channelsOf(event.inputBuffer, inputChannels, i * inputChannels) : []));
+  const outputData = outputChannels.map((count, o) => channelsOf(event.outputBuffer, count, o * state.outputStride));
   const values = {};
   for (let at = 0; at + QUANTUM <= event.outputBuffer.length; at += QUANTUM) {
     scope.currentTime = event.playbackTime + at / rate;
     scope.currentFrame = Math.round(scope.currentTime * rate);
-    const inputs = state.numberOfInputs === 0 ? [] : [fed.has(node) ? inputData.map((d) => d.subarray(at, at + QUANTUM)) : []];
-    const outputs = state.numberOfOutputs === 0 ? [] : [outputData.map((d) => d.subarray(at, at + QUANTUM))];
+    const quantum = (bus) => bus.map((channel) => channel.subarray(at, at + QUANTUM));
+    const inputs = inputData.map(quantum);
+    const outputs = outputData.map(quantum);
     for (const [name, param] of parameters) {
       const block = values[name] || (values[name] = new Float32Array(1));
       block[0] = param._at(scope.currentTime);
@@ -296,11 +314,20 @@ export function installAudioWorklet(global) {
   if (AudioNode && typeof AudioNode.prototype.connect === "function" && !AudioNode.prototype.connect._migoWorkletAware) {
     const connect = AudioNode.prototype.connect;
     const wrapped = function (destination, ...rest) {
-      if (destination && nodeState.has(destination)) fed.add(destination);
-      return connect.call(this, destination, ...rest);
+      const connected = connect.call(this, destination, ...rest);
+      const state = nodeState.get(destination);
+      if (state) state.fed[rest[1] >>> 0] = true;
+      return connected;
     };
     wrapped._migoWorkletAware = true;
     AudioNode.prototype.connect = wrapped;
+    // The path that keeps a worklet node processed is not one of content's connections: disconnect() leaves it.
+    const disconnect = AudioNode.prototype.disconnect;
+    AudioNode.prototype.disconnect = function (...args) {
+      disconnect.apply(this, args);
+      const state = nodeState.get(this);
+      if (state && (args.length === 0 || typeof args[0] === "number")) connect.call(this, state.keepAlive);
+    };
   }
 
   function AudioWorkletNode(context, name, options = {}) {
@@ -310,18 +337,29 @@ export function installAudioWorklet(global) {
     if (!definition) throw new DOMException(`no processor "${name}" is registered: addModule first`, "InvalidStateError");
     const numberOfInputs = options.numberOfInputs ?? 1;
     const numberOfOutputs = options.numberOfOutputs ?? 1;
-    if (numberOfInputs > 1 || numberOfOutputs > 1) {
-      throw new DOMException("an AudioWorkletNode here has at most one input and one output", "NotSupportedError");
-    }
     if (numberOfInputs === 0 && numberOfOutputs === 0) {
       throw new DOMException("an AudioWorkletNode needs an input or an output", "NotSupportedError");
     }
+    const several = numberOfInputs > 1 || numberOfOutputs > 1;
+    if (several && typeof context._createScriptProcessorWithBuses !== "function") {
+      throw new DOMException("an AudioWorkletNode has at most one input and one output in this runtime", "NotSupportedError");
+    }
     const inputChannels = numberOfInputs === 0 ? 0 : (options.channelCount ?? 2);
-    const outputChannels = numberOfOutputs === 0
-      ? 0
-      : (Array.isArray(options.outputChannelCount) && options.outputChannelCount.length > 0 ? options.outputChannelCount[0] : inputChannels || 1);
+    const given = options.outputChannelCount;
+    if (given !== undefined && given.length !== numberOfOutputs) {
+      throw new DOMException(
+        `Failed to construct 'AudioWorkletNode': Length of specified "outputChannelCount" (${given.length}) does not match the given number of outputs (${numberOfOutputs}).`,
+        "IndexSizeError");
+    }
+    const outputChannels = given !== undefined
+      ? Array.from(given, Number)
+      : Array(numberOfOutputs).fill(numberOfOutputs === 1 ? inputChannels || 1 : 1);
+    // Each output's channels are at a multiple of the widest one's.
+    const outputStride = Math.max(0, ...outputChannels);
 
-    const node = context.createScriptProcessor(BLOCK, inputChannels, outputChannels);
+    const node = several
+      ? context._createScriptProcessorWithBuses(BUS_BLOCK, Math.max(1, numberOfInputs), inputChannels || 1, Math.max(1, numberOfOutputs), outputStride || 1)
+      : context.createScriptProcessor(BLOCK, inputChannels, outputStride);
     Object.setPrototypeOf(node, new.target.prototype);
 
     const [nodePort, processorPort] = portPair();
@@ -336,24 +374,25 @@ export function installAudioWorklet(global) {
       processor = new definition.processor({
         numberOfInputs,
         numberOfOutputs,
-        outputChannelCount: [outputChannels],
+        outputChannelCount: outputChannels.slice(),
         parameterData: initial,
         processorOptions: cloneMessage(options.processorOptions),
       });
     } finally {
       constructingPort = null;
     }
-    nodeState.set(node, {
-      worklet, processor, parameters, inputChannels, outputChannels, numberOfInputs, numberOfOutputs,
-      port: nodePort, active: true, onprocessorerror: null,
-    });
-    node.addEventListener("audioprocess", (event) => runBlock(node, event));
     // An AudioWorkletNode is processed whether or not anything downstream reads it (a node that only reports, like
     // Godot's position processor, is connected to nothing): a silent path to the destination keeps it in the graph.
     const keepAlive = context.createGain();
     keepAlive.gain.value = 0;
-    ScriptProcessorNode.prototype.connect.call(node, keepAlive);
     keepAlive.connect(context.destination);
+    ScriptProcessorNode.prototype.connect.call(node, keepAlive);
+    nodeState.set(node, {
+      worklet, processor, parameters, inputChannels, outputChannels, outputStride, numberOfInputs, numberOfOutputs,
+      fed: Array(numberOfInputs).fill(false),
+      keepAlive, port: nodePort, active: true, onprocessorerror: null,
+    });
+    node.addEventListener("audioprocess", (event) => runBlock(node, event));
     return node;
   }
   AudioWorkletNode.prototype = Object.create(ScriptProcessorNode.prototype, {
