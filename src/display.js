@@ -8,6 +8,7 @@ import { reportException } from "./report.js";
 import { borderBoxesOf, boxOf, isCanvas, placementOf, screenPlacement } from "./layout.js";
 import { theScreen } from "./screen.js";
 import Canvas from "./canvas.js";
+import { backgroundImages, onBackgroundImage, paintImages } from "./css-background.js";
 import { cascadedValue, cascadeVersion, withCascadePass } from "./style-sheets.js";
 import { setHidden } from "./hidden-fields.js";
 import { runClassicScript } from "./element.js";
@@ -206,18 +207,20 @@ function colorsAround(canvas, document, innerWidth, innerHeight) {
 
 /// What CSS paints behind everything (Backgrounds 3, "the canvas background"): the root element's background, or --
 /// when it has none -- the body's, propagated to the viewport, over what the browser shows where that is not opaque
-/// (none at all, or a colour with alpha): `fills`, the colours to fill the screen with, in order, and `from`, the element
-/// whose background that took, which has none of its own left to paint.
+/// (none at all, or a colour with alpha): `fills`, the colours to fill the screen with, in order, the `images` to paint over
+/// them, or null, and `from`, the element whose background that took, which has none of its own left to paint.
 function viewportFills(ctx, document) {
   let from = null;
   let background = null;
+  let images = null;
   for (const element of [document.documentElement, document.body]) {
     background = element ? backgroundOf(ctx, element) : null;
-    if (background) { from = element; break; }
+    images = element ? backgroundImages(element) : null;
+    if (background || images) { from = element; break; }
   }
-  if (background && background.startsWith("#")) return { fills: [background], from };
+  if (background && background.startsWith("#")) return { fills: [background], images, from };
   const behind = usedColorScheme(document) === "dark" ? DARK_VIEWPORT : LIGHT_VIEWPORT;
-  return { fills: background ? [behind, background] : [behind], from };
+  return { fills: background ? [behind, background] : [behind], images, from };
 }
 
 function backgroundOf(ctx, element) {
@@ -225,8 +228,8 @@ function backgroundOf(ctx, element) {
 }
 
 /// The backgrounds a page paints beneath each of `canvases` (lowest first) and above those before it: for each, the
-/// `colour`, border `box` and `opacity` of every element it is in that no canvas before it is in too, outermost first,
-/// and its own. `from` is the element whose background the viewport took.
+/// `colour` and `images`, border `box` and `opacity` of every element it is in that no canvas before it is in too, outermost
+/// first, and its own. `from` is the element whose background the viewport took.
 function backgroundsUnder(ctx, canvases, from, innerWidth, innerHeight) {
   const painted = new Set([from]);
   return canvases.map((canvas) => {
@@ -235,13 +238,20 @@ function backgroundsUnder(ctx, canvases, from, innerWidth, innerHeight) {
       if (painted.has(box.element)) continue;
       painted.add(box.element);
       const colour = backgroundOf(ctx, box.element);
-      if (colour && box.width > 0 && box.height > 0) {
-        backgrounds.push({ colour, box, opacity: opacityOf(box.element) });
+      const images = backgroundImages(box.element);
+      if ((colour || images) && box.width > 0 && box.height > 0) {
+        backgrounds.push({ colour, images, box, opacity: opacityOf(box.element) });
       }
     }
     return backgrounds;
   });
 }
+
+// What tells one painting of the page's backgrounds from another.
+const paintedAs = (viewport, backgrounds, root, ...sizes) => JSON.stringify([viewport.fills, imagesKey(viewport.images), viewport.images && root?.corners, sizes,
+  backgrounds.map(({ colour, images, box, opacity }) => [colour, imagesKey(images), opacity, box.corners])]);
+// Whether a colour as the cascade gives it paints anything.
+const isPainted = (value) => typeof value === "string" && value.trim() !== "" && !/^(?:transparent|initial|none)$/i.test(value.trim());
 
 const overlap = (a, b) => a.left < b.left + b.width && b.left < a.left + a.width
   && a.top < b.top + b.height && b.top < a.top + a.height;
@@ -256,21 +266,76 @@ function throughCorners(ctx, box, sx, sy) {
 
 // Paint `backgrounds`, an upright one's edges on whole pixels, as a browser snaps them.
 function paintBackgrounds(ctx, backgrounds, sx, sy) {
-  for (const { colour, box, opacity } of backgrounds) {
+  for (const { colour, images, box, opacity } of backgrounds) {
     ctx.globalAlpha = opacity;
-    ctx.fillStyle = colour;
-    if (box.upright) {
-      const left = Math.round(box.left * sx);
-      const top = Math.round(box.top * sy);
-      ctx.fillRect(left, top, Math.round((box.left + box.width) * sx) - left, Math.round((box.top + box.height) * sy) - top);
-    } else if (box.contentWidth > 0 && box.contentHeight > 0) {
-      throughCorners(ctx, box, sx, sy);
-      ctx.fillRect(0, 0, box.contentWidth, box.contentHeight);
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-    }
+    // The colour goes as far as the lowest image does.
+    paintColour(ctx, colour, images ? clippedBox(box, images.colourClip) : box, sx, sy);
+    if (images) paintBoxImages(ctx, images, box, sx, sy);
   }
   ctx.globalAlpha = 1;
 }
+
+// `box`, a border box, without its border or its padding too, where `clip` says a background stops there.
+function clippedBox(box, clip) {
+  if (clip !== "padding-box" && clip !== "content-box") return box;
+  const cut = (side) => box.border[side] + (clip === "content-box" ? box.padding[side] : 0);
+  const [w, h] = [box.contentWidth, box.contentHeight];
+  const [left, top, right, bottom] = [cut("left"), cut("top"), w - cut("right"), h - cut("bottom")];
+  const { x0, y0, x1, y1, x2, y2 } = box.corners;
+  const at = (x, y) => [x0 + ((x1 - x0) * x) / w + ((x2 - x0) * y) / h, y0 + ((y1 - y0) * x) / w + ((y2 - y0) * y) / h];
+  const [a, b, c] = [at(left, top), at(right, top), at(left, bottom)];
+  return { ...box, left: a[0], top: a[1], width: b[0] - a[0], height: c[1] - a[1], contentWidth: right - left, contentHeight: bottom - top,
+    corners: { x0: a[0], y0: a[1], x1: b[0], y1: b[1], x2: c[0], y2: c[1] } };
+}
+
+function paintColour(ctx, colour, box, sx, sy) {
+  if (!colour) return;
+  ctx.fillStyle = colour;
+  if (box.upright) {
+    const left = Math.round(box.left * sx);
+    const top = Math.round(box.top * sy);
+    ctx.fillRect(left, top, Math.round((box.left + box.width) * sx) - left, Math.round((box.top + box.height) * sy) - top);
+  } else if (box.contentWidth > 0 && box.contentHeight > 0) {
+    throughCorners(ctx, box, sx, sy);
+    ctx.fillRect(0, 0, box.contentWidth, box.contentHeight);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  }
+}
+
+const makeTile = (width, height) => {
+  const tile = new Canvas();
+  tile.width = width;
+  tile.height = height;
+  return tile;
+};
+const edgesBy = (edges, zoom) => (zoom === 1 ? edges : { left: edges.left / zoom, top: edges.top / zoom, right: edges.right / zoom, bottom: edges.bottom / zoom });
+// The images of an element whose border box is `box`: an upright one's in the screen's own pixels, any other's through its
+// transforms, in its own px. `canvas` is as `paintImages` has it.
+function paintBoxImages(ctx, images, box, sx, sy, canvas = null) {
+  const { zoom } = box;
+  const [w, h] = [box.contentWidth, box.contentHeight];
+  if (!(w > 0 && h > 0)) return;
+  const inside = { border: edgesBy(box.border, zoom), padding: edgesBy(box.padding, zoom), canvas, makeCanvas: makeTile };
+  if (box.upright) {
+    const [left, top] = [Math.round(box.left * sx), Math.round(box.top * sy)];
+    const drawn = { left, top, width: Math.round((box.left + box.width) * sx) - left, height: Math.round((box.top + box.height) * sy) - top };
+    paintImages(ctx, images, drawn, (box.width * sx * zoom) / w, (box.height * sy * zoom) / h, inside);
+    return;
+  }
+  throughCorners(ctx, box, sx, sy);
+  paintImages(ctx, images, { left: 0, top: 0, width: w, height: h }, zoom, zoom, inside);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+}
+/// Paint what is behind everything: the colours, and the images by the root's box -- `root`, its border box as one of the
+/// canvases has it -- over all of the window (Backgrounds 3, 2.11.2).
+function paintViewport(ctx, { fills, images }, root, width, height, sx, sy) {
+  for (const fill of fills) {
+    ctx.fillStyle = fill;
+    ctx.fillRect(0, 0, width, height);
+  }
+  if (images && root) paintBoxImages(ctx, images, { ...root, upright: true }, sx, sy, { left: 0, top: 0, width, height });
+}
+const imagesKey = (images) => (images ? images.key : null);
 
 // CSS `image-rendering`: whether a canvas drawn larger than its pixels is smoothed, or scaled by the nearest pixel
 // (`pixelated`, `crisp-edges` and their older names) -- how a pixel-art game keeps its pixels square.
@@ -319,6 +384,10 @@ export function installDisplay(win, document) {
   let backdropGiven = "";
   // And as the screen's box (`giveBox`): at first none.
   let boxGiven = "";
+  // This adapter's own canvas under the screen's frame, over the whole window, where what the page paints there is more than
+  // one colour beneath the screen and one around it (`clothOf`), and what it was last painted with.
+  let cloth = null;
+  let clothPainted = null;
   // What the screen was last painted with while the document's canvases are its layers: its background and size.
   let screenPainted = null;
   // This adapter's own canvas over the whole window, painted in place of the screen while the page holds the screen.
@@ -384,7 +453,7 @@ export function installDisplay(win, document) {
       for (let order = 0; order < below.length; order++) {
         const canvas = below[order];
         if (typeof canvas._presentUnderFrame !== "function") continue;
-        const box = boxOf(canvas, innerWidth, innerHeight);
+        const box = canvas === cloth ? { left: 0, top: 0, width: innerWidth, height: innerHeight } : boxOf(canvas, innerWidth, innerHeight);
         canvas._presentUnderFrame(order, (box.left - frame.left) * sx, (box.top - frame.top) * sy, box.width * sx,
           box.height * sy, opacityOf(canvas), smoothOf(canvas));
         now.add(canvas);
@@ -440,6 +509,39 @@ export function installDisplay(win, document) {
     screen._presentInBox(...given);
   };
 
+  // The canvas with what the page paints behind the screen while it is a canvas in the document, or null where the colours
+  // beneath it and around it say it all: a background with an image, or a colour that covers a part of the window and more
+  // than the screen. Painted when it changes.
+  const clothOf = (screen) => {
+    const innerWidth = win.innerWidth || screen.width;
+    const innerHeight = win.innerHeight || screen.height;
+    const boxed = screenBox(screen, innerWidth, innerHeight) !== null;
+    const chain = borderBoxesOf(screen, innerWidth, innerHeight);
+    const needed = withCascadePass(() => chain.some((box) => backgroundImages(box.element) !== null
+      || (boxed && box.element !== screen && box.element !== document.documentElement && box.element !== document.body
+        && !coversWindow(box, innerWidth, innerHeight) && isPainted(cascadedValue(box.element, "backgroundColor")))));
+    const hidden = !boxed && screen._context && screen._contextKind !== "2d" && screen._context.getContextAttributes?.()?.alpha === false;
+    if (!needed || hidden) { cloth = null; clothPainted = null; return null; }
+    if (cloth === null) {
+      cloth = new Canvas();
+      if (typeof cloth._presentUnderFrame !== "function" || !cloth.getContext("2d")) { cloth = null; return null; }
+    }
+    const ratio = win.devicePixelRatio || 1;
+    const width = Math.max(1, Math.round(innerWidth * ratio));
+    const height = Math.max(1, Math.round(innerHeight * ratio));
+    const ctx = cloth.getContext("2d");
+    const viewport = withCascadePass(() => viewportFills(ctx, document));
+    const [backgrounds] = withCascadePass(() => backgroundsUnder(ctx, [screen], viewport.from, innerWidth, innerHeight));
+    const painted = paintedAs(viewport, backgrounds, chain[0], width, height, innerWidth, innerHeight);
+    if (painted === clothPainted) return cloth;
+    clothPainted = painted;
+    if (cloth.width !== width) cloth.width = width;
+    if (cloth.height !== height) cloth.height = height;
+    paintViewport(ctx, viewport, chain[0], width, height, width / innerWidth, height / innerHeight);
+    paintBackgrounds(ctx, backgrounds, width / innerWidth, height / innerHeight);
+    return cloth;
+  };
+
   const composite = () => {
     const screen = theScreen();
     if (!screen || !document.documentElement) return;
@@ -448,6 +550,8 @@ export function installDisplay(win, document) {
     compositing = shown.length > 0 && at < 0;
     const above = at < 0 ? [] : shown.slice(at + 1);
     const below = at < 0 ? [] : shown.slice(0, at).filter((canvas) => typeof canvas._presentUnderFrame === "function");
+    const behind = at < 0 ? null : clothOf(screen);
+    if (behind) below.unshift(behind);
     layering = above.length > 0 || below.length > 0;
     checkedAt = Date.now();
     giveBackdrop(screen, at >= 0);
@@ -477,26 +581,23 @@ export function installDisplay(win, document) {
     // is in, covers a canvas below it, which the screen, beneath them all, cannot show.
     const canvases = shown.filter((canvas) => canvas.width > 0 && canvas.height > 0);
     const places = canvases.map((canvas) => placementOf(canvas, innerWidth, innerHeight));
-    const { fills, from } = viewportFills(ctx, document);
-    const backgrounds = backgroundsUnder(ctx, canvases, from, innerWidth, innerHeight);
+    const viewport = withCascadePass(() => viewportFills(ctx, document));
+    const backgrounds = withCascadePass(() => backgroundsUnder(ctx, canvases, viewport.from, innerWidth, innerHeight));
+    const root = viewport.images && borderBoxesOf(canvases[0] ?? shown[0], innerWidth, innerHeight)[0];
     const sx = target.width / innerWidth;
     const sy = target.height / innerHeight;
     if (canvases.every((canvas) => typeof canvas._presentAsLayer === "function")
       && places.every((place) => place.upright)
       && !backgrounds.some((own, i) => own.some(({ box }) => places.slice(0, i).some((place) => overlap(box, place))))) {
       const under = backgrounds.flat();
-      const painted = JSON.stringify([fills, target.width, target.height, innerWidth, innerHeight,
-        under.map(({ colour, box, opacity }) => [colour, opacity, box.corners])]);
+      const painted = paintedAs(viewport, under, root, target.width, target.height, innerWidth, innerHeight);
       if (painted !== screenPainted) {
         screenPainted = painted;
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.globalCompositeOperation = "source-over";
         ctx.globalAlpha = 1;
         ctx.clearRect(0, 0, target.width, target.height);
-        for (const fill of fills) {
-          ctx.fillStyle = fill;
-          ctx.fillRect(0, 0, target.width, target.height);
-        }
+        paintViewport(ctx, viewport, root, target.width, target.height, sx, sy);
         paintBackgrounds(ctx, under, sx, sy);
       }
       presentLayers([...beneath, ...canvases], screen, false);
@@ -509,10 +610,7 @@ export function installDisplay(win, document) {
     ctx.globalAlpha = 1;
     ctx.imageSmoothingEnabled = true;
     ctx.clearRect(0, 0, target.width, target.height);
-    for (const fill of fills) {
-      ctx.fillStyle = fill;
-      ctx.fillRect(0, 0, target.width, target.height);
-    }
+    paintViewport(ctx, viewport, root, target.width, target.height, sx, sy);
     for (let i = 0; i < canvases.length; i++) {
       const canvas = canvases[i];
       const place = places[i];
@@ -595,6 +693,7 @@ export function installDisplay(win, document) {
   setStyleWake(requestRenderingUpdate);
   setRenderingUpdate(requestRenderingUpdate);
   setIntersectionRenderingUpdate(requestRenderingUpdate);
+  onBackgroundImage(requestRenderingUpdate);
 
   // The look is also where a page whose screen is its only canvas and that never asks for a frame has the colours
   // beneath the screen given: the record goes with what the task drew.
@@ -604,7 +703,7 @@ export function installDisplay(win, document) {
       const shown = screen && document.documentElement ? shownCanvases(document.documentElement) : [];
       const at = shown.indexOf(screen);
       compositing = shown.length > 0 && at < 0;
-      layering = at >= 0 && (at < shown.length - 1
+      layering = at >= 0 && (at < shown.length - 1 || cloth !== null || clothOf(screen) !== null
         || shown.slice(0, at).some((canvas) => typeof canvas._presentUnderFrame === "function"));
       checkedAt = Date.now();
       if (screen) {

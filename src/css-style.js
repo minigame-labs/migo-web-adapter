@@ -19,6 +19,7 @@
 import { styleChanges } from "./animated-values.js";
 import { PROPERTY_ALIASES, WEBKIT_PROPERTIES } from "./css-aliases.js";
 import { CSS_PROPERTIES } from "./css-properties.js";
+import { LONGHANDS_OF } from "./css-shorthands.js";
 import { canonicalValue } from "./css-value.js";
 
 const priorities = new WeakMap();
@@ -116,6 +117,9 @@ function declaredProperty(key) {
   return descriptor;
 }
 
+// An image only another browser draws: pages write one line for each, and a browser takes the last it knows.
+const OTHER_BROWSERS = /(?:^|[\s,(])-(?:moz|ms|o)-[\w-]+\(/i;
+
 export class CSSStyleDeclaration {
   // The values of the properties that are set, by key. Each is an own accessor of the style, one descriptor for all
   // styles, so that every write -- `style.opacity = .5` in a page's loop -- is one of CSS text: a number is its digits,
@@ -135,16 +139,26 @@ export class CSSStyleDeclaration {
       if (key in style) styleChanges(style, key, style.#values.get(key) ?? style[key]);
       style.#values.delete(key);
       delete style[key];
+      forgetLonghands(style, key);
       style.#onChange?.();
+    };
+    // A shorthand set or removed takes with it what was said of its longhands.
+    const forgetLonghands = (style, key) => {
+      for (const longhand of LONGHANDS_OF.get(key) ?? []) {
+        if (!style.#values.has(longhand)) continue;
+        undeclare(style, longhand);
+        priorities.get(style)?.delete(longhand);
+      }
     };
     // `style[key] = value`, of a property CSS has.
     declare = (style, key, value) => {
       // Not a value of any property's: the declaration stands.
-      if (value === undefined) return;
+      if (value === undefined || (OTHER_BROWSERS.test(value) && /^background(?:Image)?$/.test(key))) return;
       const text = value === null ? "" : canonicalValue(key, String(value));
       changed.add(style);
       if (priorities.get(style)?.delete(key)) priorityGeneration++;
       if (text === "") { undeclare(style, key); return; }
+      forgetLonghands(style, key);
       const old = style.#values.get(key);
       if (old !== text) styleChanges(style, key, old ?? "");
       if (old === undefined) Object.defineProperty(style, key, declaredProperty(key));
@@ -217,7 +231,10 @@ export class CSSStyleDeclaration {
     changed.add(this);
     for (const key of Object.keys(this)) undeclare(this, key);
     priorities.delete(this);
-    for (const [name, value, priority] of parseDeclarations(text)) this.setProperty(name, value, priority);
+    for (const [name, value, priority] of parseDeclarations(text)) {
+      if (priority === "" && this.getPropertyPriority(name) !== "") continue; // an `!important` one stands
+      this.setProperty(name, value, priority);
+    }
   }
 
   get length() { return declared(this).length; }
