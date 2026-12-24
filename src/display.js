@@ -5,7 +5,7 @@ import { attributeValue } from "./own-attributes.js";
 import { deliverResizeObservations, setRenderingUpdate } from "./resize-observer.js";
 import { updateIntersectionObservations, setIntersectionRenderingUpdate } from "./intersection-observer.js";
 import { reportException } from "./report.js";
-import { borderBoxesOf, boxOf, isCanvas, placementOf, sizedByCss } from "./layout.js";
+import { borderBoxesOf, boxOf, isCanvas, placementOf, screenPlacement } from "./layout.js";
 import { theScreen } from "./screen.js";
 import Canvas from "./canvas.js";
 import { cascadedValue, cascadeVersion, withCascadePass } from "./style-sheets.js";
@@ -168,14 +168,17 @@ function colorsBeneath(canvas, document) {
   return colors;
 }
 
-/// Where the window shows the screen, in CSS pixels, when that is not all of it: the box CSS gives a screen the page
-/// sized -- or null: for a screen that fills the window, one CSS does not size, one a transform turns, skews or mirrors
-/// (the runtime's box is an upright one), and in a runtime without boxes.
+/// Where the window shows the screen, in CSS pixels, when that is not all of it (`screenPlacement`), or null: also for one a
+/// transform turns, skews or mirrors (the runtime's box is an upright one), and in a runtime without boxes.
 export function screenBox(screen, innerWidth, innerHeight) {
-  if (typeof screen._presentInBox !== "function" || !sizedByCss(screen)) return null;
-  const place = placementOf(screen, innerWidth, innerHeight);
-  if (!place.upright || !(place.width > 0 && place.height > 0)) return null;
-  return coversWindow(place, innerWidth, innerHeight) ? null : place;
+  if (typeof screen._presentInBox !== "function") return null;
+  const place = screenPlacement(screen, innerWidth, innerHeight);
+  if (!place || !place.upright || !(place.width > 0 && place.height > 0)) return null;
+  const { view } = place;
+  const shown = view
+    ? { ...place, left: (place.left - view.left) * view.zoom, top: (place.top - view.top) * view.zoom, width: place.width * view.zoom, height: place.height * view.zoom }
+    : place;
+  return coversWindow(shown, innerWidth, innerHeight) ? null : shown;
 }
 
 // Whether a box is the window's, to the nearest half pixel, or holds it.
@@ -367,17 +370,15 @@ export function installDisplay(win, document) {
   // window (`giveBox`), or the whole window in a runtime without boxes -- so a layer is placed as it stands to the
   // screen: relative to the screen's CSS box when the page sized the screen by CSS (The Cursed Mirror gives both
   // its canvases the same 16:9 box, centred, and its interface lines up with its scene only so), relative to the window
-  // when it did not (a screen with no CSS size is the window, as the platform has it).
+  // when it did not (`screenPlacement`).
   const presentLayers = (above, screen, screenShown, below = []) => {
     const now = new Set();
     if (above.length > 0 || below.length > 0) {
       const innerWidth = win.innerWidth || screen.width;
       const innerHeight = win.innerHeight || screen.height;
       let frame = { left: 0, top: 0, width: innerWidth, height: innerHeight };
-      if (screenShown && sizedByCss(screen)) {
-        const box = boxOf(screen, innerWidth, innerHeight);
-        if (box.width > 0 && box.height > 0) frame = box;
-      }
+      const box = screenShown ? screenPlacement(screen, innerWidth, innerHeight) : null;
+      if (box && box.width > 0 && box.height > 0) frame = box;
       const sx = screen.width / frame.width;
       const sy = screen.height / frame.height;
       for (let order = 0; order < below.length; order++) {

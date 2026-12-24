@@ -30,7 +30,7 @@ globalThis.migo = {
   createImage: () => ({}),
   createCanvas: hostCanvas,
   onTouchStart: (listener) => { touch.start = listener; }, onTouchMove: () => {}, onTouchEnd: (listener) => { touch.end = listener; },
-  onTouchCancel: () => {},
+  onTouchCancel: () => {}, onMouseMove: (listener) => { touch.move = listener; }, onWheel: (listener) => { touch.wheel = listener; },
 };
 globalThis.requestAnimationFrame = (callback) => frames.push(callback);
 globalThis.cancelAnimationFrame = () => {};
@@ -52,12 +52,87 @@ screen.width = 720; screen.height = 540;
 holder.appendChild(screen);
 document.body.style.margin = "0";
 
-// Without a CSS size the screen is the window, as the platform has it.
+// Without a CSS size the screen is as large as its pixels, as a browser has it, where the page puts it. One that reaches
+// past the window is shown whole, the page laid out in a window as much larger: 720 x 540 here in 1080 x 540.
+const near = (actual, expected, message) => {
+  assert.equal(actual.length, expected.length, message);
+  actual.forEach((value, i) => (typeof value === "number" ? assert.ok(Math.abs(value - expected[i]) < 1e-9, `${message}: ${actual}`) : assert.equal(value, expected[i], message)));
+};
+const rect = (canvas) => { const { left, top, width, height } = canvas.getBoundingClientRect(); return [left, top, width, height]; };
 frame();
-assert.deepEqual(boxes, []);
+near(boxes[0], [0, 0, 720 / 1080, 1, true, "#ffffff"], "zoomed out to its height");
+// Its rectangle is the page's: Unity gives its canvas the pixels its rectangle has, each frame, and shrank to 3 x 3 while
+// it was told the size shown.
+near(rect(screen), [0, 0, 720, 540], "laid out as large as it is");
+// And so are the places of the page's events: the window's (600, 450) is the page's (648, 486).
+{
+  const told = [];
+  const listen = (type, read) => screen.addEventListener(type, (event) => told.push([type, ...read(event).map((n) => Math.round(n * 1000) / 1000)]));
+  listen("touchstart", (event) => [event.touches[0].clientX, event.changedTouches[0].pageY]);
+  listen("pointerdown", (event) => [event.clientX, event.clientY]);
+  listen("mousemove", (event) => [event.clientX, event.clientY, event.movementX]);
+  listen("wheel", (event) => [event.clientX, event.clientY]);
+  const contact = Object.freeze({ identifier: 0, clientX: 600, clientY: 450, pageX: 600, pageY: 450 });
+  touch.start({ touches: [contact], changedTouches: [contact], timeStamp: 1 });
+  touch.end({ touches: [], changedTouches: [contact], timeStamp: 2 });
+  touch.move({ x: 600, y: 450, movementX: 10, movementY: 0, timeStamp: 3 });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  touch.wheel({ deltaX: 0, deltaY: 1, deltaZ: 0, deltaMode: 0, timeStamp: 4 });
+  assert.deepEqual(told, [["pointerdown", 648, 486], ["touchstart", 648, 486], ["mousemove", 648, 486, 10.8], ["wheel", 648, 486]]);
+  assert.equal(document.elementFromPoint(700, 530), screen, "past the window's height, and in the page it shows");
+  assert.equal(document.elementFromPoint(900, 530), document.body);
+  assert.equal(document.elementFromPoint(900, 545), null);
+}
+// One that begins before the window's edge is shown from there.
+screen.style.cssText = "position: absolute; left: -200px; top: -40px";
+frame();
+near(boxes[0], [0, 0, 720 / 1200, 540 / 600, true, "#ffffff"], "from its edge: 200 pixels more of the page across");
+near(rect(screen), [-200, -40, 720, 540], "where the page put it");
+screen.style.cssText = "";
+frame();
 screen.style.cssText = "width: auto; height: auto";
 frame();
 assert.deepEqual(boxes, [], "`auto` is no size");
+screen.width = 400; screen.height = 300;
+frame();
+assert.deepEqual(boxes, [[0, 0, 0.4, 0.6, true, "#ffffff"]], "one that fits is not scaled");
+document.body.style.margin = "50px";
+frame();
+assert.deepEqual(boxes, [[0.05, 0.1, 0.4, 0.6, true, "#ffffff"]], "at the page's margin");
+screen.style.border = "10px solid red";
+assert.deepEqual(rect(screen), [50, 50, 420, 320], "with its border");
+assert.deepEqual([screen.clientWidth, screen.offsetWidth], [400, 420]);
+screen.style.border = "";
+document.body.style.margin = "0";
+// In the middle of the window by a flex container, larger than it one way: still in the middle.
+holder.style.cssText = "display: flex; justify-content: center; align-items: center; width: 100vw; height: 100%";
+document.documentElement.style.height = document.body.style.height = "100%";
+screen.width = 2000; screen.height = 500;
+frame();
+near(boxes[0], [0, 0.25, 1, 0.5, true, "#ffffff"], "centred in the larger window");
+// What is beside it is where the page has it.
+const other = document.createElement("canvas"); other.width = 100; other.height = 60; other.style.cssText = "position: absolute; left: 200px; top: 40px";
+document.body.appendChild(other);
+near(rect(screen), [-500, 0, 2000, 500], "in the page");
+near(rect(other), [200, 40, 100, 60], "a canvas beside it");
+assert.equal(document.elementFromPoint(210, 50), other);
+holder.style.pointerEvents = other.style.pointerEvents = "none";
+assert.equal(document.elementFromPoint(210, 50), document.body, "neither is there for a pointer");
+holder.style.pointerEvents = "";
+assert.equal(document.elementFromPoint(210, 50), screen, "through the one above");
+other.style.pointerEvents = "";
+assert.equal(document.elementFromPoint(110, 50), screen);
+assert.equal(document.elementFromPoint(1400, 50), screen, "past the window, and shown");
+other.remove();
+// One of the window's shape fills it, whatever its pixels.
+for (const [width, height] of [[2000, 1000], [500, 250], [333, 167]]) {
+  screen.width = width; screen.height = height;
+  frame();
+  assert.deepEqual(rect(screen), [0, 0, 1000, 500], `${width} x ${height}`);
+}
+holder.style.cssText = "";
+document.documentElement.style.height = document.body.style.height = "";
+screen.width = 720; screen.height = 540;
 
 // Sized to fill the window, by 100% or in pixels a fraction off.
 for (const size of ["width: 100%; height: 500px", "width: 1000.3px; height: 499.8px", "position: absolute; left: -10px; top: -10px; width: 1100px; height: 600px"]) {
@@ -144,6 +219,11 @@ holder.appendChild(screen);
 
 // A runtime without boxes shows the screen over the whole window, and it is hit all over it.
 delete screen._presentInBox;
+const sized = screen.style.cssText;
+screen.style.cssText = "";
+screen.width = 300;
+assert.deepEqual(rect(screen), [0, 0, 1000, 500], "which its rectangle says of one without a CSS size");
+screen.style.cssText = sized;
 hits.length = 0;
 frame();
 tap(50, 30);

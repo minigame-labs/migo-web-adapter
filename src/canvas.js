@@ -15,7 +15,7 @@ import { ClassList } from "./class-list.js";
 import { removeStyleAttribute, setStyleAttribute, styleAttribute, styleDeclaration } from "./css-style.js";
 import { HTMLCanvasElement, childNodeMembers, clientRects, insertAdjacentMembers, parentNodeAccessors, parentNodeMembers, selectorMembers, setTabIndex, tabIndexOf, treeAccessors } from "./element.js";
 import { pointerLockMembers } from "./pointer-lock.js";
-import { borderBoxesOf, boxOf, sizedByCss } from "./layout.js";
+import { borderBoxesOf, boxOf, screenPlacement } from "./layout.js";
 import { blurElement, focusElement } from "./focus.js";
 import { datasetOf } from "./dataset.js";
 import { NamedNodeMap, forgetAttributeNode } from "./attributes.js";
@@ -266,7 +266,7 @@ function installElementMembers(c) {
   // grew threefold a frame until the runtime refused it. And the box is what pointer positions are mapped through: an
   // engine that draws at a resolution of its own (Pixi's autoDensity: a buffer of the CSS size times the resolution)
   // divides by box / buffer, which the buffer's size made 1. The box is the canvas's `style` size as the composite lays
-  // it out (layout.js) when it has one; the screen without one fills the window, as Migo shows it; any other canvas is
+  // it out (layout.js) when it has one; the screen without one may fill the window (`screenPlacement`); any other canvas is
   // its intrinsic size, its buffer's in CSS pixels. Any other canvas in no document has no box at all (CSSOM View: a zero
   // rect, zero client sizes), as its getClientRects() says -- the screen has one wherever the page put it, since Migo
   // shows it; one under `display: none` has none either, which the layout's chain answers. Its intrinsic size was answered: Babylon.js sizes its buffer from clientWidth and falls back to
@@ -276,7 +276,7 @@ function installElementMembers(c) {
     if (canvas !== theScreen() && !canvas.isConnected) return { left: 0, top: 0, width: 0, height: 0 };
     const innerWidth = +globalThis.innerWidth || canvas.width;
     const innerHeight = +globalThis.innerHeight || canvas.height;
-    if (canvas === theScreen() && !sizedByCss(canvas)) return { left: 0, top: 0, width: innerWidth, height: innerHeight };
+    if (canvas === theScreen()) return screenPlacement(canvas, innerWidth, innerHeight) ?? { left: 0, top: 0, width: innerWidth, height: innerHeight, window: true };
     return boxOf(canvas, innerWidth, innerHeight);
   };
   // Its border box, before any transform and as drawn (CSSOM View 7): `getBoundingClientRect` and `offsetWidth` are its
@@ -285,7 +285,8 @@ function installElementMembers(c) {
   const borderBox = (canvas) => {
     const content = box(canvas);
     const none = { left: 0, top: 0, right: 0, bottom: 0 };
-    if (!canvas.isConnected || (canvas === theScreen() && !sizedByCss(canvas))) return { ...content, own: content, border: none };
+    // The screen that fills the window is all content.
+    if (!canvas.isConnected || content.window) return { ...content, own: content, border: none };
     const own = borderBoxesOf(canvas, +globalThis.innerWidth || canvas.width, +globalThis.innerHeight || canvas.height).at(-1);
     if (!own || own.element !== canvas) return { ...content, own: content, border: none };
     return { left: own.left, top: own.top, width: own.width, height: own.height, own: { width: own.contentWidth, height: own.contentHeight }, border: own.border };

@@ -1416,14 +1416,47 @@ function originOf(s, width, height, view) {
   return [x, y];
 }
 
-/// Whether the page sized `canvas` by CSS: its `width` or `height` is set, and not to `auto`. The screen without a CSS
-/// size is the window, as the platform has it; with one it is where CSS puts it.
-export function sizedByCss(canvas) {
+// Whether the page sized `canvas` by CSS: its `width` or `height` is set, and not to `auto`.
+function sizedByCss(canvas) {
   return ["width", "height"].some((name) => {
     const value = cascadedValue(canvas, name);
     const text = value === undefined || value === null ? "" : String(value).trim().toLowerCase();
     return text !== "" && text !== "auto";
   });
+}
+
+/// Where the screen is in the page, as `placementOf` has it, or null when it fills the window. Where CSS puts it, once it is in
+/// the document; but two of a page's that has no CSS size are not simply as large as their pixels:
+///
+/// - one of the window's shape fills it, however many pixels it has: a game drawing at a resolution of its own leaves the
+///   scaling to the platform, whose screen is the window;
+/// - one that reaches past the window is shown whole and in its shape: the page is as it is laid out, its rectangles and the
+///   places of its events too, and the window shows it smaller (`view`), as a phone's browser zooms out to a page's width.
+///   The rectangle must not say the smaller size: Unity gives its canvas the pixels its rectangle has, each frame, and
+///   shrank to 3 x 3.
+///
+/// Every one without a CSS size filled the window: a Crafty game of 960 x 576 was drawn over a portrait one, out of shape.
+/// `view` is null, or how the window shows the page: from the point (`left`, `top`) of it on, `zoom` times its size.
+export function screenPlacement(canvas, innerWidth, innerHeight) {
+  if (sizedByCss(canvas)) return { ...placementOf(canvas, innerWidth, innerHeight), view: null };
+  // A runtime without boxes shows it over the whole window.
+  if (typeof canvas._presentInBox !== "function") return null;
+  const shape = canvas.width * innerHeight, window = canvas.height * innerWidth;
+  if (!canvas.isConnected || !(shape > 0) || Math.abs(shape - window) <= window / 100) return null;
+  const place = placementOf(canvas, innerWidth, innerHeight);
+  const reach = (start, size, room) => (Math.max(room, start + size) - Math.min(0, start)) / room;
+  const larger = Math.max(reach(place.left, place.width, innerWidth), reach(place.top, place.height, innerHeight));
+  if (larger <= 1) return { ...place, view: null };
+  // Where a window that much larger would have it, one in the middle of this window being in the middle of that; all of it.
+  const width = innerWidth * larger, height = innerHeight * larger;
+  const out = placementOf(canvas, width, height);
+  const within = (start, size, room) => Math.max(0, Math.min(start, room - size));
+  return { ...place, view: { left: place.left - within(out.left, place.width, width), top: place.top - within(out.top, place.height, height), zoom: 1 / larger } };
+}
+
+/// How the window shows the page of `screen`: `screenPlacement`'s `view`.
+export function pageView(screen, innerWidth, innerHeight) {
+  return screen && typeof screen._presentInBox === "function" ? screenPlacement(screen, innerWidth, innerHeight)?.view ?? null : null;
 }
 
 /// Where `canvas` is laid out, in CSS pixels of the window: its content box, where CSS puts it in its document (see the
