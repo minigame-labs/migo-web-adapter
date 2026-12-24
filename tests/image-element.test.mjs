@@ -35,7 +35,7 @@ assert.deepEqual(image.getAttributeNames(), ["data-original-src", "filtering"]);
 image.setAttribute("src", "assets/b.png");
 assert.equal(image.src, "assets/b.png", "src is reflected");
 image.src = "assets/c.png";
-assert.equal(image.getAttribute("src"), "assets/b.png", "the attribute keeps what setAttribute wrote");
+assert.equal(image.getAttribute("src"), "assets/c.png", "the property is the attribute");
 const other = new Image();
 other.src = "assets/d.png";
 assert.equal(other.getAttribute("src"), "assets/d.png", "a src set as a property reads as the attribute");

@@ -170,12 +170,12 @@ function installElementMembers(image) {
       const key = String(name).toLowerCase();
       // The declarations' own text, which a change through `style` moves (css-style.js).
       if (key === "style") return styleAttribute(this);
-      if (attributes.has(key)) return attributes.get(key);
-      if (key === "src" && this.src) return String(this.src);
+      // `src`, `id` and `className` are these attributes: what a script set one to since is what it says.
       if (key === "id" && this.id) return String(this.id);
       if (key === "class" && this.className) return String(this.className);
-      if (key === "style") return styleAttribute(this);
-      return null;
+      if (key === "src" && this.src) return String(this.src);
+      if (!attributes.has(key)) return null;
+      return key === "id" || key === "class" || key === "src" ? "" : attributes.get(key);
     },
     writable: true,
   });
