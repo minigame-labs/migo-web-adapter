@@ -13,6 +13,7 @@
 // is no constraint validation (`checkValidity` and its UI), and no navigation when a form is submitted: a mini-game has
 // no page to go to, and a page that submits handles `submit` itself.
 import HTMLElement from "./element.js";
+import { reflects } from "./interface-registry.js";
 import DOMException from "./dom-exception.js";
 import { Event, InputEvent, MouseEvent, SubmitEvent } from "./events.js";
 import { fire, focusable, moveFocus } from "./focus.js";
@@ -289,8 +290,8 @@ const CONTROL_ATTRIBUTES = ["disabled", "readonly", "required", "autofocus", "na
   "inputmode", "enterkeyhint", "maxlength", "minlength"];
 
 export class HTMLInputElement extends TextControl {
-  static reflectedAttributes = new Set([...CONTROL_ATTRIBUTES, "type", "value", "checked", "min", "max", "step",
-    "pattern", "size", "multiple", "accept", "alt", "src"]);
+  static { reflects(this, [...CONTROL_ATTRIBUTES, "type", "value", "checked", "min", "max", "step",
+    "pattern", "size", "multiple", "accept", "alt", "src"]); }
   #checked = null;
 
   constructor() { super("input"); }
@@ -373,7 +374,7 @@ export class HTMLInputElement extends TextControl {
 }
 
 export class HTMLTextAreaElement extends TextControl {
-  static reflectedAttributes = new Set([...CONTROL_ATTRIBUTES, "type", "rows", "cols", "wrap"]);
+  static { reflects(this, [...CONTROL_ATTRIBUTES, "type", "rows", "cols", "wrap"]); }
 
   constructor() { super("textarea"); }
 
@@ -456,7 +457,7 @@ export function ownerForm(control) {
 }
 
 export class HTMLFormElement extends HTMLElement {
-  static reflectedAttributes = new Set(["name", "action", "method", "target", "enctype", "novalidate", "autocomplete"]);
+  static { reflects(this, ["name", "action", "method", "target", "enctype", "novalidate", "autocomplete"]); }
 
   constructor() { super("form"); }
 

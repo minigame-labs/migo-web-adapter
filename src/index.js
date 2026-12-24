@@ -28,6 +28,7 @@ import { CDATASection, DocumentType, ProcessingInstruction, XMLDocument } from "
 import HTMLElement, { Node, Element, DocumentFragment, ShadowRoot, HTMLImageElement, HTMLCanvasElement,
                        HTMLMediaElement, HTMLVideoElement, HTMLStyleElement, HTMLLinkElement,
                        HTMLScriptElement, HTMLTemplateElement } from "./element.js";
+import { CustomElementRegistry, customElements } from "./custom-elements.js";
 import { SVGElement, SVGTextContentElement } from "./svg.js";
 import { CharacterData, Comment, Text } from "./character-data.js";
 import { HTMLFormElement, HTMLInputElement, HTMLTextAreaElement } from "./text-control.js";
@@ -634,6 +635,7 @@ if (!globalThis.__migoWebAdapterInjected) {
     HTMLImageElement, HTMLCanvasElement, HTMLAudioElement,
     HTMLMediaElement, HTMLVideoElement, HTMLStyleElement, HTMLLinkElement, HTMLScriptElement, HTMLTemplateElement, HTMLInputElement, HTMLTextAreaElement,
     HTMLFormElement,
+    CustomElementRegistry, customElements,
     ...htmlInterfaces(),
     SVGElement, SVGTextContentElement,
     EventTarget, Event, UIEvent, Touch, TouchEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, CompositionEvent, DeviceMotionEvent, DeviceOrientationEvent, GamepadEvent,

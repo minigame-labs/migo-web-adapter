@@ -5,8 +5,10 @@
 // `undefined` -- so a tooltip, a `hidden` toggle, or `el.dir = "rtl"` did nothing a page could observe.
 //
 // Each reads and writes the attribute: a string one as it is, a boolean one by its presence, an enumerated one as the keyword
-// the attribute names, or its default. They are accessors on the prototype and listed in `reflectedAttributes`, which tells
+// the attribute names, or its default. They are accessors on the prototype and listed with `reflects` (interface-registry.js), which tells
 // setAttribute (element.js) that the property is the attribute's own and not a copy of it.
+
+import { reflects } from "./interface-registry.js";
 
 const string = (name) => ({
   get() { const value = this.getAttribute(name); return value === null ? "" : value; },
@@ -98,11 +100,10 @@ const reflected = {
   isContentEditable,
 };
 
-/// The properties on `HTMLElement`'s prototype, and their names (lower case) on the class for setAttribute.
+/// The properties on `HTMLElement`'s prototype, and their names (lower case) for setAttribute.
 export function installReflectedAttributes(HTMLElement) {
   for (const [name, descriptor] of Object.entries(reflected)) {
     Object.defineProperty(HTMLElement.prototype, name, { configurable: true, ...descriptor });
   }
-  const names = new Set(Object.keys(reflected).map((name) => name.toLowerCase()));
-  HTMLElement.reflectedAttributes = names;
+  reflects(HTMLElement, Object.keys(reflected).map((name) => name.toLowerCase()));
 }

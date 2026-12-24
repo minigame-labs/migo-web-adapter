@@ -19,6 +19,7 @@
 // miss; inside `:is()` and `:where()`, whose lists forgive what is invalid, it is still that error, since what it would
 // select is not nothing.
 
+import { isDefined } from "./custom-elements.js";
 import { isActivated, isHovered } from "./pointer-state.js";
 import { htmlCollection } from "./html-collection.js";
 import { nodeList, staticNodeList } from "./node-list.js";
@@ -525,7 +526,7 @@ function matchesPseudo(el, pseudo, ctx) {
     case "active": return isActivated(el);
     case "link": case "any-link": return isHtml(el) && ["a", "area"].includes(localName(el)) && hasAttribute(el, "href");
     case "visited": return false;
-    case "defined": return true;
+    case "defined": return isXML(el) || isDefined(el);
     case "target": {
       const hash = globalThis.location && String(globalThis.location.hash || "");
       if (hash.length < 2) return false;

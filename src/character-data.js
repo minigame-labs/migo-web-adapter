@@ -8,6 +8,7 @@
 // Every change goes through "replace data" (4.10), as the specification has it: a characterData record for the
 // observers, then the text a <style> holds read again when the node is one of its children.
 import { Node, HTMLStyleElement, childNodeMembers } from "./element.js";
+import { classOf } from "./interface-registry.js";
 import DOMException from "./dom-exception.js";
 import { noteCharacterData } from "./mutation-observer.js";
 import { styleSheetsChanged } from "./style-sheets.js";
@@ -51,7 +52,7 @@ export class CharacterData extends Node {
   insertBefore() { throw this.#holdsNoNodes("insertBefore"); }
   replaceChild() { throw this.#holdsNoNodes("replaceChild"); }
 
-  cloneNode() { return new this.constructor(this.#data); }
+  cloneNode() { return new (classOf(this))(this.#data); }
 
   #offset(offset, method) {
     if (offset > this.#data.length) {

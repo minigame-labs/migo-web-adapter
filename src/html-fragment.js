@@ -8,6 +8,8 @@
 //
 // As in a browser, a <script> that arrives as markup is marked already started and never runs, wherever it is inserted.
 
+import { leftToUpgrade } from "./custom-elements.js";
+
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
 // Raw text: the content up to the matching end tag is text. RCDATA (title, textarea) decodes character references in it.
 const RAW_TEXT = new Set(["script", "style", "xmp", "iframe", "noembed", "noframes", "noscript"]);
@@ -158,7 +160,8 @@ export function parseHtmlFragment(html, document, appendChildTo = (parent, child
     }
     if (page && page.startTag(name, attributes, open.length === 0)) continue;
     tableStructure(name);
-    const element = document.createElement(name);
+    // A custom element in markup is upgraded as it enters the document, with its attributes and children.
+    const element = name.includes("-") ? leftToUpgrade(() => document.createElement(name)) : document.createElement(name);
     if (name === "script") element._migoLoaded = true;
     for (const [n, v] of attributes) setAttribute(element, n, v);
     append(element);
