@@ -1112,6 +1112,16 @@ function originOf(s, width, height, view) {
   return [x, y];
 }
 
+/// Whether the page sized `canvas` by CSS: its `width` or `height` is set, and not to `auto`. The screen without a CSS
+/// size is the window, as the platform has it; with one it is where CSS puts it.
+export function sizedByCss(canvas) {
+  return ["width", "height"].some((name) => {
+    const value = cascadedValue(canvas, name);
+    const text = value === undefined || value === null ? "" : String(value).trim().toLowerCase();
+    return text !== "" && text !== "auto";
+  });
+}
+
 /// Where `canvas` is laid out, in CSS pixels of the window: its content box, where CSS puts it in its document (see the
 /// top of this module). A canvas that is not in a document is laid out as the root of what holds it.
 export function boxOf(canvas, innerWidth, innerHeight) {

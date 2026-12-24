@@ -11,7 +11,7 @@ import { ClassList } from "./class-list.js";
 import { removeStyleAttribute, setStyleAttribute, styleAttribute, styleDeclaration } from "./css-style.js";
 import { childNodeMembers, clientRects, insertAdjacentMembers, parentNodeAccessors, parentNodeMembers, selectorMembers, setTabIndex, tabIndexOf, treeAccessors } from "./element.js";
 import { pointerLockMembers } from "./pointer-lock.js";
-import { boxOf } from "./layout.js";
+import { boxOf, sizedByCss } from "./layout.js";
 import { blurElement, focusElement } from "./focus.js";
 import { datasetOf } from "./dataset.js";
 import { NamedNodeMap, forgetAttributeNode } from "./attributes.js";
@@ -259,8 +259,7 @@ function installElementMembers(c) {
     if (canvas !== theScreen() && !canvas.isConnected) return { left: 0, top: 0, width: 0, height: 0 };
     const innerWidth = +globalThis.innerWidth || canvas.width;
     const innerHeight = +globalThis.innerHeight || canvas.height;
-    const styled = cascadedValue(canvas, "width") !== "" || cascadedValue(canvas, "height") !== "";
-    if (!styled && canvas === theScreen()) return { left: 0, top: 0, width: innerWidth, height: innerHeight };
+    if (canvas === theScreen() && !sizedByCss(canvas)) return { left: 0, top: 0, width: innerWidth, height: innerHeight };
     return boxOf(canvas, innerWidth, innerHeight);
   };
   const layout = (name, descriptor) => Object.defineProperty(c, name, { configurable: true, ...descriptor });
