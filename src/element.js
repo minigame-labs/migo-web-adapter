@@ -16,7 +16,7 @@ import DOMException from "./dom-exception.js";
 import { hostImages } from "./image-registry.js";
 import { pointerLockMembers } from "./pointer-lock.js";
 import { htmlCollection } from "./html-collection.js";
-import { BASE_URI, setDocumentBase, withinPackage } from "./origin.js";
+import { BASE_URI, documentBaseURI, setDocumentBase, withinPackage } from "./origin.js";
 import { parseHtmlFragment, serializeChildren, serializeNode } from "./html-fragment.js";
 import { installNodeMembers, treeParent } from "./node-members.js";
 import { installReflectedAttributes } from "./reflect.js";
@@ -118,7 +118,7 @@ function inserted(node) {
 }
 
 // HTML's "prepare the script element" for one this adapter runs: connected and not started, it loads its file, or runs
-// its inline classic code now. A module script's inline code is not run here.
+// its inline code: a classic script's now, a module's in a later step, as a browser has it.
 function prepareScript(node) {
   if (!node || node.tagName !== "SCRIPT" || node._migoLoaded || !node.isConnected) return;
   if (node.src) {
@@ -159,7 +159,9 @@ function maybeLoadScript(node) {
     let code;
     let path;
     try {
-      if (made && kind === "module") throw new Error("a module script from a blob: or data: URL is not loaded");
+      if (made && kind === "module" && typeof provideModule !== "function") {
+        throw new Error("this runtime does not load a module script from a blob: or data: URL");
+      }
       if (made) {
         code = readScript(src);
       } else {
@@ -192,7 +194,8 @@ function maybeLoadScript(node) {
       // `/tmp/` root) and all 17 of its sounds were 404s. A runtime that reads a page-origin module from the package
       // (migo-engine #1004) names a page's classic scripts there too (`migo.evaluateScript`, #998, a day earlier); on
       // one without them -- v0.9.22 and before -- the package path is the name it can load.
-      const specifier = typeof evaluateScript === "function" ? BASE_URI + path : "./" + path;
+      let specifier = typeof evaluateScript === "function" ? BASE_URI + path : "./" + path;
+      if (made) specifier = provideModule(src, code);
       import(specifier).then(
         () => fireScriptEvent(node, "load"),
         (e) => {
@@ -225,19 +228,41 @@ function maybeLoadScript(node) {
 // it has none, an indirect eval still runs it in the global scope (webpack and engine bundles are top-level IIFEs that
 // install globals), its own lexical declarations kept to itself.
 const evaluateScript = globalThis[Symbol.for("migo.evaluateScript")];
+// A module whose source the page holds, which the runtime's loader could not read: given its URL and source, it answers the
+// URL whose `import()` evaluates it (migo-engine's `Symbol.for("migo.provideModule")`; undefined on a runtime without it).
+const provideModule = globalThis[Symbol.for("migo.provideModule")];
+let inlineModules = 0;
 function runClassicScript(code, name) {
   if (typeof evaluateScript === "function") return evaluateScript(code, name);
   return (0, eval)(code);
 }
 
-/// An inline classic script, run now in the global scope with `document.currentScript` the element, as the parser runs one
-/// it has built: what `document.write` brings into the page (document-write.js), and what a page inserts. What it throws
-/// is reported. A script runs once: it is started from then on.
+// An inline module script, named by the document's URL, against which its imports resolve. It fires no `load`: HTML has
+// that for a script from a file. Construct 3's single-file export (a playable ad) makes one of each of its scripts, its
+// runtime with them, and waits for their last line to call it back: nothing of it ever ran, or was said not to.
+function runInlineModule(code) {
+  if (typeof provideModule !== "function") {
+    console.warn("[migo-web-adapter] this runtime does not run a module script with its code inline");
+    return;
+  }
+  const url = provideModule(`${documentBaseURI()}#module-script-${++inlineModules}`, code);
+  enterPageScope();
+  import(url).catch(reportException);
+}
+
+/// An inline script. A classic one runs now in the global scope with `document.currentScript` the element, as the parser
+/// runs one it has built: what `document.write` brings into the page (document-write.js), and what a page inserts. What it
+/// throws is reported. A script runs once: it is started from then on.
 export function runInlineScript(node) {
   if (node._migoLoaded) return;
   const code = String(node.textContent ?? "");
-  if (code === "" || scriptKind(node) !== "classic") return;
+  const kind = code === "" ? null : scriptKind(node);
+  if (kind === null) return;
   node._migoLoaded = true;
+  if (kind === "module") {
+    runInlineModule(code);
+    return;
+  }
   const doc = globalThis.document;
   const previous = doc ? doc.currentScript : null;
   if (doc) doc.currentScript = node;
