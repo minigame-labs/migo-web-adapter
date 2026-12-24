@@ -26,7 +26,7 @@ import { HashChangeEvent, PopStateEvent } from "./history.js";
 import document, { DOMImplementation, Document, HTMLDocument, setDocumentVisibility } from "./document.js";
 import { CDATASection, DocumentType, ProcessingInstruction, XMLDocument } from "./xml-interfaces.js";
 import HTMLElement, { Node, Element, DocumentFragment, ShadowRoot, HTMLImageElement, HTMLCanvasElement,
-                       HTMLAudioElement, HTMLMediaElement, HTMLVideoElement, HTMLStyleElement, HTMLLinkElement,
+                       HTMLMediaElement, HTMLVideoElement, HTMLStyleElement, HTMLLinkElement,
                        HTMLScriptElement, HTMLTemplateElement } from "./element.js";
 import { SVGElement, SVGTextContentElement } from "./svg.js";
 import { CharacterData, Comment, Text } from "./character-data.js";
@@ -42,7 +42,7 @@ import { reportException } from "./report.js";
 import { connectUncaughtErrors } from "./uncaught-errors.js";
 import Image, { joinHostImages } from "./image.js";
 import Canvas from "./canvas.js";
-import Audio from "./audio.js";
+import Audio, { HTMLAudioElement } from "./audio.js";
 import { Storage, localStorage, sendLocalStorage, sessionStorage } from "./local-storage.js";
 import { windowEventHandlers } from "./event-handlers.js";
 import { installNamedProperties } from "./named-properties.js";

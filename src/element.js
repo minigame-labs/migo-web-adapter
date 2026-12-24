@@ -3,7 +3,6 @@
 // appendChild / removeChild / parentNode during canvas setup. We track
 // parent + children just well enough to make those calls non-throwing.
 
-import Audio from "./audio.js";
 import { domRect, domRectList } from "./dom-rect.js";
 import { renderedText, setInnerText } from "./inner-text.js";
 import { givenBox, textBoxSize, usedEdges } from "./layout.js";
@@ -122,6 +121,8 @@ function inserted(node) {
   prepareScript(node);
   const parent = node && node.parentNode;
   if (parent && parent.tagName === "SCRIPT") prepareScript(parent);
+  // A <source> put in a media element that has no source yet (audio.js).
+  if (parent && node.tagName === "SOURCE" && typeof parent._sourceInserted === "function") parent._sourceInserted();
 }
 
 // HTML's "prepare the script element" for one this adapter runs: connected and not started, it loads its file, or runs
@@ -337,6 +338,9 @@ export class Node extends EventTarget {
 
   get nodeType() { return ofItsKind(this, "nodeType"); }
   get nodeName() { return ofItsKind(this, "nodeName"); }
+  // Null but for what holds text, which has its own (character-data.js).
+  get nodeValue() { return ofItsKind(this, "nodeValue") ?? null; }
+  set nodeValue(_) {}
   get childNodes() { return #childNodes in this ? this.#childNodes : ofItsKind(this, "childNodes") || []; }
   get parentNode() { return #parentNode in this ? this.#parentNode : ofItsKind(this, "parentNode"); }
   // The adapter's: what puts a node in a tree says so here.
@@ -877,8 +881,11 @@ export class ShadowRoot extends DocumentFragment {
 // `type`): in a class's strict code the write threw, and GDevelop sets every text input's `type` attribute. Other
 // accessors still hear setAttribute, as an image's `src` starts its load.
 const reflectedByAccessor = (element, name) => {
-  for (let kind = element.constructor; typeof kind === "function" && kind !== Function.prototype; kind = Object.getPrototypeOf(kind)) {
-    if (Object.prototype.hasOwnProperty.call(kind, "reflectedAttributes") && kind.reflectedAttributes.has(name)) return true;
+  // By the prototypes, not the constructors: a class of the page's that extends Audio has a function above it that is not
+  // the interface.
+  for (let proto = Object.getPrototypeOf(element); proto; proto = Object.getPrototypeOf(proto)) {
+    const kind = Object.prototype.hasOwnProperty.call(proto, "constructor") ? proto.constructor : null;
+    if (typeof kind === "function" && Object.prototype.hasOwnProperty.call(kind, "reflectedAttributes") && kind.reflectedAttributes.has(name)) return true;
   }
   for (let proto = Object.getPrototypeOf(element); proto; proto = Object.getPrototypeOf(proto)) {
     const descriptor = Object.getOwnPropertyDescriptor(proto, name);
@@ -954,6 +961,33 @@ export default class HTMLElement extends Element {
   get innerText() { return renderedText(this); }
 
   set innerText(value) { setInnerText(this, value); }
+
+  // outerText (HTML 3.2.7): read, it is innerText; set, the text takes the element's place.
+  get outerText() { return this.innerText; }
+
+  set outerText(value) {
+    const parent = treeParent(this);
+    if (!parent) throw new DOMException("Failed to set the 'outerText' property on 'HTMLElement': The element has no parent.", "NoModificationAllowedError");
+    const holder = new HTMLElement("span");
+    setInnerText(holder, value);
+    this.replaceWith(...(holder.childNodes.length ? holder.childNodes.slice() : [globalThis.document.createTextNode("")]));
+  }
+
+  // CSSOM View 7: whether the element is rendered at all, and by request whether `visibility` or `opacity` hides it.
+  checkVisibility(options) {
+    if (!generatesBox(this)) return false;
+    const asked = options || {};
+    if (asked.checkVisibilityCSS || asked.visibilityProperty) {
+      let node = this;
+      let value = "";
+      for (; node && node.nodeType === 1 && ["", "inherit", "unset"].includes(value); node = node.parentNode) value = String(cascadedValue(node, "visibility")).trim();
+      if (value === "hidden" || value === "collapse") return false;
+    }
+    if (asked.checkOpacity || asked.opacityProperty) {
+      for (let node = this; node && node.nodeType === 1; node = node.parentNode) if (parseFloat(cascadedValue(node, "opacity")) === 0) return false;
+    }
+    return true;
+  }
 
   // A script's cloning steps (HTML 4.12.1.1): the copy has already started if the script had, so a script that ran
   // does not run again when its copy is put in the document.
@@ -1240,27 +1274,27 @@ export class HTMLCanvasElement extends HTMLElement {
   }
 }
 
-export class HTMLAudioElement extends HTMLElement {
-  constructor() { super("audio"); }
-
-  // `new Audio()` and `document.createElement('audio')` make the adapter's own Audio (audio.js).
-  static [Symbol.hasInstance](obj) { return obj instanceof Audio || Function.prototype[Symbol.hasInstance].call(this, obj); }
+// What a media element is (HTML 4.8.11): <audio> plays through the runtime (audio.js); a <video> does not play.
+export class HTMLMediaElement extends HTMLElement {
+  constructor(tag = "media") { super(tag); }
+}
+for (const [name, value] of [
+  ["NETWORK_EMPTY", 0], ["NETWORK_IDLE", 1], ["NETWORK_LOADING", 2], ["NETWORK_NO_SOURCE", 3],
+  ["HAVE_NOTHING", 0], ["HAVE_METADATA", 1], ["HAVE_CURRENT_DATA", 2], ["HAVE_FUTURE_DATA", 3], ["HAVE_ENOUGH_DATA", 4],
+]) {
+  Object.defineProperty(HTMLMediaElement, name, { value, enumerable: true });
+  Object.defineProperty(HTMLMediaElement.prototype, name, { value, enumerable: true });
 }
 
-// A media element this adapter cannot play. Sound is the Audio class's (audio.js, through the runtime's decoders); a
-// <video> has no backing here, so it says so the way a browser says it about a format it lacks, instead of missing the
-// methods: canPlayType answers "" for every type, a source fails with MEDIA_ERR_SRC_NOT_SUPPORTED, and play() rejects.
-// PixiJS v8 asks a <video> what it can play while it sets up its loaders; with no canPlayType that rejection stopped
-// its asset system, and the game it belonged to never left its loading screen.
-const MEDIA_ERR_SRC_NOT_SUPPORTED = 4;
-export class HTMLMediaElement extends HTMLElement {
-  // An Audio is one; a class of this one's own (a <video>) has only its own instances.
-  static [Symbol.hasInstance](obj) {
-    return (this === HTMLMediaElement && obj instanceof Audio) || Function.prototype[Symbol.hasInstance].call(this, obj);
-  }
-
-  constructor(tag = "media") {
-    super(tag);
+// A media element this adapter cannot play. A <video> has no backing here, so it says so the way a browser says it about a
+// format it lacks, instead of missing the methods: canPlayType answers "" for every type, a source fails with
+// MEDIA_ERR_SRC_NOT_SUPPORTED, and play() rejects. PixiJS v8 asks a <video> what it can play while it sets up its loaders;
+// with no canPlayType that rejection stopped its asset system, and the game it belonged to never left its loading screen.
+export const MEDIA_ERR_SRC_NOT_SUPPORTED = 4;
+HTMLMediaElement.MEDIA_ERR_SRC_NOT_SUPPORTED = MEDIA_ERR_SRC_NOT_SUPPORTED;
+export class HTMLVideoElement extends HTMLMediaElement {
+  constructor() {
+    super("video");
     this._src = "";
     this.error = null;
     this.paused = true;
@@ -1273,6 +1307,10 @@ export class HTMLMediaElement extends HTMLElement {
     this.autoplay = false;
     this.preload = "auto";
     this.crossOrigin = null;
+    this.videoWidth = 0;
+    this.videoHeight = 0;
+    this.playsInline = false;
+    this.poster = "";
   }
 
   get readyState() { return 0; } // HAVE_NOTHING
@@ -1298,17 +1336,6 @@ export class HTMLMediaElement extends HTMLElement {
       const event = { type: "error", target: this, currentTarget: this };
       this.dispatchEvent(event);
     }, 0);
-  }
-}
-HTMLMediaElement.MEDIA_ERR_SRC_NOT_SUPPORTED = MEDIA_ERR_SRC_NOT_SUPPORTED;
-
-export class HTMLVideoElement extends HTMLMediaElement {
-  constructor() {
-    super("video");
-    this.videoWidth = 0;
-    this.videoHeight = 0;
-    this.playsInline = false;
-    this.poster = "";
   }
 }
 

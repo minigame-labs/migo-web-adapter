@@ -13,7 +13,11 @@ import { compileHandler, isElementHandlerName } from "./element-event-handlers.j
 import { HTMLImageElement, childNodeMembers, selectorMembers, setTabIndex, tabIndexOf, treeAccessors } from "./element.js";
 import { removeStyleAttribute, setStyleAttribute, styleAttribute, styleDeclaration } from "./css-style.js";
 import { blurElement, focusElement } from "./focus.js";
-import { declareHidden } from "./hidden-fields.js";
+import { declareHidden, setHidden } from "./hidden-fields.js";
+import EventTarget from "./event-target.js";
+import { Event } from "./events.js";
+import { markTrusted } from "./event-state.js";
+import { ClassList } from "./class-list.js";
 import { hostHas, isJoined, joinInterface } from "./host-class.js";
 
 const packageSource = (url) => {
@@ -48,11 +52,45 @@ function pageSource(host) {
   };
 }
 
+// The runtime's image tells of `load` and `error` and of nothing else: a listener for any other event was dropped, there is no
+// dispatch, and `onclick` was a listener nothing kept. An image is told of a tap as any element is -- a page's buttons are
+// often images -- so it has the page's EventTarget (event-target.js) and handlers (element-event-handlers.js) in their
+// place, and what the runtime calls, once it is set on an image, sends that image the event.
+const events = new WeakMap(); // the runtime's class -> how one of its images is made to send its events
+const sending = new WeakSet(); // the images that do
+function installEvents(host) {
+  const own = (name) => Object.getOwnPropertyDescriptor(host, name);
+  const handlers = [own("onload"), own("onerror")];
+  if (!own("addEventListener") || !handlers.every((handler) => handler && handler.set && handler.get)) return;
+  const senders = ["load", "error"].map((type) => function send(event) {
+    const sent = markTrusted(new Event(type));
+    if (event && event.error !== undefined) sent.error = event.error;
+    this.dispatchEvent(sent);
+  });
+  for (const name of ["onload", "onerror", "addEventListener", "removeEventListener", "dispatchEvent"]) delete host[name];
+  events.set(host, (image) => {
+    if (sending.has(image)) return;
+    sending.add(image);
+    declareHidden(image, { _listeners: undefined });
+    handlers.forEach((handler, i) => {
+      const before = handler.get.call(image);
+      handler.set.call(image, senders[i]);
+      if (typeof before === "function") image[["onload", "onerror"][i]] = before;
+    });
+  });
+  // An image the page made from the platform's API sends its events from its first listener.
+  setHidden(host, "addEventListener", function addEventListener(...args) {
+    events.get(host)(this);
+    return EventTarget.prototype.addEventListener.apply(this, args);
+  });
+}
+
 // The runtime's images are HTMLImageElements (host-class.js), with the interface's own members on its prototype.
 const IMAGE_MEMBERS = ["width", "height", "naturalWidth", "naturalHeight", "decode"];
 function joinImage(image) {
   if (isJoined(image)) return;
   const host = Object.getPrototypeOf(image);
+  installEvents(host);
   const source = Object.getOwnPropertyDescriptor(host, "src");
   joinInterface(image, HTMLImageElement, IMAGE_MEMBERS);
   if (!source || typeof source.set !== "function") return;
@@ -86,6 +124,7 @@ function installElementMembers(image) {
   define("parentElement", { get() { return this.parentNode || null; } });
   define("dataset", { get() { return this._dataset || (this._dataset = datasetOf(this)); } });
   define("className", { value: "", writable: true });
+  define("classList", { get() { return this._classList || (this._classList = new ClassList(this)); } });
   // `style`, a CSSStyleDeclaration, and assigning a string to it sets its declarations (`[PutForwards=cssText]`), as an
   // element's does. Cesium's navigation help sizes the icons it puts in it with `img.style.width = "25px"`, which threw
   // on the host image and left the Viewer without its toolbar.
@@ -97,7 +136,10 @@ function installElementMembers(image) {
   define("tabIndex", { get() { return tabIndexOf(this); }, set(value) { setTabIndex(this, value); } });
   define("attributes", { get() { return this._attributeMap || (this._attributeMap = new NamedNodeMap(this)); } });
   // What is made later, declared hidden now (hidden-fields.js), as the canvas's are.
-  declareHidden(image, { id: "", parentNode: null, _dataset: undefined, _style: undefined, _attributeMap: undefined });
+  declareHidden(image, {
+    id: "", parentNode: null, scrollLeft: 0, scrollTop: 0,
+    _dataset: undefined, _classList: undefined, _style: undefined, _attributeMap: undefined,
+  });
   for (const [name, value] of Object.entries(selectorMembers)) define(name, { value, writable: true });
   // A child in the tree, as the canvas is (element.js): remove(), before(), after(), replaceWith(), its siblings. A page
   // took an <img> it had shown out of the document with img.remove(), which threw.
@@ -153,6 +195,7 @@ function installElementMembers(image) {
   define("getAttributeNames", {
     value() {
       const names = [...attributes.keys()].filter((key) => key !== "style");
+      for (const [name, value] of [["id", this.id], ["class", this.className]]) if (value && !attributes.has(name)) names.unshift(name);
       // Where it stood when it was set, else last, as a change through `style` makes it (attributes.js).
       return styleAttribute(this) === null ? names : [...names, "style"];
     },
@@ -190,6 +233,7 @@ export default function Image(width, height) {
   }
   const image = migo.createImage(width, height);
   joinImage(image);
+  events.get(Object.getPrototypeOf(image))?.(image);
   installElementMembers(image);
   hostImages.add(image);
   return image;

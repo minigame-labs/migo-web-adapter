@@ -254,7 +254,7 @@ function installElementMembers(c) {
   define("hasAttribute", { value(name) { return typeof this.getAttribute === "function" && this.getAttribute(name) != null; }, writable: true });
   // What is made later -- its parent when it is appended, its id when it is named (the screen's "GameCanvas" too), the
   // lazily made dataset, class list and attribute nodes -- declared hidden now (hidden-fields.js).
-  declareHidden(c, { id: "", parentNode: null, _dataset: undefined, _classList: undefined, _attributeMap: undefined });
+  declareHidden(c, { id: "", parentNode: null, scrollLeft: 0, scrollTop: 0, _dataset: undefined, _classList: undefined, _attributeMap: undefined });
   reflectAttributes(c);
   // Its layout: the CSS box a browser lays it out in, not its drawing buffer. The runtime's getters answered the buffer's
   // size, which a page that sizes its buffer from its box then multiplies by devicePixelRatio -- a Unity WebGL build

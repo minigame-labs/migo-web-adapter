@@ -1,9 +1,11 @@
-// Audio — `new Audio(src)` browser-style; bridge to migo.createInnerAudioContext.
-// Browser Audio mostly exposes: src, play(), pause(), loop, volume, currentTime,
-// addEventListener('canplay'/'play'/'pause'/'ended'/'error'). InnerAudioContext
-// has the same shape with on{Play,Pause,Ended,Error}. Wire them up.
+// <audio> (HTML 4.8.9), what `new Audio(src)`, `document.createElement("audio")` and markup make: an element as any other,
+// that plays through migo.createInnerAudioContext, whose src, play(), pause(), loop, volume and on{Play,Pause,Ended,Error}
+// it wires to a media element's. It was an object of its own that only looked like one: a page's `<audio id="theme">` was in
+// no tree, so `getElementById("theme")` was null, and putting it in one threw and took the markup after it along.
 
-import EventTarget from "./event-target.js";
+import { HTMLMediaElement, MEDIA_ERR_SRC_NOT_SUPPORTED } from "./element.js";
+import { Event } from "./events.js";
+import { markTrusted } from "./event-state.js";
 import DOMException from "./dom-exception.js";
 import { withinPackage } from "./origin.js";
 import { decodeDataUrl, kindOf, packagePath } from "./resource.js";
@@ -62,26 +64,18 @@ export function canPlayType(type) {
   return named.every((codec) => entry.codecs.includes(codec)) ? "probably" : "";
 }
 
-// The events a media element has an `on<type>` handler property for, which a library may probe for by name
-// (`typeof audio.oncanplaythrough !== "undefined"` is how Howler.js picks the event to wait for).
-const HANDLER_EVENTS = [
-  "abort", "canplay", "canplaythrough", "durationchange", "ended", "error", "loadeddata", "loadedmetadata", "loadstart",
-  "pause", "play", "playing", "progress", "ratechange", "seeked", "seeking", "stalled", "suspend", "timeupdate",
-  "volumechange", "waiting",
-];
-
-const MEDIA_ERR_SRC_NOT_SUPPORTED = 4;
-
 // The engine's AudioContext.createMediaElementSource takes an element's sound from the InnerAudioContext it plays
 // through, which an element gives under this registered key (the engine reads it; no import, no name added).
 const INNER_AUDIO_CONTEXT = Symbol.for("migo.innerAudioContext");
 
-// The boolean content attributes of a media element and the property each sets.
-const MEDIA_BOOLEAN_ATTRIBUTES = new Map([["loop", "loop"], ["autoplay", "autoplay"], ["muted", "muted"]]);
+const text = (value) => (value === undefined || value === null ? "" : String(value));
 
-export default class Audio extends EventTarget {
-  constructor(src) {
-    super();
+export class HTMLAudioElement extends HTMLMediaElement {
+  // The attributes it reads itself (element.js): setAttribute sets no property of the name.
+  static reflectedAttributes = new Set(["src", "preload", "crossorigin", "loop", "autoplay", "muted", "controls"]);
+
+  constructor() {
+    super("audio");
     if (typeof migo.createInnerAudioContext !== "function") {
       throw new Error("[migo-web-adapter] migo.createInnerAudioContext is not available");
     }
@@ -95,9 +89,8 @@ export default class Audio extends EventTarget {
     this._muted = false;
     this._volume = 1;
     this._error = null;
-    this.preload = "auto";
-    this.crossOrigin = null;
-    for (const type of HANDLER_EVENTS) this["on" + type] = null;
+    // The <source> child being played, where the element has no `src` of its own.
+    this._candidate = null;
 
     // The event closures below are stored on _ctx, and _ctx is strongly held by the global InnerAudioContext registry
     // until destroy(). If those closures captured `this` strongly, the chain registry -> _ctx -> closure -> wrapper
@@ -121,6 +114,12 @@ export default class Audio extends EventTarget {
     on(this._ctx.onSeeked, (self) => self._fire("seeked"));
     on(this._ctx.onWaiting, (self) => self._fire("waiting"));
     on(this._ctx.onError, (self, err) => {
+      if (self._candidate !== null && self._readyState === 0) {
+        const failed = self._candidate;
+        failed.dispatchEvent(markTrusted(new Event("error")));
+        if (self._candidate === failed) self._selectSource(failed);
+        return;
+      }
       self._paused = true;
       self._error = { code: MEDIA_ERR_SRC_NOT_SUPPORTED, message: String((err && (err.errMsg || err.message)) || err || "") };
       self._fire("error", { error: err });
@@ -128,18 +127,10 @@ export default class Audio extends EventTarget {
 
     // Release the native context when this wrapper is garbage-collected.
     if (_audioFinalizer) _audioFinalizer.register(this, { ctx: this._ctx, source: this._source }, this);
-
-    if (src) this.src = src;
   }
 
-  // Fires to the `on<type>` property and the listeners, as a media element does.
   _fire(type, extra) {
-    const event = { type, target: this, currentTarget: this, defaultPrevented: false, preventDefault() {}, stopPropagation() {}, ...extra };
-    const handler = this["on" + type];
-    if (typeof handler === "function") {
-      try { handler.call(this, event); } catch (e) { try { console.error(e); } catch (_) { /* best effort */ } }
-    }
-    this.dispatchEvent(event);
+    this.dispatchEvent(Object.assign(markTrusted(new Event(type)), extra));
   }
 
   // The runtime reports one event when a source can play; a media element reports the sequence that leads there.
@@ -148,19 +139,49 @@ export default class Audio extends EventTarget {
     for (const type of ["durationchange", "loadedmetadata", "loadeddata", "canplay", "canplaythrough"]) this._fire(type);
   }
 
-  set src(v) {
+  // `src` is the attribute (HTML 4.8.11.2): setting either loads it.
+  set src(v) { this.setAttribute("src", text(v)); }
+  get src() { return this.getAttribute("src") ?? ""; }
+  get currentSrc() { return this._src; }
+
+  _load(url) {
     this._readyState = 0;
     this._ended = false;
     this._error = null;
-    this._src = v === undefined || v === null ? "" : String(v);
+    this._src = url;
     const before = this._source.held;
     this._source.held = null;
-    this._ctx.src = this._hostSource(this._src);
+    this._ctx.src = this._hostSource(url);
     if (before) releaseFile(before);
-    if (v) Promise.resolve().then(() => this._fire("loadstart"));
+    if (url) Promise.resolve().then(() => this._fire("loadstart"));
   }
-  get src() { return this._src; }
-  get currentSrc() { return this._src; }
+
+  // The resource selection of an element with no `src` (HTML 4.8.11.5): its first <source> child, after `last` when that one
+  // failed, that has an address and a type it can play, if it says one.
+  _selectSource(last = null) {
+    const sources = this.childNodes.filter((child) => child.tagName === "SOURCE");
+    this._candidate = null;
+    for (const source of sources.slice(sources.indexOf(last) + 1)) {
+      const url = source.getAttribute("src");
+      const type = source.getAttribute("type");
+      if (!url || (type && canPlayType(type) === "")) continue;
+      this._candidate = source;
+      this._load(url);
+      return;
+    }
+    this._src = "";
+  }
+
+  // A <source> was put in it (element.js). The parser puts them in one by one, and a script may set what one says after: the
+  // choice is made when the script that did it is done.
+  _sourceInserted() {
+    if (this._choosing || this._src || this.hasAttribute("src")) return;
+    this._choosing = true;
+    Promise.resolve().then(() => {
+      this._choosing = false;
+      if (!this._src && !this.hasAttribute("src")) this._selectSource();
+    });
+  }
 
   // What the runtime is given for a URL: the package file it names, without its query and with its escapes read, as every
   // other loader here names one; the bytes of a data: or an object URL as a file. One with none is given as it is, and
@@ -179,35 +200,39 @@ export default class Audio extends EventTarget {
     return path;
   }
 
-  set loop(v) { this._ctx.loop = v; }
-  get loop() { return this._ctx.loop; }
+  // Attributes (HTML 4.8.11): `src`, `preload`, `crossorigin` and the booleans `loop`, `autoplay` and `controls`, whose
+  // presence is true, are the properties; `muted` sets the property as the element is made. Pac-Man (daleharvey/pacman)
+  // loads each sound with setAttribute("src", ...) on an <audio> it makes.
+  get loop() { return this.hasAttribute("loop"); }
+  set loop(v) { this.toggleAttribute("loop", !!v); }
+  get autoplay() { return this.hasAttribute("autoplay"); }
+  set autoplay(v) { this.toggleAttribute("autoplay", !!v); }
+  get controls() { return this.hasAttribute("controls"); }
+  set controls(v) { this.toggleAttribute("controls", !!v); }
+  get defaultMuted() { return this.hasAttribute("muted"); }
+  set defaultMuted(v) { this.toggleAttribute("muted", !!v); }
+  get preload() { return this.getAttribute("preload") ?? "auto"; }
+  set preload(v) { this.setAttribute("preload", String(v)); }
+  get crossOrigin() { return this.getAttribute("crossorigin"); }
+  set crossOrigin(v) {
+    if (v === null || v === undefined) this.removeAttribute("crossorigin");
+    else this.setAttribute("crossorigin", String(v));
+  }
 
-  // Attributes (HTML 4.8.11): the content attributes a media element reflects set its properties -- `src`, `preload`,
-  // `crossorigin`, and the booleans `loop`, `autoplay`, `muted` (whose presence is true) -- and any other is kept as
-  // written. Pac-Man (daleharvey/pacman) loads each sound with setAttribute("src", ...) on an <audio> it makes, and the
-  // element had no setAttribute.
   setAttribute(name, value) {
+    super.setAttribute(name, value);
     const key = String(name).toLowerCase();
-    const text = String(value);
-    (this._attrs || (this._attrs = new Map())).set(key, text);
-    if (key === "src") this.src = text;
-    else if (key === "preload") this.preload = text;
-    else if (key === "crossorigin") this.crossOrigin = text;
-    else if (MEDIA_BOOLEAN_ATTRIBUTES.has(key)) this[MEDIA_BOOLEAN_ATTRIBUTES.get(key)] = true;
+    if (key === "src") {
+      this._candidate = null;
+      this._load(this.getAttribute("src"));
+    } else if (key === "loop" || key === "autoplay") this._ctx[key] = true;
+    else if (key === "muted") this.muted = true;
   }
-
-  getAttribute(name) {
-    const key = String(name).toLowerCase();
-    return this._attrs && this._attrs.has(key) ? this._attrs.get(key) : null;
-  }
-
-  hasAttribute(name) { return this.getAttribute(name) !== null; }
 
   removeAttribute(name) {
+    super.removeAttribute(name);
     const key = String(name).toLowerCase();
-    if (!this._attrs || !this._attrs.delete(key)) return;
-    if (MEDIA_BOOLEAN_ATTRIBUTES.has(key)) this[MEDIA_BOOLEAN_ATTRIBUTES.get(key)] = false;
-    else if (key === "crossorigin") this.crossOrigin = null;
+    if (key === "loop" || key === "autoplay") this._ctx[key] = false;
   }
 
   // The runtime has no mute: a muted element plays at volume 0 and remembers the volume it had.
@@ -226,13 +251,9 @@ export default class Audio extends EventTarget {
     this._fire("volumechange");
   }
   get muted() { return this._muted; }
-  get defaultMuted() { return false; }
 
   set playbackRate(v) { if ("playbackRate" in this._ctx) this._ctx.playbackRate = v; this._rate = v; this._fire("ratechange"); }
   get playbackRate() { return this._rate === undefined ? 1 : this._rate; }
-
-  set autoplay(v) { this._ctx.autoplay = v; }
-  get autoplay() { return this._ctx.autoplay; }
 
   get currentTime() { return this._ctx.currentTime || 0; }
   set currentTime(v) { if (typeof this._ctx.seek === "function") this._ctx.seek(v); }
@@ -251,6 +272,7 @@ export default class Audio extends EventTarget {
   // HTMLMediaElement.play() returns a promise that settles when playback has started. InnerAudioContext reports the start
   // as an event, and a rejected play() (autoplay policy, bad source) as an error event.
   play() {
+    if (!this._src) this._selectSource();
     this._ended = false;
     this._paused = false;
     this._ctx.play();
@@ -261,12 +283,24 @@ export default class Audio extends EventTarget {
     this._ctx.pause();
   }
 
-  load() {} // no-op — InnerAudioContext loads on src set / play
+  // Load again what is loaded, or failed to (HTML 4.8.11.5): a page that has its sounds in its markup listens for
+  // `canplaythrough` when it gets to them and calls load() to hear it, however long ago they loaded. One still loading goes
+  // on. The runtime loads a source when it changes.
+  load() {
+    if (!this._src) {
+      this._selectSource();
+      return;
+    }
+    if (this._readyState === 0 && this._error === null) return;
+    this._paused = true;
+    this._ctx.src = "";
+    if (this._candidate !== null) this._selectSource();
+    else this._load(this._src);
+  }
 
   // The InnerAudioContext this element plays through: a MediaElementAudioSourceNode made from the element takes its sound
   // into the graph, and from then on it is heard only through the node (KAPLAY's music, Construct 3's).
   get [INNER_AUDIO_CONTEXT]() { return this._ctx; }
-  cloneNode() { return new Audio(this.src); }
 
   // Not a standard HTMLMediaElement method, but exposed so callers can release
   // the native context deterministically instead of waiting for GC.
@@ -277,7 +311,15 @@ export default class Audio extends EventTarget {
     if (this._ctx && typeof this._ctx.destroy === "function") this._ctx.destroy();
   }
 }
-for (const [name, value] of [["HAVE_NOTHING", 0], ["HAVE_METADATA", 1], ["HAVE_CURRENT_DATA", 2], ["HAVE_FUTURE_DATA", 3], ["HAVE_ENOUGH_DATA", 4]]) {
-  Object.defineProperty(Audio, name, { value, enumerable: true });
-  Object.defineProperty(Audio.prototype, name, { value, enumerable: true });
+
+/// `new Audio(src)`: the named constructor of HTMLAudioElement (HTML 4.8.9), which `class Sound extends Audio` extends too.
+export default function Audio(src) {
+  if (new.target === undefined) {
+    throw new TypeError("Failed to construct 'Audio': Please use the 'new' operator, this DOM object constructor cannot be called as a function.");
+  }
+  const element = Reflect.construct(HTMLAudioElement, [], new.target);
+  element.setAttribute("preload", "auto");
+  if (src !== undefined && src !== null && src !== "") element.src = src;
+  return element;
 }
+Object.defineProperty(Audio, "prototype", { value: HTMLAudioElement.prototype, writable: false });

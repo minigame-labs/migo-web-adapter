@@ -163,3 +163,83 @@ assert.equal(audio.canPlayType('audio/mp4; codecs="flac"'), "");
   }
   assert.deepEqual([HTMLAudioElement, HTMLMediaElement, HTMLVideoElement].map((type) => video instanceof type), [false, true, true]);
 }
+
+// It is an element: in the page's markup, found by id, styled, told of events; what follows it in the markup is there too.
+{
+  const { document, HTMLElement, HTMLAudioElement, Audio, Event } = globalThis;
+  document.body.innerHTML = '<audio id="theme" class="bgm" loop src="a/theme.mp3" onplay="globalThis.themePlays = 1"></audio><p id="after">x</p>';
+  const theme = document.getElementById("theme");
+  assert.ok(theme instanceof HTMLElement && theme.tagName === "AUDIO" && theme.isConnected);
+  assert.equal(document.querySelector("audio.bgm"), theme);
+  assert.ok(document.getElementById("after"));
+  assert.deepEqual([contexts.at(-1).src, contexts.at(-1).loop, theme.loop, theme.src], ["a/theme.mp3", true, true, "a/theme.mp3"]);
+  contexts.at(-1).handlers.play();
+  assert.equal(globalThis.themePlays, 1);
+  theme.classList.toggle("bgm");
+  theme.style.display = "none";
+  let clicks = 0;
+  document.body.addEventListener("click", () => clicks++, { once: true });
+  theme.click();
+  assert.equal(clicks, 1);
+
+  // `load()` again: a page that comes to its sounds after they loaded hears `canplaythrough` by asking for them.
+  const themeCtx = contexts.at(-1);
+  const sources = [];
+  Object.defineProperty(themeCtx, "src", { get: () => sources.at(-1), set: (value) => sources.push(value), configurable: true });
+  let ready = 0;
+  theme.addEventListener("canplaythrough", () => ready++);
+  themeCtx.handlers.canplay();
+  assert.equal(ready, 1);
+  theme.play();
+  theme.load();
+  assert.deepEqual([sources, theme.paused, theme.readyState], [["", "a/theme.mp3"], true, 0], "the runtime loads a source that changes");
+  theme.load();
+  assert.equal(sources.length, 2, "one still loading goes on");
+  themeCtx.handlers.canplay();
+  assert.equal(ready, 2);
+
+  // <source> children: the first it can play, the next when that one fails.
+  document.body.innerHTML = '<audio id="fx"><source src="fx.webm" type="audio/webm"><source src="fx.ogg" type="audio/ogg"><source src="fx.mp3" type="audio/mpeg"></audio>';
+  const fx = document.getElementById("fx");
+  const fxCtx = contexts.at(-1);
+  await flush();
+  assert.deepEqual([fxCtx.src, fx.currentSrc, fx.src], ["fx.ogg", "fx.ogg", ""]);
+  let refused = 0;
+  fx.children[1].addEventListener("error", () => refused++);
+  fx.addEventListener("error", () => assert.fail("a source that fails is not the element's failure"));
+  fxCtx.handlers.error({ errMsg: "not there" });
+  assert.deepEqual([refused, fxCtx.src, fx.error], [1, "fx.mp3", null]);
+  fxCtx.handlers.error({ errMsg: "not there" });
+  assert.deepEqual([fx.currentSrc, fx.networkState], ["", 0]);
+  const late = document.createElement("audio");
+  late.innerHTML = '<source src="late.mp3">';
+  late.play();
+  assert.equal(contexts.at(-1).src, "late.mp3", "play() chooses at once");
+
+  // A copy has its attributes; a class of the page's own is one.
+  const copy = theme.cloneNode(true);
+  assert.deepEqual([copy instanceof HTMLAudioElement, copy.src, copy.loop, contexts.at(-1).src], [true, "a/theme.mp3", true, "a/theme.mp3"]);
+  class Sound extends Audio { twice() { return this.src + this.src; } }
+  const sound = new Sound("s.mp3");
+  assert.ok(sound instanceof Sound && sound instanceof Audio && sound instanceof HTMLAudioElement);
+  assert.equal(sound.twice(), "s.mp3s.mp3");
+  assert.throws(() => Audio("s.mp3"), TypeError);
+}
+{
+  // What every element answers, the runtime's among them.
+  const { document } = globalThis;
+  document.body.innerHTML = '<div id="box" style="visibility: hidden"><b id="in">one</b></div><i id="gone" style="display: none">x</i>';
+  const [box, inner, gone] = ["box", "in", "gone"].map((id) => document.getElementById(id));
+  assert.deepEqual([box.checkVisibility(), inner.checkVisibility({ visibilityProperty: true }), gone.checkVisibility(), document.createElement("p").checkVisibility()], [true, false, false, false]);
+  inner.style.visibility = "visible";
+  assert.equal(inner.checkVisibility({ checkVisibilityCSS: true }), true);
+  box.style.opacity = "0";
+  assert.deepEqual([inner.checkVisibility(), inner.checkVisibility({ checkOpacity: true })], [true, false]);
+  assert.deepEqual([box.nodeValue, inner.firstChild.nodeValue], [null, "one"]);
+  box.nodeValue = "nothing";
+  assert.equal(inner.outerText, "one");
+  inner.outerText = "two\nthree";
+  assert.equal(box.innerHTML, "two<br>three");
+  assert.throws(() => { document.createElement("p").outerText = "x"; }, (error) => error.name === "NoModificationAllowedError");
+}
+console.log("audio-element in the page: all passed");
