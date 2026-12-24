@@ -42,7 +42,7 @@ import { connectUncaughtErrors } from "./uncaught-errors.js";
 import Image, { joinHostImages } from "./image.js";
 import Canvas from "./canvas.js";
 import Audio from "./audio.js";
-import { Storage, localStorage, sessionStorage } from "./local-storage.js";
+import { Storage, localStorage, sendLocalStorage, sessionStorage } from "./local-storage.js";
 import { windowEventHandlers } from "./event-handlers.js";
 import { installNamedProperties } from "./named-properties.js";
 import "./frames.js";
@@ -567,6 +567,8 @@ if (!globalThis.__migoWebAdapterInjected) {
     const ev = new Event("visibilitychange", { bubbles: true, cancelable: false });
     ev.target = document;
     document.dispatchEvent(ev);
+    // What a listener saved, too: a hidden game may not be given another turn.
+    if (hidden) sendLocalStorage();
   };
   if (typeof migo.onHide === "function") {
     migo.onHide(() => {

@@ -161,7 +161,7 @@ adapter's code would otherwise find first. (The ESM entry has no such protection
 | `document.createElement('canvas')` / `new Canvas()` | `migo.createCanvas()` |
 | `document.createElement('img')` / `new Image()` | `migo.createImage()` |
 | `new Audio(src)` | `migo.createInnerAudioContext()` |
-| `localStorage.{getItem, setItem, removeItem, clear}` (and a key as a property: `localStorage.score = 1`) | `migo.{get, set, remove, clear}StorageSync` |
+| `localStorage.{getItem, setItem, removeItem, clear}` (and a key as a property: `localStorage.score = 1`) | `migo.{get, set, remove, clear}Storage`: written behind, as a browser does -- a turn's writes leave after it, once for each key that changed -- except a value the store may refuse, which is written at once so that `setItem` can throw |
 | `sessionStorage` | the process's memory; the same `Storage` interface |
 | `new XMLHttpRequest()` | `migo.request()` |
 | `new WebSocket(url)` | `migo.connectSocket()` (`binaryType` is `"blob"` until set, `send` drops messages once the socket is closing, a failure is `error` then `close` 1006 -- as in a browser) |
