@@ -7,11 +7,15 @@
 // read through its stream is used, as in a browser; cloning a streamed body tees its stream. HTTP error statuses resolve
 // -- `ok` is false and `status` says which -- and only a request that could not be made at all rejects, with the
 // TypeError a browser gives.
+//
+// The promise resolves when the response's status and headers are here, and the body follows as the server sends it: a
+// page that draws a progress bar, or reads a stream of events that never ends, is given each piece as it comes. What goes
+// wrong after that is the body's: its reader, or `arrayBuffer()` and the rest, reject.
 
 import { Blob } from "./blob.js";
 import { TextDecoder } from "./text-codec.js";
 import DOMException from "./dom-exception.js";
-import { loadResource, statusText } from "./resource.js";
+import { joinedBytes, loadResource, statusText } from "./resource.js";
 import { ReadableStream, readAllBytes, streamOfBytes } from "./streams.js";
 import { FormData, encodeFormData, decodeFormData } from "./form-data.js";
 
@@ -63,12 +67,64 @@ function bodyBytes(body) {
 
 const isStream = (body) => body instanceof ReadableStream || (body !== null && typeof body === "object" && typeof body.getReader === "function");
 
+// A body on its way: the chunks that have come, until the page asks for the body as a stream, and then the stream's.
+class Incoming {
+  #chunks = [];
+  #controller = null;
+  #ended = false;
+  #reason;
+  #settle;
+  #finished = new Promise((resolve, reject) => { this.#settle = { resolve, reject }; });
+  #cancel;
+
+  constructor(cancel) {
+    this.#cancel = cancel;
+    this.#finished.catch(() => {}); // told to whoever reads the body, if anyone does
+  }
+
+  push(chunk) {
+    if (this.#controller) this.#controller.enqueue(chunk);
+    else this.#chunks.push(chunk);
+  }
+  end() {
+    if (this.#ended) return;
+    this.#ended = true;
+    if (this.#controller) this.#controller.close();
+    this.#settle.resolve();
+  }
+  // `reason` is what a reader of the body is told; `whole`, what one who asked for all of it is.
+  fail(reason, whole = reason) {
+    if (this.#ended) return;
+    this.#ended = true;
+    this.#reason = reason;
+    if (this.#controller) this.#controller.error(reason);
+    this.#settle.reject(whole);
+  }
+
+  bytes() { return this.#finished.then(() => new Uint8Array(joinedBytes(this.#chunks))); }
+
+  stream() {
+    return new ReadableStream({
+      start: (controller) => {
+        this.#controller = controller;
+        for (const chunk of this.#chunks.splice(0)) controller.enqueue(chunk);
+        if (this.#ended) this.#finished.then(() => controller.close(), () => controller.error(this.#reason));
+      },
+      cancel: () => {
+        this.#ended = true;
+        this.#cancel();
+      },
+    });
+  }
+}
+
 // The mixin: body / bodyUsed / arrayBuffer / text / json / blob over `this._bytes` -- or, once the body is a stream (one
-// the page gave, or `body` asked for), over `this._stream`.
+// the page gave, or `body` asked for), over `this._stream`; or, while it is still coming, over `this._incoming`.
 class Body {
   _initBody(body, contentType) {
     this._used = false;
     this._stream = null;
+    this._incoming = null;
     this._nullBody = body === undefined || body === null;
     if (this._nullBody) {
       this._bytes = new Uint8Array(0);
@@ -101,7 +157,10 @@ class Body {
   }
   get body() {
     if (this._nullBody) return null;
-    if (this._stream === null) {
+    if (this._incoming !== null && !this._used) {
+      this._stream = this._incoming.stream();
+      this._incoming = null;
+    } else if (this._stream === null) {
       // From here on the bytes are the stream's: read through it, or through arrayBuffer() and the rest, once.
       this._stream = streamOfBytes(this._used ? new Uint8Array(0) : this._bytes);
       this._bytes = null;
@@ -109,31 +168,34 @@ class Body {
     return this._stream;
   }
   get bodyUsed() { return this._used || (this._stream !== null && this._stream._disturbed === true); }
-  _consume() {
-    if (this.bodyUsed) return Promise.reject(new TypeError("Body has already been consumed."));
+  _consume(method) {
+    const refused = (why) => Promise.reject(new TypeError(`Failed to execute '${method}' on '${this instanceof Response ? "Response" : "Request"}': ${why}`));
+    if (this.bodyUsed) return refused("body stream already read");
+    if (this._stream !== null && this._stream.locked) return refused("body stream is locked");
     this._used = true;
+    if (this._incoming !== null) return this._incoming.bytes();
     if (this._stream === null) return Promise.resolve(this._bytes);
-    if (this._stream.locked) return Promise.reject(new TypeError("Body's stream is locked to a reader."));
     return readAllBytes(this._stream);
   }
   // `_bytes` is always this body's own copy and a body is read once, so a body that fills its buffer hands the buffer
   // itself over: a downloaded asset is not copied a second time on its way to the caller.
   arrayBuffer() {
-    return this._consume().then((bytes) =>
+    return this._consume("arrayBuffer").then((bytes) =>
       bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
         ? bytes.buffer
         : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
   }
-  bytes() { return this._consume().then((bytes) => bytes.slice()); }
-  text() { return this._consume().then((bytes) => new TextDecoder().decode(bytes)); }
-  json() { return this.text().then((text) => JSON.parse(text)); }
+  bytes() { return this._consume("bytes").then((bytes) => bytes.slice()); }
+  text() { return this._text("text"); }
+  json() { return this._text("json").then((text) => JSON.parse(text)); }
+  _text(method) { return this._consume(method).then((bytes) => new TextDecoder().decode(bytes)); }
   blob() {
     const type = this.headers.get("content-type") || "";
-    return this._consume().then((bytes) => new Blob([bytes], { type: type.split(";")[0].trim() }));
+    return this._consume("blob").then((bytes) => new Blob([bytes], { type: type.split(";")[0].trim() }));
   }
   formData() {
     const type = this.headers.get("content-type") || "";
-    return this._consume().then((bytes) => decodeFormData(bytes, type));
+    return this._consume("formData").then((bytes) => decodeFormData(bytes, type));
   }
 }
 
@@ -184,8 +246,8 @@ export class Response extends Body {
   clone() {
     if (this.bodyUsed) throw new TypeError("Failed to execute 'clone' on 'Response': Response body is already used");
     let copyBody = this._nullBody ? null : this._bytes;
-    if (this._stream !== null) {
-      const [mine, theirs] = this._stream.tee();
+    if (this._stream !== null || this._incoming !== null) {
+      const [mine, theirs] = this.body.tee();
       this._stream = mine;
       copyBody = theirs;
     } else if (copyBody !== null) {
@@ -209,31 +271,46 @@ export function fetch(input, init) {
     let request;
     try { request = new Request(input, init); } catch (e) { return reject(e); }
     const signal = request.signal;
-    if (signal && signal.aborted) return reject(signal.reason !== undefined ? signal.reason : exception("The user aborted a request.", "AbortError"));
+    const abortReason = () => (signal.reason !== undefined ? signal.reason : exception("The user aborted a request.", "AbortError"));
+    if (signal && signal.aborted) return reject(abortReason());
     const headers = {};
     for (const [name, value] of request.headers) headers[name] = value;
     const send = (bytes) => {
-      const load = loadResource({ url: request.url, method: request.method, headers, body: bytes.length ? bytes : undefined });
-      let onAbort = null;
-      if (signal && typeof signal.addEventListener === "function") {
-        onAbort = () => { load.abort(); reject(signal.reason !== undefined ? signal.reason : exception("The user aborted a request.", "AbortError")); };
-        signal.addEventListener("abort", onAbort, { once: true });
-      }
-      load.promise.then(
-        (res) => {
-          if (signal && onAbort) signal.removeEventListener("abort", onAbort);
-          if (signal && signal.aborted) return;
-          const response = new Response(null, { status: res.status === 0 ? 200 : res.status, statusText: res.statusText || statusText(res.status), headers: res.headers });
-          // The loader's buffer is ours alone: the body takes it as it is.
-          if (request.method !== "HEAD") { response._bytes = new Uint8Array(res.body); response._nullBody = false; }
-          response.url = res.url;
+      if (signal && signal.aborted) return reject(abortReason());
+      let incoming = null;
+      const listens = signal && typeof signal.addEventListener === "function";
+      const onAbort = () => {
+        const reason = abortReason();
+        load.abort();
+        if (incoming) incoming.fail(reason);
+        else reject(reason);
+      };
+      const finished = () => { if (listens) signal.removeEventListener("abort", onAbort); };
+      const load = loadResource({
+        url: request.url,
+        method: request.method,
+        headers,
+        body: bytes.length ? bytes : undefined,
+        onHead: (head) => {
+          const response = new Response(null, { status: head.status === 0 ? 200 : head.status, statusText: head.statusText || statusText(head.status), headers: head.headers });
+          incoming = new Incoming(() => { finished(); load.abort(); });
+          // Of a HEAD and a 204 too, as in Chromium: a body with nothing in it, not null.
+          response._incoming = incoming;
+          response._nullBody = false;
+          response.url = head.url;
           response.type = "basic";
           resolve(response);
         },
+        onChunk: (chunk) => incoming.push(chunk),
+      });
+      if (listens) signal.addEventListener("abort", onAbort, { once: true });
+      load.promise.then(
+        () => { finished(); incoming.end(); },
         (failure) => {
-          if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+          finished();
           if (failure && failure.kind === "abort") return;
-          reject(new TypeError("Failed to fetch"));
+          if (incoming) incoming.fail(new TypeError("network error"), new TypeError("Failed to fetch"));
+          else reject(new TypeError("Failed to fetch"));
         },
       );
     };

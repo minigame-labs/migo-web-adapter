@@ -166,9 +166,30 @@ export function loadResourceSync(request) {
   return fileAnswer(url, method, data);
 }
 
-/// Starts a request. `request` is `{ url, method, headers, body, timeout }`; the promise resolves to
+// A page's request has no time limit of its own, where `migo.request` ends one after 60 seconds unless it is told a
+// number: the largest there is that stays a small integer in V8, twelve days.
+const NO_TIME_LIMIT = 0x3fffffff;
+
+const bytesOf = (data) => new Uint8Array(data instanceof ArrayBuffer ? data : typeof data === "string" ? stringBytes(data) : 0);
+
+/// The bytes of `chunks`, in order, as one ArrayBuffer. A single chunk that fills its buffer is that buffer, not a copy.
+export function joinedBytes(chunks) {
+  if (chunks.length === 1 && chunks[0].byteLength === chunks[0].buffer.byteLength) return chunks[0].buffer;
+  let length = 0;
+  for (const chunk of chunks) length += chunk.byteLength;
+  const all = new Uint8Array(length);
+  let at = 0;
+  for (const chunk of chunks) { all.set(chunk, at); at += chunk.byteLength; }
+  return all.buffer;
+}
+
+/// Starts a request. `request` is `{ url, method, headers, body, timeout, onHead, onChunk }`; the promise resolves to
 /// `{ url, status, statusText, headers, body }` (`body` an ArrayBuffer; `headers` lower-cased) -- a 404 is a resolution,
 /// not a rejection -- and rejects with `{ kind: "network" | "timeout" | "abort", error }`. `abort()` cancels.
+///
+/// A response comes in pieces, and a caller that wants them as they come gives `onChunk`, called with each as a
+/// Uint8Array of its own, after `onHead`, called once with the answer without its body. The pieces are then the
+/// caller's to keep -- an event stream has no end to wait for -- and `body` is null.
 export function loadResource(request) {
   // A URL on the game's own origin is a package path (origin.js).
   const url = withinPackage(String(request.url));
@@ -180,29 +201,50 @@ export function loadResource(request) {
     const done = (fn, value) => { if (!finished) { finished = true; clearTimeout(timer); fn(value); } };
     let timer = 0;
     cancel = () => done(reject, { kind: "abort", error: new Error("aborted") });
+    let head = null;
+    const told = (answer) => {
+      if (finished || head !== null) return;
+      head = answer;
+      if (request.onHead) request.onHead({ ...answer, body: null });
+    };
+    const kept = request.onChunk ? null : [];
+    const chunk = (bytes) => {
+      if (finished || bytes.byteLength === 0) return;
+      if (kept === null) request.onChunk(bytes);
+      else kept.push(bytes);
+    };
+    // The whole of an answer that is there at once.
+    const whole = (answer) => {
+      if (kept !== null) return done(resolve, answer);
+      told(answer);
+      chunk(new Uint8Array(answer.body));
+      done(resolve, { ...answer, body: null });
+    };
+
     // A request's timeout is an unsigned long, up to 2^32 - 1 ms (XMLHttpRequest's); a timer's delay is a long, and
     // past 2^31 - 1 it wraps to a negative delay, which is 0. Past that a timer is armed at its longest, ~24.8 days.
     if (request.timeout > 0) {
-      timer = setTimeout(() => done(reject, { kind: "timeout", error: new Error("timeout") }), Math.min(request.timeout, 0x7fffffff));
+      timer = setTimeout(() => { stop(); done(reject, { kind: "timeout", error: new Error("timeout") }); }, Math.min(request.timeout, 0x7fffffff));
     }
+    let stop = () => {};
 
     if (kind === "data" || kind === "blob") {
       try {
         const answer = inMemory(kind, url);
-        return queueMicrotask(() => done(resolve, answer));
+        return queueMicrotask(() => whole(answer));
       } catch (error) {
         return done(reject, { kind: "network", error });
       }
     }
 
     if (kind === "file") {
-      if (method !== "GET" && method !== "HEAD") return queueMicrotask(() => done(resolve, result(url, 405, {}, new ArrayBuffer(0))));
+      if (method !== "GET" && method !== "HEAD") return queueMicrotask(() => whole(result(url, 405, {}, new ArrayBuffer(0))));
       const fs = fileSystem();
       if (!fs || typeof fs.readFile !== "function") return done(reject, { kind: "network", error: new Error("no file system manager") });
       return fs.readFile({
         filePath: packagePath(url),
-        success: (res) => done(resolve, fileAnswer(url, method, res.data)),
-        fail: (error) => done(resolve, fileRefusal(url, error)),
+        success: (res) => whole(fileAnswer(url, method, res.data)),
+        fail: (error) => whole(fileRefusal(url, error)),
       });
     }
 
@@ -210,19 +252,29 @@ export function loadResource(request) {
       return done(reject, { kind: "network", error: new Error(`cannot load ${url}`) });
     }
     const absolute = url.startsWith("//") ? "https:" + url : url;
+    const answered = (res) => result(url, res.statusCode || 200, lowerKeys(res.header), null);
+    // In chunks, always: a response the runtime is to hand over whole it refuses past 32 MiB, and a page's largest file
+    // is often larger.
     const task = migo.request({
       url: absolute,
       method,
       header: request.headers || {},
       data: toArrayBuffer(request.body),
       responseType: "arraybuffer",
+      enableChunked: true,
+      timeout: NO_TIME_LIMIT,
       success: (res) => {
-        const body = res.data instanceof ArrayBuffer ? res.data : typeof res.data === "string" ? stringBytes(res.data) : new ArrayBuffer(0);
-        done(resolve, result(url, res.statusCode || 200, lowerKeys(res.header), body));
+        told(answered(res));
+        // A body that came whole after all: an empty one, or a runtime that has no chunks to give.
+        if (res.data !== undefined && res.data !== null) chunk(bytesOf(res.data));
+        done(resolve, { ...head, body: kept === null ? null : joinedBytes(kept) });
       },
       fail: (error) => done(reject, { kind: /timeout/i.test(String(error && error.errMsg)) ? "timeout" : "network", error }),
     });
-    cancel = () => { try { if (task && typeof task.abort === "function") task.abort(); } catch (_) { /* gone already */ } done(reject, { kind: "abort", error: new Error("aborted") }); };
+    stop = () => { try { if (task && typeof task.abort === "function") task.abort(); } catch (_) { /* gone already */ } };
+    cancel = () => { stop(); done(reject, { kind: "abort", error: new Error("aborted") }); };
+    if (task && typeof task.onHeadersReceived === "function") task.onHeadersReceived((res) => told(answered(res)));
+    if (task && typeof task.onChunkReceived === "function") task.onChunkReceived((piece) => chunk(bytesOf(piece.data)));
   });
   return { promise, abort: () => cancel() };
 }

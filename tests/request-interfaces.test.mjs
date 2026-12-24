@@ -131,7 +131,7 @@ const listen = (target, types, log) => { for (const type of types) target.addEve
   await later();
   assert.equal(log.length, 7, "an answer after the abort is nobody's");
 
-  // A handler that opens the object again has the first request's last events behind it.
+  // A handler that opens the object again hears the end of the first request all the same, as in Chromium.
   const again = new XMLHttpRequest();
   const seen = [];
   again.onload = () => { seen.push("load"); again.open("GET", "https://example.com/2"); };
@@ -140,15 +140,27 @@ const listen = (target, types, log) => { for (const type of types) target.addEve
   again.send();
   requests.pop().success({ data: utf8("1"), statusCode: 200, header: {} });
   await later();
-  assert.deepEqual([seen, again.readyState], [["load"], 1]);
+  assert.deepEqual([seen, again.readyState], [["load", "loadend"], 1]);
+
+  // One that is over, then aborted, is as it was before it was sent.
+  const over = new XMLHttpRequest();
+  over.open("GET", "https://example.com/1");
+  over.send();
+  requests.pop().success({ data: utf8("1"), statusCode: 200, header: {} });
+  await later();
+  over.abort();
+  over.withCredentials = true;
+  assert.deepEqual([over.readyState, over.withCredentials], [0, true]);
 }
 
 {
   // A synchronous request: the package, a data: and a blob: URL answer before send() returns -- GameMaker's file_text_open
   // reads the game's files so -- and the network, which cannot be waited for, is the NetworkError of one that failed.
+  let loaded;
   const read = (url, type = "") => {
     const xhr = new XMLHttpRequest();
     const log = [];
+    xhr.addEventListener("load", (event) => { loaded = [event.loaded, event.total]; });
     listen(xhr, ["readystatechange", "loadstart", "progress", "load", "loadend"], log);
     xhr.open("GET", url, false);
     xhr.responseType = type;
@@ -156,6 +168,7 @@ const listen = (target, types, log) => { for (const type of types) target.addEve
     return [xhr.readyState, xhr.status, xhr.response, log.join(" ")];
   };
   assert.deepEqual(read("html5game/Teams.txt"), [4, 200, "Arizona\n", "readystatechange readystatechange load loadend"]);
+  assert.deepEqual(loaded, [8, 8]);
   assert.deepEqual(read("html5game/None.txt").slice(0, 3), [4, 404, ""]);
   assert.equal(read("data:text/plain,a%20b")[2], "a b");
   assert.equal(read(URL.createObjectURL(new Blob(["xyz"])), "arraybuffer")[2].byteLength, 3);

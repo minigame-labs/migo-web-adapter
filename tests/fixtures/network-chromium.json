@@ -1,0 +1,357 @@
+{
+ "xhr, in pieces, the length given": [
+  "readystatechange 1 -/-/- \"\"",
+  "loadstart 1 0/0/false \"\"",
+  "readystatechange 2 -/-/- \"\"",
+  "readystatechange 3 -/-/- \"abc\"",
+  "progress 3 3/9/true \"abc\"",
+  "readystatechange 3 -/-/- \"abcdef\"",
+  "progress 3 6/9/true \"abcdef\"",
+  "readystatechange 3 -/-/- \"abcdefghi\"",
+  "progress 3 9/9/true \"abcdefghi\"",
+  "readystatechange 4 -/-/- \"abcdefghi\"",
+  "load 4 9/9/true \"abcdefghi\"",
+  "loadend 4 9/9/true \"abcdefghi\""
+ ],
+ "xhr, in pieces, no length": [
+  "readystatechange 1 -/-/- \"\"",
+  "loadstart 1 0/0/false \"\"",
+  "readystatechange 2 -/-/- \"\"",
+  "readystatechange 3 -/-/- \"abcdef\"",
+  "progress 3 6/0/false \"abcdef\"",
+  "readystatechange 3 -/-/- \"abcdefghi\"",
+  "progress 3 9/0/false \"abcdefghi\"",
+  "readystatechange 4 -/-/- \"abcdefghi\"",
+  "load 4 9/0/false \"abcdefghi\"",
+  "loadend 4 9/0/false \"abcdefghi\""
+ ],
+ "xhr, in pieces, as an arraybuffer": [
+  "readystatechange 1 -/-/- \"\"",
+  "loadstart 1 0/0/false null",
+  "readystatechange 2 -/-/- null",
+  "readystatechange 3 -/-/- null",
+  "progress 3 3/9/true null",
+  "readystatechange 3 -/-/- null",
+  "progress 3 6/9/true null",
+  "readystatechange 3 -/-/- null",
+  "progress 3 9/9/true null",
+  "readystatechange 4 -/-/- 9",
+  "load 4 9/9/true 9",
+  "loadend 4 9/9/true 9"
+ ],
+ "xhr, a character cut in two": [
+  "readystatechange 1 -/-/- \"\"",
+  "loadstart 1 0/0/false \"\"",
+  "readystatechange 2 -/-/- \"\"",
+  "readystatechange 3 -/-/- \"a€b\"",
+  "progress 3 5/0/false \"a€b\"",
+  "readystatechange 4 -/-/- \"a€b\"",
+  "load 4 5/0/false \"a€b\"",
+  "loadend 4 5/0/false \"a€b\""
+ ],
+ "xhr, at once": [
+  "readystatechange 1 -/-/- \"\"",
+  "loadstart 1 0/0/false \"\"",
+  "readystatechange 2 -/-/- \"\"",
+  "readystatechange 3 -/-/- \"quick\"",
+  "progress 3 5/5/true \"quick\"",
+  "readystatechange 4 -/-/- \"quick\"",
+  "load 4 5/5/true \"quick\"",
+  "loadend 4 5/5/true \"quick\""
+ ],
+ "xhr, empty": [
+  "readystatechange 1 -/-/- \"\"",
+  "loadstart 1 0/0/false \"\"",
+  "readystatechange 2 -/-/- \"\"",
+  "readystatechange 4 -/-/- \"\"",
+  "load 4 0/0/false \"\"",
+  "loadend 4 0/0/false \"\""
+ ],
+ "xhr, no content": [
+  "readystatechange 1 -/-/- \"\"",
+  "loadstart 1 0/0/false \"\"",
+  "readystatechange 2 -/-/- \"\"",
+  "readystatechange 4 -/-/- \"\"",
+  "load 4 0/0/false \"\"",
+  "loadend 4 0/0/false \"\""
+ ],
+ "xhr, HEAD": [
+  "readystatechange 1 -/-/- \"\"",
+  "loadstart 1 0/0/false \"\"",
+  "readystatechange 2 -/-/- \"\"",
+  "readystatechange 4 -/-/- \"\"",
+  "load 4 0/5/true \"\"",
+  "loadend 4 0/5/true \"\""
+ ],
+ "xhr, not found": [
+  "readystatechange 1 -/-/- \"\"",
+  "loadstart 1 0/0/false \"\"",
+  "readystatechange 2 -/-/- \"\"",
+  "readystatechange 3 -/-/- \"no such page\"",
+  "progress 3 12/0/false \"no such page\"",
+  "readystatechange 4 -/-/- \"no such page\"",
+  "load 4 12/0/false \"no such page\"",
+  "loadend 4 12/0/false \"no such page\""
+ ],
+ "xhr, dropped": [
+  "readystatechange 1 -/-/- \"\"",
+  "loadstart 1 0/0/false \"\"",
+  "readystatechange 2 -/-/- \"\"",
+  "readystatechange 3 -/-/- \"abc\"",
+  "progress 3 3/100/true \"abc\"",
+  "readystatechange 4 -/-/- \"\"",
+  "error 4 0/0/false \"\"",
+  "loadend 4 0/0/false \"\""
+ ],
+ "xhr, a body sent": [
+  "readystatechange 1 -/-/- \"\"",
+  "loadstart 1 0/0/false \"\"",
+  "upload loadstart 1 0/10/true \"\"",
+  "upload progress 1 10/10/true \"\"",
+  "upload load 1 10/10/true \"\"",
+  "upload loadend 1 10/10/true \"\"",
+  "readystatechange 2 -/-/- \"\"",
+  "readystatechange 3 -/-/- \"\"",
+  "progress 3 2/0/false \"\"",
+  "readystatechange 4 -/-/- \"10\"",
+  "load 4 2/0/false \"10\"",
+  "loadend 4 2/0/false \"10\""
+ ],
+ "xhr, timed out in the body": [
+  "readystatechange 1 -/-/- \"\"",
+  "loadstart 1 0/0/false \"\"",
+  "readystatechange 2 -/-/- \"\"",
+  "readystatechange 3 -/-/- \"abc\"",
+  "progress 3 3/9/true \"abc\"",
+  "readystatechange 3 -/-/- \"abcdef\"",
+  "progress 3 6/9/true \"abcdef\"",
+  "readystatechange 4 -/-/- \"\"",
+  "timeout 4 0/0/false \"\"",
+  "loadend 4 0/0/false \"\""
+ ],
+ "xhr, aborted at the first piece": [
+  "readystatechange 1 -/-/- \"\"",
+  "loadstart 1 0/0/false \"\"",
+  "readystatechange 2 -/-/- \"\"",
+  "readystatechange 3 -/-/- \"abc\"",
+  "progress 3 3/9/true \"abc\"",
+  "readystatechange 4 -/-/- \"\"",
+  "abort 4 0/0/false \"\"",
+  "loadend 4 0/0/false \"\""
+ ],
+ "xhr, many pieces at once": [
+  true,
+  "24/24/true \"000111222333444555666777\"",
+  "loadend 4 24/24/true \"000111222333444555666777\""
+ ],
+ "xhr, unpacked": [
+  "load 4 20/0/false \"zzzzzzzzzzzzzzzzzzzz\"",
+  "loadend 4 20/0/false \"zzzzzzzzzzzzzzzzzzzz\""
+ ],
+ "xhr, aborted half way and sent again": "quick",
+ "xhr, aborted when it has loaded": [
+  "readystatechange 4 -/-/- \"quick\"",
+  "load 4 5/5/true \"quick\"",
+  "loadend 0 0/0/false \"\""
+ ],
+ "xhr, opened again when it has loaded": [
+  "readystatechange 1 -/-",
+  "loadstart 1 0/0",
+  "readystatechange 2 -/-",
+  "readystatechange 3 -/-",
+  "progress 3 5/5",
+  "readystatechange 4 -/-",
+  "load 4 5/5",
+  "readystatechange 1 -/-",
+  "loadend 1 0/0"
+ ],
+ "xhr, sent again when it has loaded": [
+  "readystatechange 1 -/-",
+  "loadstart 1 0/0",
+  "readystatechange 2 -/-",
+  "readystatechange 3 -/-",
+  "progress 3 5/5",
+  "readystatechange 4 -/-",
+  "load 4 5/5",
+  "readystatechange 1 -/-",
+  "loadstart 1 0/0",
+  "loadend 1 0/0",
+  "readystatechange 2 -/-",
+  "readystatechange 4 -/-",
+  "load 4 0/0",
+  "loadend 4 0/0"
+ ],
+ "xhr, opened again when it is done": [
+  "readystatechange 1 -/-",
+  "loadstart 1 0/0",
+  "readystatechange 2 -/-",
+  "readystatechange 3 -/-",
+  "progress 3 5/5",
+  "readystatechange 4 -/-",
+  "readystatechange 1 -/-"
+ ],
+ "xhr, sent again when it is done": [
+  "readystatechange 1 -/-",
+  "loadstart 1 0/0",
+  "readystatechange 2 -/-",
+  "readystatechange 3 -/-",
+  "progress 3 5/5",
+  "readystatechange 4 -/-",
+  "readystatechange 1 -/-",
+  "loadstart 1 0/0",
+  "readystatechange 2 -/-",
+  "readystatechange 4 -/-",
+  "load 4 0/0",
+  "loadend 4 0/0"
+ ],
+ "xhr, opened again when it has failed": [
+  "readystatechange 1 -/-",
+  "loadstart 1 0/0",
+  "readystatechange 2 -/-",
+  "readystatechange 3 -/-",
+  "progress 3 3/100",
+  "readystatechange 4 -/-",
+  "error 4 0/0",
+  "readystatechange 1 -/-",
+  "loadend 1 0/0"
+ ],
+ "xhr, sent again when it has failed": [
+  "readystatechange 1 -/-",
+  "loadstart 1 0/0",
+  "readystatechange 2 -/-",
+  "readystatechange 3 -/-",
+  "progress 3 3/100",
+  "readystatechange 4 -/-",
+  "error 4 0/0",
+  "readystatechange 1 -/-",
+  "loadstart 1 0/0",
+  "loadend 1 0/0",
+  "readystatechange 2 -/-",
+  "readystatechange 4 -/-",
+  "load 4 0/0",
+  "loadend 4 0/0"
+ ],
+ "xhr, headers at 2": [
+  200,
+  "text/plain",
+  ""
+ ],
+ "fetch, resolves with the headers": [
+  true,
+  200,
+  "9",
+  false
+ ],
+ "fetch, read as it comes": [
+  "abc",
+  "def later",
+  "ghi later",
+  "end"
+ ],
+ "fetch, used": [
+  true,
+  "TypeError: Failed to execute 'text' on 'Response': body stream already read"
+ ],
+ "fetch, whole": [
+  "abcdefghi",
+  9
+ ],
+ "fetch, cloned while it comes": [
+  "abcdefghi",
+  "abcdefghi"
+ ],
+ "fetch, no content": [
+  false,
+  "",
+  true
+ ],
+ "fetch, HEAD": [
+  false,
+  "5",
+  "",
+  true
+ ],
+ "fetch, dropped, read": [
+  "abc",
+  "TypeError: network error"
+ ],
+ "fetch, dropped, whole": "TypeError: Failed to fetch",
+ "fetch, aborted in the body, read": "abc,AbortError",
+ "fetch, aborted in the body, whole": "AbortError",
+ "fetch, the stream cancelled": [
+  "undefined",
+  true
+ ],
+ "events, and again after the end": [
+  "made 0 true false",
+  "open 1",
+  "message 1 \"one\" id=\"\" true MessageEvent",
+  "message 1 \"two\\nlines\\n\" id=\"\" true MessageEvent",
+  "named 1 \" spaced\" id=\"7\" true MessageEvent",
+  "message 1 \"returns\" id=\"7\" true MessageEvent",
+  "message 1 \"x\" id=\"8\" true MessageEvent",
+  "error 0",
+  "open 1",
+  "message 1 \"again after 8, asked for text/event-stream\" id=\"8\" true MessageEvent",
+  "closed 2"
+ ],
+ "events, no more": [
+  "made 0 true false",
+  "open 1",
+  "message 1 \"one\" id=\"\" true MessageEvent",
+  "message 1 \"two\\nlines\\n\" id=\"\" true MessageEvent",
+  "named 1 \" spaced\" id=\"7\" true MessageEvent",
+  "message 1 \"returns\" id=\"7\" true MessageEvent",
+  "message 1 \"x\" id=\"8\" true MessageEvent",
+  "error 0",
+  "error 2",
+  "closed 2"
+ ],
+ "events, not a stream": [
+  "made 0 true false",
+  "error 2",
+  "closed 2"
+ ],
+ "events, a refusal": [
+  "made 0 true false",
+  "error 2",
+  "closed 2"
+ ],
+ "events, closed at the first": [
+  "made 0 true false",
+  "open 1",
+  "message 1 \"one\" id=\"\" true MessageEvent",
+  "closed 2"
+ ],
+ "events, closed at the first of a piece": [
+  "made 0 true false",
+  "open 1",
+  "message 1 \"first\" id=\"5\" true MessageEvent",
+  "closed 2"
+ ],
+ "events, closed at the end": [
+  "made 0 true false",
+  "open 1",
+  "message 1 \"first\" id=\"5\" true MessageEvent",
+  "message 1 \"second\" id=\"5\" true MessageEvent",
+  "error 0",
+  "closed 2"
+ ],
+ "events, the wait": [
+  true,
+  true
+ ],
+ "events, refusals": [
+  "TypeError",
+  "SyntaxError",
+  "TypeError"
+ ],
+ "events, the interface": [
+  0,
+  1,
+  2,
+  2,
+  "[object EventSource]",
+  "CLOSED,CONNECTING,OPEN,close,onerror,onmessage,onopen,readyState,url,withCredentials"
+ ]
+}

@@ -56,6 +56,7 @@ import { DOMRectList } from "./dom-rect.js";
 import { installPrefixedAliases } from "./prefixed-aliases.js";
 import XMLHttpRequest, { XMLHttpRequestEventTarget, XMLHttpRequestUpload } from "./xhr.js";
 import WebSocket from "./websocket.js";
+import EventSource from "./event-source.js";
 import FileReader from "./file-reader.js";
 import Intl from "./intl.js";
 import DOMException from "./dom-exception.js";
@@ -652,7 +653,7 @@ if (!globalThis.__migoWebAdapterInjected) {
     Image, Audio,
     UserActivation, MediaDevices, Clipboard,
     speechSynthesis, SpeechSynthesis, SpeechSynthesisUtterance, SpeechSynthesisEvent, SpeechSynthesisErrorEvent,
-    XMLHttpRequest, XMLHttpRequestEventTarget, XMLHttpRequestUpload, WebSocket, FileReader,
+    XMLHttpRequest, XMLHttpRequestEventTarget, XMLHttpRequestUpload, WebSocket, EventSource, FileReader,
     Storage, localStorage, sessionStorage,
     // window EventTarget surface (touch/resize/etc.). Games commonly do
     // `window.addEventListener('touchstart', ...)`.
