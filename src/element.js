@@ -245,7 +245,8 @@ export function runInlineScript(node) {
 // `language` one as "text/" + the value (the Khronos suite's `<script language="x-shader/x-vertex">` is text/x-shader/x-vertex,
 // not JavaScript); with neither, or an empty one, JavaScript. A JavaScript MIME type is matched by its essence -- parameters
 // (`;charset=utf-8`) and case do not count -- from the list the standard gives. The attribute is read, not the `type`
-// property: the property reflects it.
+// property: the property reflects it. A classic script with a `nomodule` attribute is the page's copy for browsers without
+// modules, and one that has them (this adapter runs them) never runs it.
 const JAVASCRIPT_ESSENCES = new Set([
   "application/ecmascript", "application/javascript", "application/x-ecmascript", "application/x-javascript",
   "text/ecmascript", "text/javascript", "text/javascript1.0", "text/javascript1.1", "text/javascript1.2",
@@ -262,7 +263,7 @@ export function scriptKind(node) {
   else source = "text/javascript";
   if (source.toLowerCase() === "module") return "module";
   const essence = source.split(";")[0].trim().toLowerCase();
-  return JAVASCRIPT_ESSENCES.has(essence) ? "classic" : null;
+  return JAVASCRIPT_ESSENCES.has(essence) && attribute("nomodule") === null ? "classic" : null;
 }
 
 // The element's `load` or `error` event: its handler and its listeners hear it, in the order they were added (an `on<type>`
@@ -1085,7 +1086,9 @@ export class HTMLScriptElement extends HTMLElement {
   // `src` and `type` are the element's own attributes, reflected: the empty string while there is none, not undefined. A
   // page walks `getElementsByTagName("script")` reading `script.src.length` to find where its scripts live (the Khronos WebGL
   // suite's `finishTest`), and a script element that holds a shader has no src.
-  static reflectedAttributes = new Set(["src", "type"]);
+  // `noModule` is how a page asks whether modules run at all: Construct 3's support check looks for the name on the
+  // prototype, and with none there every game it exports stopped at "Software update needed".
+  static reflectedAttributes = new Set(["src", "type", "nomodule"]);
 
   constructor() { super("script"); }
 
@@ -1096,6 +1099,10 @@ export class HTMLScriptElement extends HTMLElement {
   get type() { const value = this.getAttribute("type"); return value === null ? "" : value; }
 
   set type(value) { this.setAttribute("type", value); }
+
+  get noModule() { return this.hasAttribute("nomodule"); }
+
+  set noModule(value) { this.toggleAttribute("nomodule", !!value); }
 
   get text() { return this.textContent; }
 

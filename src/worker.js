@@ -141,11 +141,10 @@ export default class Worker extends EventTarget {
     this.onerror = null;
     this._closed = false;
     this._name = options && options.name !== undefined ? String(options.name) : "";
-    if (options && options.type === "module") {
-      // A module worker's `import` statements need a module loader this scope does not have.
-      this._fail(new Error("a module worker (type: 'module') is not supported"));
-      return;
-    }
+    // `options.type` is not read. This scope has no module loader, and a browser without module workers has no `type`
+    // member in its WorkerOptions: it runs the script as a classic one, and an `import` in it is a SyntaxError at the
+    // worker's `error` event. Pages find out by passing `{ get type() { supported = true; } }`: Construct 3 took the read
+    // for support, moved its game into a module worker, and no game set to use a worker drew anything.
     let source;
     try {
       source = readScript(url);
