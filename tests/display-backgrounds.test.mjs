@@ -30,7 +30,13 @@ function hostCanvas() {
 
 function recordingContext() {
   return {
-    fillStyle: "#000000", globalAlpha: 1, t: [1, 0, 0, 1, 0, 0],
+    // A context reads an opaque colour back as #rrggbb.
+    fill: "#000000",
+    get fillStyle() { return this.fill; },
+    set fillStyle(value) {
+      this.fill = String(value).replace(/^rgb\((\d+), (\d+), (\d+)\)$/, (_, ...rgb) => "#" + rgb.slice(0, 3).map((part) => Number(part).toString(16).padStart(2, "0")).join(""));
+    },
+    globalAlpha: 1, t: [1, 0, 0, 1, 0, 0],
     setTransform(...m) { this.t = m; },
     clearRect() { calls.push(["clear"]); },
     fillRect(...box) {

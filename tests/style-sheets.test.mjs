@@ -77,7 +77,7 @@ const canvas = (props = {}) => {
   container.className = "unity-mobile";
   assert.equal(c.clientWidth, 390, "with the class, the sheet's 100% of the window");
   assert.equal(c.clientHeight, 844);
-  assert.equal(cascadedValue(c, "backgroundColor"), "#231F20", "background's colour, from the shorthand");
+  assert.equal(cascadedValue(c, "backgroundColor"), "rgb(35, 31, 32)", "background's colour, from the shorthand");
   assert.equal(getComputedStyle(c).width, "390px");
   await settle();
   assert.deepEqual(seen, ["load"], "the link's load fires after it is read");

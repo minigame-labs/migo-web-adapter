@@ -3,8 +3,8 @@
 // It was a plain object: properties set by name (`style.width = "100%"`, which three.js, Pixi and Phaser do) worked, and
 // every method a style has threw. lil-gui -- three.js's examples build their debug panels with it -- sets a custom
 // property through `style.setProperty("--width", ...)` while it constructs, so in games_fps the panel's constructor threw
-// inside the level loader's callback. Properties stay own, enumerable, camel-cased strings (what getComputedStyle and the
-// display compositor read with Object.keys); the methods and the computed members are on the prototype.
+// inside the level loader's callback. Properties that are set are own, enumerable, camel-cased strings (what getComputedStyle
+// and the display compositor read with Object.keys); the methods and the computed members are on the prototype.
 //
 //   setProperty(name, value, priority)  name in CSS form (`background-color`, `--custom`); an empty value removes it
 //   getPropertyValue(name) / removeProperty(name) / getPropertyPriority(name)
@@ -17,6 +17,7 @@
 // styleAttribute / setStyleAttribute / removeStyleAttribute are that, for element.js and canvas.js.
 
 import { CSS_PROPERTIES } from "./css-properties.js";
+import { canonicalValue } from "./css-value.js";
 
 const priorities = new WeakMap();
 
@@ -90,14 +91,68 @@ export function parseDeclarations(text) {
 let priorityGeneration = 0;
 export const stylePriorityGeneration = () => priorityGeneration;
 
+// The property's descriptor on every style that has it set, by key.
+const descriptors = new Map();
+// What a declaration does to its private values, for the accessors and functions outside the class.
+let valueOf, declare, undeclare;
+
+function declaredProperty(key) {
+  let descriptor = descriptors.get(key);
+  if (descriptor === undefined) {
+    descriptor = {
+      get() { return valueOf(this, key); },
+      set(value) { declare(this, key, value); },
+      enumerable: true,
+      configurable: true,
+    };
+    descriptors.set(key, descriptor);
+  }
+  return descriptor;
+}
+
 export class CSSStyleDeclaration {
+  // The values of the properties that are set, by key. Each is an own accessor of the style, one descriptor for all
+  // styles, so that every write -- `style.opacity = .5` in a page's loop -- is one of CSS text: a number is its digits,
+  // null removes the declaration, and what is read back is what a browser writes (css-value.js). Kept as a plain
+  // property, the second write on was the page's own value: a number, which `cssText` left out and a parser threw on.
+  #values = new Map();
+  // Told of each change, for a style that is a rule's (cssom.js).
+  #onChange;
+
+  constructor(onChange = null) {
+    this.#onChange = onChange;
+  }
+
+  static {
+    valueOf = (style, key) => style.#values.get(key) ?? "";
+    undeclare = (style, key) => {
+      style.#values.delete(key);
+      delete style[key];
+      style.#onChange?.();
+    };
+    // `style[key] = value`, of a property CSS has.
+    declare = (style, key, value) => {
+      // Not a value of any property's: the declaration stands.
+      if (value === undefined) return;
+      const text = value === null ? "" : canonicalValue(key, String(value));
+      changed.add(style);
+      if (priorities.get(style)?.delete(key)) priorityGeneration++;
+      if (text === "") { undeclare(style, key); return; }
+      if (!style.#values.has(key)) Object.defineProperty(style, key, declaredProperty(key));
+      style.#values.set(key, text);
+      style.#onChange?.();
+    };
+  }
+
   setProperty(name, value, priority = "") {
     priorityGeneration++;
     const key = keyOf(name);
     const text = value === null || value === undefined ? "" : String(value);
-    if (text === "") { this.removeProperty(name); return; }
+    if (text.trim() === "") { this.removeProperty(name); return; }
     this[key] = text;
     changed.add(this);
+    // One no browser has, a custom property most often, is kept as the page wrote it.
+    if (!(key in CSSStyleDeclaration.prototype)) this.#onChange?.();
     const map = priorities.get(this);
     if (String(priority).toLowerCase() === "important") {
       (map || priorities.set(this, new Map()).get(this)).set(key, "important");
@@ -121,7 +176,7 @@ export class CSSStyleDeclaration {
     const key = keyOf(name);
     const previous = this.getPropertyValue(name);
     if (previous !== "") changed.add(this);
-    delete this[key];
+    undeclare(this, key);
     const map = priorities.get(this);
     if (map) map.delete(key);
     return previous;
@@ -136,7 +191,7 @@ export class CSSStyleDeclaration {
   set cssText(text) {
     priorityGeneration++;
     changed.add(this);
-    for (const key of Object.keys(this)) delete this[key];
+    for (const key of Object.keys(this)) undeclare(this, key);
     priorities.delete(this);
     for (const [name, value, priority] of parseDeclarations(text)) this.setProperty(name, value, priority);
   }
@@ -159,17 +214,14 @@ export class CSSStyleDeclaration {
 // and a library tells what the browser supports by asking for it: GSAP's CSS plugin looks for `"transform" in style`,
 // found neither it nor a prefixed name, went on with the name it got back -- null -- and every tween of an element's
 // transform threw (Kuzushi's interface). jQuery's vendor-prefix lookup and Modernizr ask the same way. Set, a property
-// is an own, enumerable property of the style as before: what cssText, Object.keys and the cascade read. Its CSS name
+// is an own, enumerable one of the style: what cssText, Object.keys and the cascade read. Its CSS name
 // (`background-color`, `float`) reads and writes the same declaration, as in a browser.
 for (const listed of CSS_PROPERTIES) {
   const key = keyOf(nameOf(listed));
   if (!Object.prototype.hasOwnProperty.call(CSSStyleDeclaration.prototype, key)) {
     Object.defineProperty(CSSStyleDeclaration.prototype, key, {
       get() { return ""; },
-      set(value) {
-        Object.defineProperty(this, key, { value, writable: true, enumerable: true, configurable: true });
-        changed.add(this);
-      },
+      set(value) { declare(this, key, value); },
       configurable: true,
     });
   }
@@ -186,8 +238,7 @@ for (const listed of CSS_PROPERTIES) {
 /// The value of `element`'s style attribute, null when it has none. The text setAttribute gave it while its declarations
 /// are still the ones that text made (Chromium keeps `color:red` as written), else their serialization -- `color: red;`
 /// once `style.color` was set, and "" once a change emptied them: as Chromium, which writes the attribute back from the
-/// declarations when it is read. A property set after the first one on the same name is a plain write the adapter does
-/// not see, so it is the serialization that tells whether the text still stands.
+/// declarations when it is read. The serialization tells whether the text still stands.
 export function styleAttribute(element) {
   const style = element.style;
   const css = style instanceof CSSStyleDeclaration ? style.cssText : "";

@@ -241,22 +241,10 @@ for (const [name, value] of Object.entries(TYPES)) {
 // A rule's declarations, whose every change is an edit of the sheet the rule is in.
 function watchedStyle(rule, text) {
   let quiet = true;
-  const style = new CSSStyleDeclaration();
-  const proxy = new Proxy(style, {
-    set(target, key, value, receiver) {
-      const ok = Reflect.set(target, key, value, receiver);
-      if (!quiet) edited(sheetOfRule(rule));
-      return ok;
-    },
-    deleteProperty(target, key) {
-      const ok = Reflect.deleteProperty(target, key);
-      if (!quiet) edited(sheetOfRule(rule));
-      return ok;
-    },
-  });
-  for (const [name, value, priority] of parseDeclarations(text)) proxy.setProperty(name, value, priority);
+  const style = new CSSStyleDeclaration(() => { if (!quiet) edited(sheetOfRule(rule)); });
+  for (const [name, value, priority] of parseDeclarations(text)) style.setProperty(name, value, priority);
   quiet = false;
-  return proxy;
+  return style;
 }
 
 const block = (declarations) => (declarations ? `{ ${declarations} }` : "{ }");

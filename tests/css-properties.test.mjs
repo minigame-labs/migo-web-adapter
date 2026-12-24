@@ -54,7 +54,7 @@ style.float = "left";
 assert.equal(style.cssFloat, "left");
 assert.equal(style.float, "left");
 style.zIndex = 3;
-assert.equal(style.zIndex, 3, "a value is kept as it was written");
+assert.equal(style.zIndex, "3", "a number is its digits");
 assert.equal(style.getPropertyValue("z-index"), "3");
 // Removed: back to "".
 style.removeProperty("transform");
