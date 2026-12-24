@@ -13,8 +13,10 @@
 // Internet Explorer that has none; with the attributes kept as fields the answer was false, and every request the game
 // made after that ended in "Cannot set property response of #<XMLHttpRequest> which has only a getter".
 //
-// The response is received whole and decoded when it is first read: a page that reads `response` as bytes pays for no
-// text, and one that asks twice gets the same object.
+// The response's pieces are told as they come: `progress` carries how much there is, at most once in 50 ms as the standard
+// has it, and the total is the Content-Length the server gave. They are kept as bytes and decoded when the page reads
+// them: a page that reads `response` as bytes pays for no text, one that asks twice gets the same object, and one that
+// reads `responseText` at every `progress` has each byte decoded once.
 
 import EventTarget from "./event-target.js";
 import DOMException from "./dom-exception.js";
@@ -22,7 +24,7 @@ import { Event, ProgressEvent } from "./events.js";
 import { markTrusted } from "./event-state.js";
 import { TextDecoder, TextEncoder } from "./text-codec.js";
 import { Blob } from "./blob.js";
-import { loadResource, loadResourceSync, statusText } from "./resource.js";
+import { joinedBytes, loadResource, loadResourceSync, statusText } from "./resource.js";
 import { FormData, encodeFormData } from "./form-data.js";
 import { DOMParser, parseXMLDocument } from "./dom-parser.js";
 import { defineConstants } from "./constants.js";
@@ -32,6 +34,8 @@ const UNSENT = 0, OPENED = 1, HEADERS_RECEIVED = 2, LOADING = 3, DONE = 4;
 const RESPONSE_TYPES = new Set(["", "arraybuffer", "blob", "document", "json", "text"]);
 // The methods whose name is upper-cased (Fetch, "normalize a method"); any other is sent as the page spelled it.
 const NORMALIZED = /^(delete|get|head|options|post|put)$/i;
+// The least time between two `progress` events, in milliseconds.
+const PROGRESS_EVERY = 50;
 const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 
 const exception = (message, name) => new (globalThis.DOMException || DOMException)(message, name);
@@ -42,11 +46,18 @@ function charsetOf(contentType) {
 }
 
 // Encoding's "decode": a byte order mark says the encoding, whatever the headers do.
-function decodeBytes(bytes, label) {
-  const view = new Uint8Array(bytes);
+// The encoding of text that begins with `view`: the one its byte order mark says, or `label`.
+function encodingOf(view, label) {
   if (view[0] === 0xff && view[1] === 0xfe) label = "utf-16le";
   else if (view[0] === 0xef && view[1] === 0xbb && view[2] === 0xbf) label = "utf-8";
-  try { return new TextDecoder(label).decode(view); } catch (_) { return new TextDecoder("utf-8").decode(view); }
+  return label;
+}
+function decoderFor(view, label) {
+  try { return new TextDecoder(encodingOf(view, label)); } catch (_) { return new TextDecoder("utf-8"); }
+}
+function decodeBytes(bytes, label) {
+  const view = new Uint8Array(bytes);
+  return decoderFor(view, label).decode(view);
 }
 
 export class XMLHttpRequestEventTarget extends EventTarget {}
@@ -72,6 +83,10 @@ export default class XMLHttpRequest extends XMLHttpRequestEventTarget {
   #load = null; // the request in flight
   #uploading = 0; // the bytes of a body whose upload the page has not been told the end of
   #received = null; // what came back: { status, statusText, url, headers, body }, null for none and for a failure
+  #chunks = []; // the body so far, until it is `#received.body`
+  #loaded = 0; // its bytes
+  #told = null; // the last progress told: { loaded, at }
+  #partial = null; // the text of the first `chunks` of them: { decoder, text, chunks }
   #value = undefined; // the response as the page's response type has it, made when it is first read
   #document = undefined;
 
@@ -208,9 +223,13 @@ export default class XMLHttpRequest extends XMLHttpRequestEventTarget {
       this.#sendAndWait({ url: this.#url, method, headers, body: sendBody });
       return;
     }
-    const load = this.#load = loadResource({ url: this.#url, method, headers, body: sendBody, timeout: this.#timeout });
+    const load = this.#load = loadResource({
+      url: this.#url, method, headers, body: sendBody, timeout: this.#timeout,
+      onHead: (head) => this.#begin(load, head),
+      onChunk: (chunk) => this.#take(load, chunk),
+    });
     load.promise.then(
-      (received) => { if (this.#load === load) this.#complete(load, received); },
+      () => { if (this.#load === load) this.#complete(load); },
       (failure) => {
         if (this.#load !== load) return;
         this.#load = null;
@@ -235,10 +254,8 @@ export default class XMLHttpRequest extends XMLHttpRequestEventTarget {
     }
     this.#sent = false;
     this.#received = received;
-    this.#setReady(DONE);
-    const total = received.body.byteLength;
-    if (this.#received === received) fireProgress(this, "load", total, total);
-    if (this.#received === received && this.#readyState === DONE) fireProgress(this, "loadend", total, total);
+    this.#loaded = received.body.byteLength;
+    this.#finish();
   }
 
   #setReady(state) {
@@ -256,37 +273,70 @@ export default class XMLHttpRequest extends XMLHttpRequestEventTarget {
     this.#received = null;
     this.#value = undefined;
     this.#document = undefined;
+    this.#chunks = [];
+    this.#loaded = 0;
+    this.#told = null;
+    this.#partial = null;
   }
 
-  // The response is here, whole. A handler may abort the request or open the object again at any of these events, and the
+  // The body's length as the server gave it: 0 when it gave none, or gave that of an encoding the runtime undid.
+  #total() {
+    const headers = this.#received ? this.#received.headers : {};
+    const length = /^\d+$/.test(headers["content-length"]) && !headers["content-encoding"] ? Number(headers["content-length"]) : 0;
+    return length >= this.#loaded ? length : 0;
+  }
+
+  // The response, as it comes. A handler may abort the request or open the object again at any of these events, and the
   // rest of them are then no longer its own.
-  #complete(load, received) {
-    const current = () => this.#load === load;
+  #begin(load, head) {
     if (this.#uploading > 0) {
       const total = this.#uploading;
       this.#uploading = 0;
       for (const type of ["progress", "load", "loadend"]) {
         fireProgress(this.#upload, type, total, total);
-        if (!current()) return;
+        if (this.#load !== load) return;
       }
     }
-    this.#received = received;
+    this.#received = head;
     this.#setReady(HEADERS_RECEIVED);
-    if (!current()) return;
-    const total = received.body.byteLength;
-    if (total > 0) {
-      this.#setReady(LOADING);
-      if (!current()) return;
-      fireProgress(this, "progress", total, total);
-      if (!current()) return;
+  }
+
+  #take(load, chunk) {
+    this.#chunks.push(chunk);
+    this.#loaded += chunk.byteLength;
+    const now = Date.now();
+    if (this.#told !== null && now - this.#told.at < PROGRESS_EVERY && now >= this.#told.at) return;
+    this.#tellProgress(load, now);
+  }
+
+  #tellProgress(load, now) {
+    this.#told = { loaded: this.#loaded, at: now };
+    this.#setReady(LOADING);
+    if (this.#load === load) fireProgress(this, "progress", this.#loaded, this.#total());
+  }
+
+  #complete(load) {
+    // The last of it, when it came too soon after what was told before.
+    if (this.#told !== null && this.#told.loaded < this.#loaded) {
+      this.#tellProgress(load, Date.now());
+      if (this.#load !== load) return;
     }
+    const received = this.#received;
+    received.body = joinedBytes(this.#chunks);
+    this.#chunks = [];
+    this.#partial = null;
     this.#load = null;
     this.#sent = false;
+    this.#finish();
+  }
+
+  #finish() {
+    const received = this.#received;
     this.#setReady(DONE);
     if (this.#received !== received) return;
-    fireProgress(this, "load", total, total);
-    if (this.#received !== received || this.#readyState !== DONE) return;
-    fireProgress(this, "loadend", total, total);
+    fireProgress(this, "load", this.#loaded, this.#total());
+    // Told whatever the page did in `load`: a request it sent again there hears of this end while it is under way.
+    fireProgress(this, "loadend", this.#loaded, this.#total());
   }
 
   // The XHR standard's "request error steps".
@@ -301,7 +351,6 @@ export default class XMLHttpRequest extends XMLHttpRequestEventTarget {
       fireProgress(this.#upload, "loadend");
     }
     fireProgress(this, type);
-    if (this.#readyState !== DONE) return;
     fireProgress(this, "loadend");
   }
 
@@ -311,8 +360,18 @@ export default class XMLHttpRequest extends XMLHttpRequestEventTarget {
 
   #text() {
     if (this.#readyState < LOADING || !this.#received) return "";
+    if (this.#received.body === null) return this.#textSoFar();
     if (this.#value === undefined) this.#value = decodeBytes(this.#received.body, charsetOf(this.#contentType()));
     return this.#value;
+  }
+
+  // The text of what has come, a character whose bytes are not all here left for the next time.
+  #textSoFar() {
+    const chunks = this.#chunks;
+    if (this.#partial === null) this.#partial = { decoder: decoderFor(chunks[0], charsetOf(this.#contentType())), text: "", chunks: 0 };
+    const partial = this.#partial;
+    for (; partial.chunks < chunks.length; partial.chunks++) partial.text += partial.decoder.decode(chunks[partial.chunks], { stream: true });
+    return partial.text;
   }
 
   #object(type) {

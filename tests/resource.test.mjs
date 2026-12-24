@@ -249,6 +249,17 @@ await test("XHR: abort, state errors", async () => {
   assert.equal(x.status, 0);
 });
 
+await test("XHR: a package file aborted before it is read is heard of no more", async () => {
+  const xhr = new XMLHttpRequest();
+  const seen = [];
+  for (const type of ["readystatechange", "progress", "load", "abort", "loadend"]) xhr.addEventListener(type, () => seen.push(`${type} ${xhr.readyState}`));
+  xhr.open("GET", "assets/tone.wav");
+  xhr.send();
+  xhr.abort();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual(seen, ["readystatechange 1", "readystatechange 4", "abort 4", "loadend 4"]);
+});
+
 await test("XHR: the constants", () => {
   assert.equal(XMLHttpRequest.DONE, 4);
   assert.equal(new XMLHttpRequest().LOADING, 3);

@@ -86,7 +86,7 @@ RuntimeConfig config = new RuntimeConfig.Builder(context)
 | BOM 对象 | `screen`、`navigator`、`location`、`document`、`localStorage` |
 | Window 自引用 | `window`、`self`、`parent`、`top`；全局对象是一个 `Window`（`window instanceof Window` 为真；它是接口，构造函数会抛错），`focus()` / `blur()` 不做任何事：游戏窗口始终是聚焦的那个 |
 | 文档与窗口成员 | `document.cookie`：脚本设什么就读回什么（`name=value` 对）——同名再设即替换，`expires` 已过或 `max-age` 不大于 0 即删除，拒绝 `HttpOnly`，不发往任何地方、运行结束即消失。文档标记的属性（`doctype`、`compatMode`、`characterSet`、`contentType`、`referrer`、`domain`、`lastModified`、`dir`、`designMode`）；`scripts`、`forms`、`images`、`links`、`anchors`、`embeds` 为实时集合；`scrollingElement`；全屏 API（`requestFullscreen`、`fullscreenElement`、`fullscreenEnabled`、在元素与 document 上的 `fullscreenchange`、`exitFullscreen` 及 `webkit` 前缀名）；窗口内某点的 `elementFromPoint` 与 `elementsFromPoint`；`execCommand` 及其查询（都不支持任何命令）；document 的 `on<event>` 属性（设置前为 null）。`history`（`pushState`、`replaceState`、`back`、`forward`、`go`、`state`、`length`）改变 `location` 读到的地址而不加载任何东西，触发 `popstate`，只有片段不同时再触发 `hashchange`；设置 `location.hash` 是片段导航，去别的文档的导航不执行。`requestIdleCallback`（带 deadline、在之后的任务里运行）与 `cancelIdleCallback`；`CSS.supports` 与 `CSS.escape`；`visualViewport`（缩放为 1 时窗口的尺寸，随窗口收到 `resize`）；以及窗口的 `name`、`status`、`closed`、`opener`、`frameElement`、`length`、`screenX`/`screenY`，和不能开窗、移窗的页面所有的 `open`、`close`、`print`、`stop`、`moveTo`、`resizeTo` 等。 |
-| 构造函数 / 类 | `Image`、`Audio`、`XMLHttpRequest`、`WebSocket`、`FileReader`、`HTMLElement`、`Element`、`Node`、`Document`、`HTMLDocument`（document 是一个 `HTMLDocument`；`hidden` 与 `visibilityState` 是 `Document.prototype` 上的 getter，Ebitengine 就这样读取它们）、`EventTarget`、`Event`、`TouchEvent`、`MouseEvent`、`WheelEvent`、`KeyboardEvent`、`CompositionEvent`、`DeviceMotionEvent`、`GamepadEvent`、`HTMLImageElement`、`HTMLCanvasElement`、`HTMLAudioElement`、`HTMLMediaElement`、`HTMLVideoElement` |
+| 构造函数 / 类 | `Image`、`Audio`、`XMLHttpRequest`、`WebSocket`、`EventSource`、`FileReader`、`HTMLElement`、`Element`、`Node`、`Document`、`HTMLDocument`（document 是一个 `HTMLDocument`；`hidden` 与 `visibilityState` 是 `Document.prototype` 上的 getter，Ebitengine 就这样读取它们）、`EventTarget`、`Event`、`TouchEvent`、`MouseEvent`、`WheelEvent`、`KeyboardEvent`、`CompositionEvent`、`DeviceMotionEvent`、`GamepadEvent`、`HTMLImageElement`、`HTMLCanvasElement`、`HTMLAudioElement`、`HTMLMediaElement`、`HTMLVideoElement` |
 | 屏上画布 | `globalThis.canvas`(也可通过 `document.getElementById("GameCanvas")` 获取) |
 | Audio 元素 | `new Audio(src)`;`canPlayType` 按运行时能解码的格式作答(PCM WAV、MP3、Ogg Vorbis:`"probably"` / `"maybe"` / `""`),`play()` 返回 promise |
 | 资源加载 | `XMLHttpRequest`(异步)与 `fetch` / `Headers` / `Request` / `Response`,支持三类 URL:网络(`migo.request`)、`data:` 与 `blob:`,以及**游戏包**——相对路径(`assets/a.json`、`./a.png?v=3`)或源相对路径(`/assets/a.json`)都读取包内文件,文件不存在是一次已完成的请求,状态 404。`Blob` / `File`、`URL.createObjectURL`(`Image` 可以加载它)、`createImageBitmap(blob)`、`FileReader`、`TextEncoder` / `TextDecoder`(UTF-8、UTF-16LE、windows-1252、GBK)、`AbortController` / `AbortSignal`;`EventTarget` 支持 `once`、`signal` 与 `handleEvent` 对象。`fetch` 的响应没有 `body` 流,流式读取的库据此得知只能整体读取 |
@@ -168,7 +168,7 @@ new pc.Application(canvas, { graphicsDeviceOptions: { deviceTypes: ['webgl2'] } 
 ## 这个适配层不是什么
 
 - **不是完整的 DOM**。我们只提供一个基础的 `Node`/`Element`/`HTMLElement` 树，深度刚好够引擎启动阶段的调用（`appendChild`、`parentNode`、`setAttribute`、`getBoundingClientRect`）不会抛错。我们不运行真正的布局引擎，不做 CSS 选择器匹配，不解析 HTML。`document.querySelector`、`getElementsByTagName` 等会返回空结果。
-- **不是完整的浏览器网络栈**。`XMLHttpRequest` 和 `WebSocket` 覆盖了引擎常见的代码路径，但不支持 CORS、cookie、响应流、`Blob` 与 `FormData`。
+- **不是完整的浏览器网络栈**。`XMLHttpRequest`、`fetch`、`WebSocket` 和 `EventSource` 覆盖了引擎常见的代码路径，但没有 CORS 和 cookie。
 - **不是完整的 WebAudio**。`new Audio(src)` 会桥接到 `migo.createInnerAudioContext`。`AudioContext` 图（振荡器、滤波器等）由 migo 运行时直接在 `globalThis.AudioContext` 下提供，不是由这个适配层提供的。
 - **不是真正的 `FileReader`**。我们支持针对简单输入（`string`、`ArrayBuffer`）的 `readAsText`/`readAsArrayBuffer`/`readAsDataURL`。不支持 `Blob` 流式读取。
 
@@ -196,6 +196,7 @@ src/
   local-storage.js  基于 migo.*StorageSync 实现的 localStorage
   xhr.js            基于 migo.request 实现的 XMLHttpRequest
   websocket.js      基于 migo.connectSocket 实现的 WebSocket
+  event-source.js   基于 resource.js 实现的 EventSource
   file-reader.js    FileReader 的简单实现
   intl.js           最小化的 Intl polyfill（仅在 globalThis.Intl 缺失时发布）
 scripts/
