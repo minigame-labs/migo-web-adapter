@@ -126,6 +126,7 @@ function releaseScreenFromProbes(screen, doc) {
                 if (screen.width !== handed.width) screen.width = handed.width;
                 if (screen.height !== handed.height) screen.height = handed.height;
                 screen._sizedByContent = handed.sized;
+                setHidden(doc, "_screenHanded", false);
               }
             },
             restoreContext() { extension.restoreContext(); },
@@ -219,6 +220,8 @@ const document = {
   // feature-detection canvases an engine makes while its script loads.
   _domReady: false,
   _mainCanvasRouted: false,
+  // Whether the screen is a canvas the page asked for by createElement, and has not let go of (`releaseScreenFromProbes`).
+  _screenHanded: false,
 
   createElement(tag) {
     const t = String(tag).toLowerCase();
@@ -249,6 +252,7 @@ const document = {
           && screen && !screen._context && !screen._sizedByContent
           && this.getElementsByTagName("canvas").length === 0) {
         setHidden(this, "_mainCanvasRouted", true);
+        setHidden(this, "_screenHanded", true);
         releaseScreenFromProbes(screen, this);
         return screen;
       }
