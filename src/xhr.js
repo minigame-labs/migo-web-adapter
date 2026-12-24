@@ -1,6 +1,11 @@
 // XMLHttpRequest (the XHR standard), over resource.js: the network (`migo.request`), data: URLs and the game package (a
-// relative path is a file in the package, the origin being the package). Asynchronous only -- there is no way to block a
-// Migo script on I/O.
+// relative path is a file in the package, the origin being the package).
+//
+// A synchronous request (`open(method, url, false)`) is answered at once from the package, a data: or a blob: URL:
+// GameMaker's file_text_open reads the game's included files that way, and Emscripten its lazy files. One to the network
+// is refused by send() with the NetworkError a browser gives a synchronous request that fails, as there is no way to block a
+// Migo script on the network. It may have a response type, which a browser allows only in a worker: this adapter's workers
+// run in the page's realm (worker.js), with this XMLHttpRequest.
 //
 // Its attributes are accessors on the prototype, read from what the request holds, as WebIDL has them, and not fields of
 // the object: a page asks the prototype what a browser can do and mends what it lacks. GameMaker's runner defines a
@@ -17,7 +22,7 @@ import { Event, ProgressEvent } from "./events.js";
 import { markTrusted } from "./event-state.js";
 import { TextDecoder, TextEncoder } from "./text-codec.js";
 import { Blob } from "./blob.js";
-import { loadResource, statusText } from "./resource.js";
+import { loadResource, loadResourceSync, statusText } from "./resource.js";
 import { FormData, encodeFormData } from "./form-data.js";
 import { DOMParser, parseXMLDocument } from "./dom-parser.js";
 import { defineConstants, defineHandlerAttributes } from "./handler-attributes.js";
@@ -61,6 +66,7 @@ export default class XMLHttpRequest extends XMLHttpRequestEventTarget {
   #url = "";
   #headers = {};
   #mimeOverride = null;
+  #async = true;
   #sent = false;
   #load = null; // the request in flight
   #uploading = 0; // the bytes of a body whose upload the page has not been told the end of
@@ -119,14 +125,13 @@ export default class XMLHttpRequest extends XMLHttpRequestEventTarget {
     return this.#readyState === DONE ? this.#responseDocument() : null;
   }
 
-  open(method, url, async = true) {
+  open(method, url, async) {
     if (arguments.length < 2) throw new TypeError(`Failed to execute 'open' on 'XMLHttpRequest': 2 arguments required, but only ${arguments.length} present.`);
     method = String(method);
     if (!TOKEN.test(method)) throw exception(`Failed to execute 'open' on 'XMLHttpRequest': '${method}' is not a valid HTTP method.`, "SyntaxError");
-    if (!async) {
-      throw exception("Synchronous XMLHttpRequest is not supported: a script cannot block on I/O here.", "InvalidAccessError");
-    }
+    async = async === undefined || !!async;
     this.#cancel();
+    this.#async = async;
     this.#method = NORMALIZED.test(method) ? method.toUpperCase() : method;
     this.#url = String(url);
     this.#headers = {};
@@ -198,6 +203,10 @@ export default class XMLHttpRequest extends XMLHttpRequestEventTarget {
       type = "text/plain;charset=UTF-8";
     }
     if (type !== null && !Object.keys(headers).some((key) => key.toLowerCase() === "content-type")) headers["Content-Type"] = type;
+    if (!this.#async) {
+      this.#sendAndWait({ url: this.#url, method, headers, body: sendBody });
+      return;
+    }
     const load = this.#load = loadResource({ url: this.#url, method, headers, body: sendBody, timeout: this.#timeout });
     load.promise.then(
       (received) => { if (this.#load === load) this.#complete(load, received); },
@@ -211,6 +220,24 @@ export default class XMLHttpRequest extends XMLHttpRequestEventTarget {
     if (this.#load !== load || sendBody === undefined) return;
     this.#uploading = typeof sendBody === "string" ? new TextEncoder().encode(sendBody).length : sendBody.byteLength ?? sendBody.size;
     if (this.#uploading > 0) fireProgress(this.#upload, "loadstart", 0, this.#uploading);
+  }
+
+  #sendAndWait(request) {
+    let received;
+    try {
+      received = loadResourceSync(request);
+    } catch (error) {
+      this.#sent = false;
+      this.#forget();
+      this.#readyState = DONE;
+      throw exception(`Failed to execute 'send' on 'XMLHttpRequest': Failed to load '${request.url}': ${(error && error.message) || error}.`, "NetworkError");
+    }
+    this.#sent = false;
+    this.#received = received;
+    this.#setReady(DONE);
+    const total = received.body.byteLength;
+    if (this.#received === received) fireProgress(this, "load", total, total);
+    if (this.#received === received && this.#readyState === DONE) fireProgress(this, "loadend", total, total);
   }
 
   #setReady(state) {

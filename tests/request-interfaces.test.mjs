@@ -5,12 +5,19 @@
 import assert from "node:assert/strict";
 
 const later = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
+const utf8 = (text) => new TextEncoder().encode(text).buffer;
 const requests = [];
 const sockets = [];
 globalThis.migo = {
   getSystemInfoSync: () => ({ screenWidth: 100, screenHeight: 100, windowWidth: 100, windowHeight: 100, pixelRatio: 1, platform: "android", system: "Android 14", language: "en", version: "1" }),
   createCanvas: () => ({ width: 0, height: 0, style: {}, getContext: () => null, addEventListener() {}, removeEventListener() {} }),
   createImage: () => ({}),
+  getFileSystemManager: () => ({
+    readFileSync(path) {
+      if (path === "html5game/Teams.txt") return utf8("Arizona\n").slice(0);
+      throw Object.assign(new Error(`readFileSync:fail no such file or directory, open '${path}'`), { errMsg: "readFileSync:fail no such file or directory" });
+    },
+  }),
   onTouchStart() {}, onTouchMove() {}, onTouchEnd() {}, onTouchCancel() {},
   request(options) { requests.push(options); return { abort() { options.aborted = true; } }; },
   connectSocket(options) {
@@ -28,7 +35,6 @@ for (const name of ["XMLHttpRequest", "WebSocket", "FileReader", "Blob", "CloseE
 await import("../src/index.js");
 const { XMLHttpRequest, WebSocket, FileReader, Blob } = globalThis;
 const refused = (name) => (error) => error.name === name;
-const utf8 = (text) => new TextEncoder().encode(text).buffer;
 const listen = (target, types, log) => { for (const type of types) target.addEventListener(type, (event) => log.push(event.type)); };
 
 // ---- what a page asks the prototypes ----------------------------------------------------------------------------------
@@ -135,6 +141,26 @@ const listen = (target, types, log) => { for (const type of types) target.addEve
   requests.pop().success({ data: utf8("1"), statusCode: 200, header: {} });
   await later();
   assert.deepEqual([seen, again.readyState], [["load"], 1]);
+}
+
+{
+  // A synchronous request: the package, a data: and a blob: URL answer before send() returns -- GameMaker's file_text_open
+  // reads the game's files so -- and the network, which cannot be waited for, is the NetworkError of one that failed.
+  const read = (url, type = "") => {
+    const xhr = new XMLHttpRequest();
+    const log = [];
+    listen(xhr, ["readystatechange", "loadstart", "progress", "load", "loadend"], log);
+    xhr.open("GET", url, false);
+    xhr.responseType = type;
+    xhr.send(null);
+    return [xhr.readyState, xhr.status, xhr.response, log.join(" ")];
+  };
+  assert.deepEqual(read("html5game/Teams.txt"), [4, 200, "Arizona\n", "readystatechange readystatechange load loadend"]);
+  assert.deepEqual(read("html5game/None.txt").slice(0, 3), [4, 404, ""]);
+  assert.equal(read("data:text/plain,a%20b")[2], "a b");
+  assert.equal(read(URL.createObjectURL(new Blob(["xyz"])), "arraybuffer")[2].byteLength, 3);
+  assert.throws(() => read("https://example.com/a"), refused("NetworkError"));
+  assert.equal(requests.length, 0, "and nothing is asked of the network");
 }
 
 // ---- WebSocket --------------------------------------------------------------------------------------------------------

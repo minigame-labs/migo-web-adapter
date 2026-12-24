@@ -232,11 +232,10 @@ await test("XHR: the network, with headers and a body", async () => {
   assert.ok(failed.events.includes("error") && !failed.events.includes("load"));
 });
 
-await test("XHR: abort, state errors, sync", async () => {
+await test("XHR: abort, state errors", async () => {
   const x = new XMLHttpRequest();
   assert.throws(() => x.send(), (e) => e.name === "InvalidStateError");
   assert.throws(() => x.setRequestHeader("a", "b"), (e) => e.name === "InvalidStateError");
-  assert.throws(() => x.open("GET", "a", false), (e) => e.name === "InvalidAccessError");
   const events = [];
   x.open("GET", "assets/tone.wav");
   x.onabort = () => events.push("abort");
