@@ -133,7 +133,7 @@ function readArguments(p) {
 
 // A parsed selector list is an array of chains; a chain is [{ compound, combinator }] left to right, `combinator` how the
 // compound relates to the one before it (" ", ">", "+" or "~"; null for the first). A compound is
-// { tag, universal, ids, classes, attrs, pseudos, pseudoElement }, or ANCHOR: the element a `:has()` asks about, which
+// { tag, writtenTag, universal, ids, classes, attrs, pseudos, pseudoElement }, or ANCHOR: the element a `:has()` asks about, which
 // its relative selectors start from.
 const ANCHOR = Object.freeze({ anchor: true });
 
@@ -210,10 +210,10 @@ function parseAttribute(p) {
   if (p.s[p.i] === "|" || p.s[p.i] === "*" || (startsIdent(p) && /^[^\s=~^$*\]|]*\|(?!=)/.test(p.s.slice(p.i)))) {
     throw new Unsupported("namespaced attributes");
   }
-  const name = readIdent(p).toLowerCase();
+  const written = readIdent(p), name = written.toLowerCase();
   skipWs(p);
   // A block still open at the end of the input closes there (CSS Syntax 3, 5.4.8).
-  if (p.s[p.i] === "]" || p.i >= p.s.length) { p.i++; return { name, op: null, value: null, flag: null }; }
+  if (p.s[p.i] === "]" || p.i >= p.s.length) { p.i++; return { name, written, op: null, value: null, flag: null }; }
   let op;
   if (p.s[p.i] === "=") { op = "="; p.i++; }
   else if ("~|^$*".includes(p.s[p.i]) && p.s[p.i + 1] === "=") { op = p.s[p.i] + "="; p.i += 2; }
@@ -229,14 +229,14 @@ function parseAttribute(p) {
   }
   if (p.s[p.i] !== "]" && p.i < p.s.length) throw INVALID;
   p.i++;
-  return { name, op, value, flag };
+  return { name, written, op, value, flag };
 }
 
 function parseCompound(p, mode) {
-  const c = { tag: null, universal: false, ids: [], classes: [], attrs: [], pseudos: [], pseudoElement: null };
+  const c = { tag: null, writtenTag: null, universal: false, ids: [], classes: [], attrs: [], pseudos: [], pseudoElement: null };
   let any = false;
   if (p.s[p.i] === "*") { c.universal = true; p.i++; any = true; }
-  else if (startsIdent(p)) { c.tag = readIdent(p).toLowerCase(); any = true; }
+  else if (startsIdent(p)) { c.writtenTag = readIdent(p); c.tag = c.writtenTag.toLowerCase(); any = true; }
   if (p.s[p.i] === "|" && p.s[p.i + 1] !== "=") throw new Unsupported("namespace prefixes");
   // A pseudo-element ends its compound: Chromium takes nothing after one (`::before:hover` is a SyntaxError there).
   while (c.pseudoElement === null) {
@@ -367,6 +367,12 @@ function previousElement(node) {
 
 const localName = (el) => String(el.tagName || el.nodeName || "").toLowerCase();
 
+// An element of an XML document (dom-parser.js) is known by its local name, whatever its prefix, and a selector's names are
+// compared with it and with its attributes as they are written: in XML `Tile` is not `tile`. `:first-of-type` and its like
+// count elements of one name in one namespace.
+const isXML = (el) => el._isXML === true;
+const typeOf = (el) => (isXML(el) ? `${el.localName} ${el.namespaceURI || ""}` : localName(el));
+
 const attributeOf = (el, name) => {
   if (typeof el.getAttribute === "function") {
     const value = el.getAttribute(name);
@@ -380,7 +386,7 @@ const attributeOf = (el, name) => {
 // An element's id and classes as a page last set them: the properties, which a page writes as often as the attributes
 // (an SVG element's className is an SVGAnimatedString, so its class attribute is read instead).
 const idOf = (el) => typeof el.id === "string" ? el.id : (attributeOf(el, "id") || "");
-const isHtml = (el) => !el.namespaceURI || el.namespaceURI === "http://www.w3.org/1999/xhtml";
+const isHtml = (el) => (!el.namespaceURI && !isXML(el)) || el.namespaceURI === "http://www.w3.org/1999/xhtml";
 
 // HTML 4.16.2: attributes whose values an attribute selector compares ASCII case-insensitively on an HTML element.
 const CASELESS_VALUES = new Set(("accept accept-charset align alink axis bgcolor charset checked clear codetype color compact " +
@@ -389,8 +395,8 @@ const CASELESS_VALUES = new Set(("accept accept-charset align alink axis bgcolor
   "vlink").split(" "));
 const asciiLower = (s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
 
-function matchesAttribute(el, { name, op, value, flag }) {
-  let actual = attributeOf(el, name);
+function matchesAttribute(el, { name, written, op, value, flag }) {
+  let actual = attributeOf(el, isXML(el) ? written : name);
   if (actual === null) return false;
   if (op === null) return true;
   let wanted = value;
@@ -424,8 +430,8 @@ function nthMatches(a, b, index) {
 function nthIndex(el, pseudo, ctx) {
   let siblings = elementSiblings(el);
   if (pseudo.name.endsWith("of-type")) {
-    const type = localName(el);
-    siblings = siblings.filter((s) => localName(s) === type);
+    const type = typeOf(el);
+    siblings = siblings.filter((s) => typeOf(s) === type);
   } else if (pseudo.of) {
     if (!pseudo.of.some((chain) => matchesAt(el, chain, chain.length - 1, ctx))) return -1;
     siblings = siblings.filter((s) => pseudo.of.some((chain) => matchesAt(s, chain, chain.length - 1, ctx)));
@@ -480,7 +486,7 @@ function focused() {
 }
 
 function matchesPseudo(el, pseudo, ctx) {
-  const document = globalThis.document;
+  const document = isXML(el) ? el.ownerDocument : globalThis.document;
   switch (pseudo.name) {
     case "root": return !!document && el === document.documentElement;
     case "scope": return ctx.scope ? el === ctx.scope : !!document && el === document.documentElement;
@@ -488,8 +494,8 @@ function matchesPseudo(el, pseudo, ctx) {
     case "last-child": { const s = elementSiblings(el); return s[s.length - 1] === el; }
     case "only-child": return elementSiblings(el).length === 1;
     case "first-of-type": case "last-of-type": case "only-of-type": {
-      const type = localName(el);
-      const s = elementSiblings(el).filter((x) => localName(x) === type);
+      const type = typeOf(el);
+      const s = elementSiblings(el).filter((x) => typeOf(x) === type);
       return pseudo.name === "first-of-type" ? s[0] === el : pseudo.name === "last-of-type" ? s[s.length - 1] === el : s.length === 1;
     }
     case "nth-child": case "nth-last-child": case "nth-of-type": case "nth-last-of-type": {
@@ -507,9 +513,9 @@ function matchesPseudo(el, pseudo, ctx) {
     case "not": return !pseudo.list.some((chain) => matchesAt(el, chain, chain.length - 1, ctx));
     case "is": case "where": return pseudo.list.some((chain) => matchesAt(el, chain, chain.length - 1, ctx));
     case "has": return pseudo.list.some((chain) => hasRelative(el, chain, ctx));
-    case "checked": return isChecked(el);
-    case "disabled": return DISABLEABLE.has(localName(el)) && actuallyDisabled(el);
-    case "enabled": return DISABLEABLE.has(localName(el)) && !actuallyDisabled(el);
+    case "checked": return isHtml(el) && isChecked(el);
+    case "disabled": return isHtml(el) && DISABLEABLE.has(localName(el)) && actuallyDisabled(el);
+    case "enabled": return isHtml(el) && DISABLEABLE.has(localName(el)) && !actuallyDisabled(el);
     case "focus": return el === focused();
     case "focus-within": {
       for (let node = focused(); node; node = node.parentNode) if (node === el) return true;
@@ -517,7 +523,7 @@ function matchesPseudo(el, pseudo, ctx) {
     }
     case "hover": return isHovered(el);
     case "active": return isActivated(el);
-    case "link": case "any-link": return ["a", "area"].includes(localName(el)) && hasAttribute(el, "href");
+    case "link": case "any-link": return isHtml(el) && ["a", "area"].includes(localName(el)) && hasAttribute(el, "href");
     case "visited": return false;
     case "defined": return true;
     case "target": {
@@ -537,7 +543,7 @@ function matchesCompound(node, c, ctx) {
   if (c === ANCHOR) return node === ctx.anchor;
   if (!isElement(node)) return false;
   if (c.pseudoElement !== null) return false;
-  if (c.tag !== null && localName(node) !== c.tag) return false;
+  if (c.tag !== null && (isXML(node) ? node.localName !== c.writtenTag : localName(node) !== c.tag)) return false;
   if (c.ids.length) { const id = idOf(node); for (const want of c.ids) if (id !== want) return false; }
   if (c.classes.length) { const have = classesOf(node); for (const want of c.classes) if (!have.includes(want)) return false; }
   for (const a of c.attrs) if (!matchesAttribute(node, a)) return false;
