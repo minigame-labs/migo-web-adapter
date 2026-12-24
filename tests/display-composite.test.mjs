@@ -32,16 +32,18 @@ function hostCanvas() {
   return canvas;
 }
 
-// A colour as a 2D context keeps it: #rrggbb and a few names as #rrggbb, transparent as rgba(0, 0, 0, 0), anything
+// A colour as a 2D context keeps it: #rrggbb, rgb() and a few names as #rrggbb, transparent as rgba(0, 0, 0, 0), anything
 // else left as the colour before it -- what a context does with a colour it cannot parse.
 const COLOURS = { black: "#000000", white: "#ffffff", navy: "#000080", "#000080": "#000080", "#000000": "#000000", "#ffffff": "#ffffff", "#121212": "#121212",
   "#123456": "#123456", "#654321": "#654321", transparent: "rgba(0, 0, 0, 0)", "rgba(255, 0, 0, 0.5)": "rgba(255, 0, 0, 0.5)" };
+const hex = (r, g, b) => "#" + [r, g, b].map((part) => Number(part).toString(16).padStart(2, "0")).join("");
+const parsedColour = (text) => COLOURS[text] ?? text.replace(/^rgb\((\d+), (\d+), (\d+)\)$/, (_, r, g, b) => hex(r, g, b)).match(/^#[0-9a-f]{6}$/)?.[0];
 function recordingContext(canvas) {
   let fill = "#000000";
   return {
     canvas,
     get fillStyle() { return fill; },
-    set fillStyle(value) { const parsed = COLOURS[String(value).toLowerCase()]; if (parsed) fill = parsed; },
+    set fillStyle(value) { const parsed = parsedColour(String(value).toLowerCase()); if (parsed) fill = parsed; },
     globalAlpha: 1,
     setTransform() {},
     clearRect(x, y, w, h) { draws.push(["clear", x, y, w, h]); },

@@ -79,14 +79,14 @@ document.body.style.backgroundColor = "#204060";
 screen.style.backgroundColor = "red";
 holder.style.cssText = "position: absolute; left: 0; top: 0; width: 1000px; height: 500px; background-color: black";
 frame();
-assert.deepEqual(boxes, [[0.2, 0.05, 0.6, 0.9, true, "#ffffff", "#204060", "black"]]);
+assert.deepEqual(boxes, [[0.2, 0.05, 0.6, 0.9, true, "#ffffff", "rgb(32, 64, 96)", "black"]]);
 holder.style.width = "900px";
 frame();
-assert.deepEqual(boxes, [[0.2, 0.05, 0.6, 0.9, true, "#ffffff", "#204060"]]);
+assert.deepEqual(boxes, [[0.2, 0.05, 0.6, 0.9, true, "#ffffff", "rgb(32, 64, 96)"]]);
 // The body's own box alone has its background when the root has one: here it is no higher than what it holds, nothing.
 document.documentElement.style.backgroundColor = "#101010";
 frame();
-assert.deepEqual(boxes, [[0.2, 0.05, 0.6, 0.9, true, "#ffffff", "#101010"]]);
+assert.deepEqual(boxes, [[0.2, 0.05, 0.6, 0.9, true, "#ffffff", "rgb(16, 16, 16)"]]);
 document.documentElement.style.backgroundColor = "";
 document.body.style.backgroundColor = "";
 holder.style.cssText = "";

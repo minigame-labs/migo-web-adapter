@@ -53,7 +53,12 @@ function hostCanvas() {
 function recordingContext(canvas) {
   return {
     canvas,
-    fillStyle: "#000000",
+    // A context reads an opaque colour back as #rrggbb.
+    fill: "#000000",
+    get fillStyle() { return this.fill; },
+    set fillStyle(value) {
+      this.fill = String(value).replace(/^rgb\((\d+), (\d+), (\d+)\)$/, (_, ...rgb) => "#" + rgb.slice(0, 3).map((part) => Number(part).toString(16).padStart(2, "0")).join(""));
+    },
     globalAlpha: 1,
     imageSmoothingEnabled: true,
     globalCompositeOperation: "source-over",
@@ -115,11 +120,11 @@ document.body.style.backgroundColor = "#204060";
 scene.style.backgroundColor = "rgba(255, 0, 0, 0.5)";
 frames.length = 0;
 await new Promise((resolve) => setTimeout(resolve, 300));
-assert.deepEqual(backdrops.at(-1), ["#ffffff", "#204060", "rgba(255, 0, 0, 0.5)"]);
+assert.deepEqual(backdrops.at(-1), ["#ffffff", "rgb(32, 64, 96)", "rgba(255, 0, 0, 0.5)"]);
 assert.equal(frames.length, 0, "a page with its screen alone asks for no frame for it");
 document.documentElement.style.colorScheme = "dark";
 frame();
-assert.deepEqual(backdrops.at(-1), ["#121212", "#204060", "rgba(255, 0, 0, 0.5)"]);
+assert.deepEqual(backdrops.at(-1), ["#121212", "rgb(32, 64, 96)", "rgba(255, 0, 0, 0.5)"]);
 document.documentElement.style.colorScheme = "";
 document.body.style.backgroundColor = "";
 scene.style.backgroundColor = "";

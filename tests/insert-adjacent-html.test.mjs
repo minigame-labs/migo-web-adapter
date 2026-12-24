@@ -34,7 +34,7 @@ assert.equal(container.childNodes.indexOf(progress), container.childNodes.indexO
 assert.equal(container.childNodes[container.childNodes.length - 1], after);
 assert.equal(bar.parentNode, progress);
 assert.equal(progress.className, "canvas-app-progress");
-assert.equal(bar.style.transform, "scaleX(0.0)", "the style attribute is the element's declarations");
+assert.equal(bar.style.transform, "scaleX(0)", "the style attribute is the element's declarations");
 assert.equal(bar.getAttribute("class"), "canvas-app-progress-bar");
 assert.equal(progress.nodeType, 1);
 
