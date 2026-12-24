@@ -59,6 +59,13 @@ function maybeSetBase(node) {
   setDocumentBase(String(href));
 }
 
+// The package file a script's or a style sheet's URL names: its path without the query and the fragment, each escape the
+// character it stands for (`Celeste%20Classic.js` is the file "Celeste Classic.js"), as `packagePath` reads an image's.
+function packageFile(src) {
+  const path = src.replace(/^\.?\//, "").split("#")[0].split("?")[0];
+  try { return decodeURIComponent(path); } catch { return path; }
+}
+
 // A style sheet <link> entering the document: its file read from the package now, so the rules apply before the
 // scripts after it run -- in the page it came from, a style sheet in the markup holds back the scripts that follow it --
 // and `load` (or `error`, for a file that cannot be had) fired after, as a browser fires it. style-sheets.js cascades
@@ -72,7 +79,7 @@ function maybeLoadStyleSheet(node) {
   try {
     const src = withinPackage(String(href));
     if (/^(https?:)?\/\//i.test(src) || /^data:/i.test(src)) throw new Error("non-local style sheet blocked");
-    const path = src.replace(/^\.?\//, "").split("?")[0].split("#")[0];
+    const path = packageFile(src);
     const fs = typeof migo !== "undefined" && migo.getFileSystemManager && migo.getFileSystemManager();
     if (!fs || typeof fs.readFileSync !== "function") throw new Error("no filesystem manager to read a local style sheet");
     node._styleSheetText = String(fs.readFileSync(path, "utf8"));
@@ -154,7 +161,7 @@ function maybeLoadScript(node) {
         code = readScript(src);
       } else {
         if (/^(https?:)?\/\//i.test(src)) throw new Error("non-local script blocked");
-        path = src.replace(/^\.?\//, "").split("?")[0].split("#")[0];
+        path = packageFile(src);
         const fs = typeof migo !== "undefined" && migo.getFileSystemManager && migo.getFileSystemManager();
         if (!fs || typeof fs.readFileSync !== "function") {
           throw new Error("no filesystem manager to read local script");
@@ -303,8 +310,11 @@ export class Node extends EventTarget {
   }
 
   // The document an element was made by: the page's, unless a DOMParser's document took it (dom-parser.js sets it).
-  // Konva builds its stage's content with `container.ownerDocument.createElement('div')`, and threw on a null.
+  // Konva builds its stage's content with `container.ownerDocument.createElement('div')`, and threw on a null. A document
+  // has none: jQuery to 1.6 walks an event's way up by `cur.parentNode || cur.ownerDocument`, and a document that owned
+  // itself kept it there for good, from the `ready` it triggers as the page starts (Construct 2's games).
   get ownerDocument() {
+    if (this.nodeType === 9) return null;
     return this._ownerDocument !== undefined ? this._ownerDocument : (globalThis.document || null);
   }
 

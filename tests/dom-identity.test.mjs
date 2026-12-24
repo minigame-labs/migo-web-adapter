@@ -28,6 +28,9 @@ assert.equal(document.defaultView, globalThis, "the document's window");
 const div = document.createElement("div");
 assert.equal(div.ownerDocument, document, "an element is its document's");
 assert.equal(div.ownerDocument.createElement("div").ownerDocument, document, "Konva's way to make its content");
+// The walk jQuery to 1.6 makes from an event's target to the window: it ends.
+assert.equal(document.ownerDocument, null, "a document is no document's");
+assert.equal(document.implementation.createHTMLDocument("").ownerDocument, null);
 assert.equal(new DOMParser().parseFromString("<a><b/></a>", "text/xml").documentElement.ownerDocument.documentElement.nodeName, "a",
   "a parsed document's elements stay its own");
 const canvas = document.createElement("canvas");
