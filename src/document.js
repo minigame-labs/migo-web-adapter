@@ -1,7 +1,7 @@
 // document — minimal surface that engines initialise against.
 // createElement(canvas|img|audio) returns a real host object via the wrappers;
 // other tags return a plain HTMLElement. getElementById/querySelector return
-// null unless asking for the global canvas (engines do `getElementById('GameCanvas')`).
+// null for what the page has not, but for the global canvas (engines do `getElementById('GameCanvas')`).
 
 import { CSSStyleDeclaration } from "./css-style.js";
 import HTMLElement, { DocumentFragment, HTMLLinkElement, HTMLScriptElement, HTMLStyleElement, HTMLTemplateElement, HTMLVideoElement, Node } from "./element.js";
@@ -306,14 +306,14 @@ const document = {
   getAnimations() { return []; },
 
   getElementById(id) {
-    // Engines often request the on-screen canvas by id. The global canvas is
-    // exposed by index.js as both `globalThis.canvas` and bound to a
-    // well-known id on first creation.
+    // The page's own element first. An engine that has none asks for the on-screen canvas by the id it always has
+    // ("GameCanvas", which index.js names it), and gets the screen, which is in no document until a page puts it there.
+    // The screen was answered first: a Cocos Creator page whose <canvas id="GameCanvas"> starts as `display: none` showed
+    // the screen in its place once its scene had loaded, and its own canvas, found by selector, was never seen.
+    const found = byId(documentTree, id);
+    if (found) return found;
     const screen = theScreen();
-    if (screen && (screen.id === id || id === "GameCanvas")) {
-      return screen;
-    }
-    return byId(documentTree, id);
+    return screen && (screen.id === id || id === "GameCanvas") ? screen : null;
   },
 
   // Lookups walk the document's tree (query.js) -- <html> and everything under it: what an engine appended to <head> or

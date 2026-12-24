@@ -9,7 +9,7 @@
 //
 // What it builds is the DOM a script reads an XML file with: a document with `documentElement` and `childNodes`; elements with
 // `nodeName`, `localName`, `namespaceURI`, `attributes` (array-like, `name` / `value`), `getAttribute`, `childNodes`, the sibling and
-// parent links, `textContent`, `getElementsByTagName`; text, CDATA, comment and processing-instruction nodes. An element's
+// parent links, `textContent`, `getElementsByTagName`, `querySelector` and the other lookups (query.js); text, CDATA, comment and processing-instruction nodes. An element's
 // attributes can be set and removed (setAttribute, setAttributeNS, removeAttribute, removeAttributeNS, removeAttributeNode,
 // toggleAttribute), as DOM has it for an element of an XML document -- names kept as given, never lower-cased -- and the
 // serializer writes what they are now: They Took My Cat (js13k 2026) animates an SVG it parsed by setting each part's
@@ -25,6 +25,7 @@ import { isValidAttributeLocalName, validateAndExtract } from "./attributes.js";
 import { nodesRemoved, traversalMembers } from "./node-iterator.js";
 import { createInertDocument } from "./document.js";
 import { parseHtmlDocument } from "./html-fragment.js";
+import { byClassName, closest, matches, queryAllStatic, queryFirst } from "./query.js";
 
 const ELEMENT = 1, ATTRIBUTE = 2, TEXT = 3, CDATA = 4, PROCESSING_INSTRUCTION = 7, COMMENT = 8, DOCUMENT = 9, DOCUMENT_TYPE = 10, FRAGMENT = 11;
 const XML_NAMESPACE = "http://www.w3.org/XML/1998/namespace";
@@ -166,6 +167,34 @@ function own(node, document) {
   for (const child of node.childNodes) own(child, document);
 }
 
+// What a document, a fragment and an element find among their descendants (DOM 4.2.6, ParentNode). Quintus reads a Tiled map
+// it parsed with `doc.querySelectorAll("[source]")`, and stopped where the document had none. `:scope` names the element
+// asked, and in a document or a fragment the root element.
+const parentNodeMembers = {
+  children: { get() { return collection(this.childNodes.filter((n) => n.nodeType === ELEMENT)); } },
+  firstElementChild: { get() { return this.childNodes.find((n) => n.nodeType === ELEMENT) || null; } },
+  lastElementChild: { get() { return this.childNodes.findLast((n) => n.nodeType === ELEMENT) || null; } },
+  childElementCount: { get() { return this.children.length; } },
+  querySelector: { value(selector) { return queryFirst(this, selector, this.nodeType === ELEMENT ? this : null); }, writable: true },
+  querySelectorAll: { value(selector) { return queryAllStatic(this, selector, this.nodeType === ELEMENT ? this : null); }, writable: true },
+};
+const lookupMembers = {
+  getElementsByClassName: { value(names) { return byClassName(this, names); }, writable: true },
+  getElementsByTagNameNS: {
+    value(namespace, name) {
+      const ns = namespaceOf(namespace), local = String(name);
+      return collection(Array.from(this.getElementsByTagName("*"))
+        .filter((el) => (ns === "*" || (el.namespaceURI || null) === ns) && (local === "*" || el.localName === local)));
+    },
+    writable: true,
+  },
+};
+const install = (kind, members) => {
+  for (const [name, descriptor] of Object.entries(members)) {
+    Object.defineProperty(kind.prototype, name, { configurable: true, enumerable: true, ...descriptor });
+  }
+};
+
 /// Whether `node` is one of a parsed or made XML document's, not of the page's kind.
 export const isXMLNode = (node) => node instanceof XMLNode;
 
@@ -279,10 +308,24 @@ class XMLElement extends XMLNode {
     for (const a of this.attributes) copy.attributes.push(new XMLAttr(a.name, a.value, a.namespaceURI, copy, a.prefix));
     return copy;
   }
-  get children() { return collection(this.childNodes.filter((n) => n.nodeType === ELEMENT)); }
-  get firstElementChild() { return this.children[0] || null; }
-  get lastElementChild() { const c = this.children; return c[c.length - 1] || null; }
-  get childElementCount() { return this.children.length; }
+  // How query.js tells one from the page's elements: its names are compared as they are written.
+  get _isXML() { return true; }
+  get id() { return this.getAttribute("id") ?? ""; }
+  set id(value) { this.setAttribute("id", value); }
+  get className() { return this.getAttribute("class") ?? ""; }
+  set className(value) { this.setAttribute("class", value); }
+  get nextElementSibling() {
+    let node = this.nextSibling;
+    while (node && node.nodeType !== ELEMENT) node = node.nextSibling;
+    return node;
+  }
+  get previousElementSibling() {
+    let node = this.previousSibling;
+    while (node && node.nodeType !== ELEMENT) node = node.previousSibling;
+    return node;
+  }
+  matches(selector) { return matches(this, selector); }
+  closest(selector) { return closest(this, selector); }
   getAttribute(name) {
     const attr = this.getAttributeNode(name);
     return attr ? attr.value : null;
@@ -451,6 +494,8 @@ class XMLDocument extends XMLNode {
 }
 
 Object.assign(XMLDocument.prototype, traversalMembers);
+for (const kind of [XMLDocument, XMLFragment, XMLElement]) install(kind, parentNodeMembers);
+for (const kind of [XMLDocument, XMLElement]) install(kind, lookupMembers);
 
 const isValidElementName = (name) => NAME_START.test(name[0] || "") && [...name].every((c) => NAME_CHAR.test(c));
 const invalidName = (method, name) => new DOMException(`Failed to execute '${method}' on 'Document': '${name}' is not a valid name.`, "InvalidCharacterError");

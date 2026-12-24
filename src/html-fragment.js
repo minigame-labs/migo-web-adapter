@@ -53,6 +53,14 @@ const SECTIONS = ["tbody", "thead", "tfoot"];
 // given for a whole document's markup (`parseHtmlDocument`), whose <html>, <head> and <body> are there already.
 export function parseHtmlFragment(html, document, appendChildTo = (parent, child) => parent.appendChild(child), context = null, page = null) {
   const s = String(html);
+  // Within an element whose content is not markup, neither is this: the tokenizer starts in the context element's state
+  // (HTML 13.4), and no end tag ends it. vConsole compiles its templates to `script.innerHTML = code`, whose strings hold
+  // tags; parsed as markup, the code lost them, and the console threw while it was built.
+  const within = tagOf(context);
+  if (RAW_TEXT.has(within) || RCDATA.has(within)) {
+    const content = RCDATA.has(within) ? decodeCharacterReferences(s) : s;
+    return content ? [document.createTextNode(content)] : [];
+  }
   const roots = [];
   const open = [];
   const append = (node) => {

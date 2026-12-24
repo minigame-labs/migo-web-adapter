@@ -213,4 +213,61 @@ assert.equal(parse("<a/>", "application/xml").contentType, "application/xml");
   assert.deepEqual([doc.getElementById("_a"), doc.getElementById("moved")], [null, g]);
 }
 
+// Selectors and the other lookups in an XML document, whose names are compared as they are written. The answers are
+// Chromium's (155) for the same code. Quintus reads the image files of a Tiled map with `doc.querySelectorAll("[source]")`.
+{
+  function xmlq(DOMParser) {
+    const doc = new DOMParser().parseFromString('<?xml version="1.0"?><map xmlns:t="urn:t" version="1"><tileset firstgid="1" Name="a"><image source="img/a.png" transId="x"/></tileset><layer id="L" class="big wide"><data><Tile gid="3"/><tile gid="4"/><t:tile gid="5"/></data></layer><objectgroup><object type="A" id="o1"/><object type="a" id="o2" disabled="1"/></objectgroup><a href="x">t</a><input checked="checked" type="checkbox"/></map>', "application/xml");
+    const n = (el) => el === null ? null : el === undefined ? "undefined" : el.nodeName + (el.getAttribute("gid") || el.getAttribute("id") || "");
+    const all = (root, s) => { try { return Array.from(root.querySelectorAll(s), n).join(); } catch (e) { return e.name; } };
+    const layer = doc.querySelector("layer"), data = doc.querySelector("data"), root = doc.documentElement, out = {};
+    for (const s of ["[source]", "[transId]", "[transid]", "[Name]", "[name]", "Tile", "tile", "TILE", "map > layer", "#L", ".wide", "object[type=a]", "object[type=a i]", ":root", ":scope > layer", ":scope", "tile:first-of-type", "Tile:first-of-type", "tile:nth-of-type(1)", "data > :nth-child(2)", ":disabled", ":enabled", ":checked", ":link", "layer ~ a", "input:not([type=x])", "object:last-child"]) out[s] = all(doc, s);
+    out.scoped = all(root, ":scope > layer"); out.rootin = all(layer, ":root"); out.scopeData = all(data, ":scope > tile");
+    out.members = [layer.id, layer.className, doc.children.length, n(doc.firstElementChild), doc.childElementCount, n(layer.nextElementSibling), n(layer.previousElementSibling), n(root.nextElementSibling), n(data.lastElementChild),
+      layer.matches("map > .big"), layer.matches("LAYER"), n(data.querySelector("tile").closest("layer")), n(data.closest("none")),
+      Array.from(doc.getElementsByClassName("big"), n).join(), Array.from(doc.getElementsByTagNameNS("urn:t", "tile"), n).join(), Array.from(doc.getElementsByTagNameNS("*", "tile"), n).join(), Array.from(root.getElementsByTagNameNS(null, "tile"), n).join(), Array.from(doc.getElementsByTagName("tile"), n).join(),
+      Array.from(doc.getElementsByTagNameNS("urn:t", "*"), n).join(), doc.querySelectorAll("tile").item(1).getAttribute("gid"), doc.querySelector("nothing")];
+    const f = doc.createDocumentFragment(); f.appendChild(layer); out.fragment = [n(f.querySelector("Tile")), f.children.length, n(doc.querySelector("layer")), all(f, ":scope > layer"), all(f, ":scope")];
+    layer.id = "M"; layer.className = "small"; out.set = [layer.getAttribute("id"), layer.getAttribute("class")];
+    return out;
+  }
+  const chromium = {
+    "[source]": "image",
+    "[transId]": "image",
+    "[transid]": "",
+    "[Name]": "tileset",
+    "[name]": "",
+    "Tile": "Tile3",
+    "tile": "tile4,t:tile5",
+    "TILE": "",
+    "map > layer": "layerL",
+    "#L": "layerL",
+    ".wide": "layerL",
+    "object[type=a]": "objecto2",
+    "object[type=a i]": "objecto1,objecto2",
+    ":root": "map",
+    ":scope > layer": "layerL",
+    ":scope": "map",
+    "tile:first-of-type": "tile4,t:tile5",
+    "Tile:first-of-type": "Tile3",
+    "tile:nth-of-type(1)": "tile4,t:tile5",
+    "data > :nth-child(2)": "tile4",
+    ":disabled": "",
+    ":enabled": "",
+    ":checked": "",
+    ":link": "",
+    "layer ~ a": "a",
+    "input:not([type=x])": "input",
+    "object:last-child": "objecto2",
+    "scoped": "layerL",
+    "rootin": "",
+    "scopeData": "tile4,t:tile5",
+    "members": ["L", "big wide", 1, "map", 1, "objectgroup", "tileset", null, "t:tile5", true, false, "layerL", null, "layerL", "t:tile5", "tile4,t:tile5", "tile4", "tile4", "t:tile5", "5", null],
+    "fragment": ["Tile3", 1, null, "", ""],
+    "set": ["M", "small"],
+  };
+  const mine = xmlq(DOMParser);
+  for (const key of Object.keys(chromium)) assert.deepEqual(JSON.parse(JSON.stringify(mine[key])), chromium[key], key);
+}
+
 console.log("dom-parser tests: all passed");

@@ -11,7 +11,7 @@ import { ClassList } from "./class-list.js";
 import { removeStyleAttribute, setStyleAttribute, styleAttribute, styleDeclaration } from "./css-style.js";
 import { HTMLCanvasElement, childNodeMembers, clientRects, insertAdjacentMembers, parentNodeAccessors, parentNodeMembers, selectorMembers, setTabIndex, tabIndexOf, treeAccessors } from "./element.js";
 import { pointerLockMembers } from "./pointer-lock.js";
-import { boxOf, sizedByCss } from "./layout.js";
+import { borderBoxesOf, boxOf, sizedByCss } from "./layout.js";
 import { blurElement, focusElement } from "./focus.js";
 import { datasetOf } from "./dataset.js";
 import { NamedNodeMap, forgetAttributeNode } from "./attributes.js";
@@ -275,14 +275,27 @@ function installElementMembers(c) {
     if (canvas === theScreen() && !sizedByCss(canvas)) return { left: 0, top: 0, width: innerWidth, height: innerHeight };
     return boxOf(canvas, innerWidth, innerHeight);
   };
+  // Its border box, before any transform and as drawn (CSSOM View 7): `getBoundingClientRect` and `offsetWidth` are its
+  // content box with the padding and the border a page gives it, `clientWidth` has the padding. A `border: 1px solid` round
+  // a game's canvas was in neither, and EaselJS, which takes both off the rectangle to place a touch, was out by them.
+  const borderBox = (canvas) => {
+    const content = box(canvas);
+    const none = { left: 0, top: 0, right: 0, bottom: 0 };
+    if (!canvas.isConnected || (canvas === theScreen() && !sizedByCss(canvas))) return { ...content, own: content, border: none };
+    const own = borderBoxesOf(canvas, +globalThis.innerWidth || canvas.width, +globalThis.innerHeight || canvas.height).at(-1);
+    if (!own || own.element !== canvas) return { ...content, own: content, border: none };
+    return { left: own.left, top: own.top, width: own.width, height: own.height, own: { width: own.contentWidth, height: own.contentHeight }, border: own.border };
+  };
   const layout = (name, descriptor) => Object.defineProperty(c, name, { configurable: true, ...descriptor });
-  layout("clientWidth", { get() { return Math.round(box(this).width); } });
-  layout("clientHeight", { get() { return Math.round(box(this).height); } });
-  layout("offsetWidth", { get() { return Math.round(box(this).width); } });
-  layout("offsetHeight", { get() { return Math.round(box(this).height); } });
+  layout("clientWidth", { get() { const { own, border } = borderBox(this); return Math.round(own.width - border.left - border.right); } });
+  layout("clientHeight", { get() { const { own, border } = borderBox(this); return Math.round(own.height - border.top - border.bottom); } });
+  layout("clientLeft", { get() { return Math.round(borderBox(this).border.left); } });
+  layout("clientTop", { get() { return Math.round(borderBox(this).border.top); } });
+  layout("offsetWidth", { get() { return Math.round(borderBox(this).own.width); } });
+  layout("offsetHeight", { get() { return Math.round(borderBox(this).own.height); } });
   layout("getBoundingClientRect", {
     value() {
-      const { left, top, width, height } = box(this);
+      const { left, top, width, height } = borderBox(this);
       return domRect(left, top, width, height);
     },
     writable: true,

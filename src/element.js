@@ -6,7 +6,7 @@
 import Audio from "./audio.js";
 import { domRect, domRectList } from "./dom-rect.js";
 import { renderedText, setInnerText } from "./inner-text.js";
-import { givenBox, textBoxSize } from "./layout.js";
+import { givenBox, textBoxSize, usedEdges } from "./layout.js";
 import { CSSStyleDeclaration, removeStyleAttribute, setStyleAttribute, styleAttribute } from "./css-style.js";
 import { pointerCaptureMethods } from "./pointer.js";
 import { ClassList } from "./class-list.js";
@@ -16,7 +16,7 @@ import DOMException from "./dom-exception.js";
 import { hostImages } from "./image-registry.js";
 import { pointerLockMembers } from "./pointer-lock.js";
 import { htmlCollection } from "./html-collection.js";
-import { BASE_URI, documentBaseURI, setDocumentBase, withinPackage } from "./origin.js";
+import { BASE_URI, documentBaseURI, resolveAddress, setDocumentBase, withinPackage } from "./origin.js";
 import { parseHtmlFragment, serializeChildren, serializeNode } from "./html-fragment.js";
 import { installNodeMembers, treeParent } from "./node-members.js";
 import { installReflectedAttributes } from "./reflect.js";
@@ -819,8 +819,6 @@ export class Element extends Node {
     this.classList = new ClassList(this);
     this.className = "";
     this.id = "";
-    this.clientLeft = 0;
-    this.clientTop = 0;
     this.scrollLeft = 0;
     this.scrollTop = 0;
   }
@@ -964,6 +962,9 @@ export default class HTMLElement extends Element {
 
   // The size its style gives it, or its text's when it is as big as its text, which is what a page measures a web font by
   // (layout.js's givenBox and textBoxSize); a size neither gives is the window's.
+  // The border's widths, of a box that is not a line's.
+  get clientLeft() { const { box, border, display } = usedEdges(this); return box && display !== "inline" ? Math.round(border.left) : 0; }
+  get clientTop() { const { box, border, display } = usedEdges(this); return box && display !== "inline" ? Math.round(border.top) : 0; }
   get clientWidth() { return Math.round(boxOf(this).clientWidth); }
   get clientHeight() { return Math.round(boxOf(this).clientHeight); }
   get offsetWidth() { return Math.round(boxOf(this).width); }
@@ -1160,7 +1161,9 @@ export class HTMLTemplateElement extends HTMLElement {
 // type="x-shader/x-vertex">` -- and reads them by id; mguinea's js13k games read `getElementById("vertex-shader-static").text`
 // and stopped on `undefined`. `supports(type)` is what a page asks before using a script type: the two this adapter runs.
 export class HTMLScriptElement extends HTMLElement {
-  // `src` and `type` are the element's own attributes, reflected: the empty string while there is none, not undefined. A
+  // `src` and `type` are the element's own attributes, reflected: the empty string while there is none, not undefined, and
+  // `src` as the address it names. SystemJS resolves an import map's entries against its script's `src`: against the
+  // relative one written in the page, `./../cocos-js/cc.js` named nothing, and no Cocos Creator 3 web build started. A
   // page walks `getElementsByTagName("script")` reading `script.src.length` to find where its scripts live (the Khronos WebGL
   // suite's `finishTest`), and a script element that holds a shader has no src.
   // `noModule` is how a page asks whether modules run at all: Construct 3's support check looks for the name on the
@@ -1169,7 +1172,7 @@ export class HTMLScriptElement extends HTMLElement {
 
   constructor() { super("script"); }
 
-  get src() { const value = this.getAttribute("src"); return value === null ? "" : value; }
+  get src() { const value = this.getAttribute("src"); return value ? resolveAddress(value) : ""; }
 
   set src(value) { this.setAttribute("src", value); }
 
