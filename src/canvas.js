@@ -24,6 +24,7 @@ import { declareHidden } from "./hidden-fields.js";
 import { hostHas, isJoined, joinInterface } from "./host-class.js";
 import { canvasBlob } from "./canvas-blob.js";
 import { rootOfTree } from "./node-members.js";
+import { offsetAccessors } from "./offsets.js";
 import { parentThroughShadow } from "./shadow-tree.js";
 
 export default function Canvas() {
@@ -224,9 +225,7 @@ function installElementMembers(c) {
   define("tabIndex", { get() { return tabIndexOf(this); }, set(value) { setTabIndex(this, value); } });
   // Its attributes as Attr nodes (attributes.js), as any element's.
   define("attributes", { get() { return this._attributeMap || (this._attributeMap = new NamedNodeMap(this)); } });
-  define("offsetLeft", { value: 0, writable: true });
-  define("offsetTop", { value: 0, writable: true });
-  define("offsetParent", { value: null, writable: true });
+  for (const [name, { get }] of Object.entries(offsetAccessors)) define(name, { get });
   define("ownerDocument", { get() { return globalThis.document; } });
   define("parentElement", { get() { return this.parentNode || null; } });
   define("isConnected", {

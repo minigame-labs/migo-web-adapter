@@ -1093,15 +1093,9 @@ function layOut(chain, view) {
     if (s.inFlow) continue;
     let index = -1;
     if (s.position === "absolute") {
-      for (let a = i - 1; a >= 0; a--) {
-        const t = keywordOf(chain[a].element, "transform");
-        if (chain[a].position !== "static" || (t !== "" && t !== "none")) { index = a; break; }
-      }
+      for (let a = i - 1; a >= 0; a--) if (chain[a].position !== "static" || containsFixed(chain[a].element)) { index = a; break; }
     } else {
-      for (let a = i - 1; a >= 0; a--) {
-        const t = keywordOf(chain[a].element, "transform");
-        if (t !== "" && t !== "none") { index = a; break; }
-      }
+      for (let a = i - 1; a >= 0; a--) if (containsFixed(chain[a].element)) { index = a; break; }
     }
     const block = index === -1 ? windowBlock : (() => {
       const a = results[index];
@@ -1212,7 +1206,7 @@ function layOut(chain, view) {
   }
   return {
     ...placed(corners, ownWidth, ownHeight),
-    borderBoxes: borders.map((own, i) => ({ element: chain[i].element, ...placed(own, results[i].w, results[i].h),
+    borderBoxes: borders.map((own, i) => ({ element: chain[i].element, x: X[i], y: Y[i], ...placed(own, results[i].w, results[i].h),
       padding: paddingOf(chain[i], results[i].cb ? results[i].cb.width : view.width), border: chain[i].border, margin: usedMargins(i) })),
   };
 }
@@ -1266,6 +1260,18 @@ function rotation(t) {
   const cos = exact(Math.cos(t));
   const sin = exact(Math.sin(t));
   return { a: cos, b: sin, c: -sin, d: cos };
+}
+
+const CONTAINS_FIXED = /\b(?:transform|translate|rotate|scale|perspective|filter|backdrop-filter)\b/;
+
+/// Whether an element is the containing block of what is absolutely positioned and fixed in it, whatever its `position`
+/// (CSS Transforms 1, Filter Effects 1, CSS Containment 1): it is moved, filtered or contained, or says it will be.
+export function containsFixed(element) {
+  for (const key of ["transform", "translate", "rotate", "scale", "perspective", "filter", "backdropFilter"]) {
+    const value = keywordOf(element, key);
+    if (value !== "" && value !== "none" && value !== "initial" && value !== "unset") return true;
+  }
+  return CONTAINS_FIXED.test(keywordOf(element, "willChange")) || /\b(?:layout|paint|strict|content)\b/.test(keywordOf(element, "contain"));
 }
 
 /// An element's `translate`, `rotate`, `scale` and `transform`, in that order (CSS Transforms 2), as one 2D matrix
@@ -1395,7 +1401,8 @@ export function placementOf(canvas, innerWidth, innerHeight) {
 }
 
 /// The border boxes of the elements `canvas` is in, from the root down, and its own last: `element`; as `placementOf`
-/// gives them, where it is drawn; and its `padding`, `border` and `margin` as they were used, in px a side. An element that makes no box (`display: contents`) is left out.
+/// gives them, where it is drawn; where it was before any transform (`x`, `y`); and its `padding`, `border` and `margin` as they were used, in px a side.
+/// An element that makes no box (`display: contents`) is left out.
 export function borderBoxesOf(canvas, innerWidth, innerHeight) {
   return laidOut(canvas, innerWidth, innerHeight).borderBoxes || [];
 }
@@ -1554,13 +1561,30 @@ function layOutGiven(element, innerWidth, innerHeight) {
   };
 }
 
+/// `borderBoxesOf` of an element that is not a canvas.
+export function borderBoxesAround(element, innerWidth, innerHeight) {
+  return keptOr(aroundBoxes, element, innerWidth, innerHeight, () => {
+    const root = globalThis.document.documentElement;
+    const view = { width: innerWidth, height: innerHeight, rootFontSize: parseFloat(computedFont(root).fontSize) || 16 };
+    const chain = chainOf(element, view);
+    const own = chain && chain[chain.length - 1];
+    return own && own.element === element && !own.contents ? boxesOfChain(chain, view).slice(0, -1) : [];
+  });
+}
+const aroundBoxes = new WeakMap(); // as keptBoxes
+
 // The border box of the last of `chain`, an element that is not a canvas. The chain's last box is laid out as a canvas's
 // is, from its content; an ancestor's as any element's. So the element holds one that takes no room.
 function borderBoxIn(chain, view) {
+  const { element } = chain[chain.length - 1];
+  return boxesOfChain(chain, view).find((entry) => entry.element === element) || null;
+}
+
+function boxesOfChain(chain, view) {
   const own = chain[chain.length - 1];
   if (filler === null) filler = { tagName: "SPAN", nodeType: 1, style: { position: "absolute", width: "0px", height: "0px" }, width: 0, height: 0 };
   const inside = Object.assign(styleOf(filler, own, view), { replaced: true });
-  return layOut([...chain, inside], view).borderBoxes.find((entry) => entry.element === own.element) || null;
+  return layOut([...chain, inside], view).borderBoxes;
 }
 
 const SIDES = ["Top", "Right", "Bottom", "Left"];
