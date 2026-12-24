@@ -25,7 +25,8 @@ import { Blob } from "./blob.js";
 import { loadResource, loadResourceSync, statusText } from "./resource.js";
 import { FormData, encodeFormData } from "./form-data.js";
 import { DOMParser, parseXMLDocument } from "./dom-parser.js";
-import { defineConstants, defineHandlerAttributes } from "./handler-attributes.js";
+import { defineConstants } from "./constants.js";
+import { defineHandlerAttributes } from "./handler-attributes.js";
 
 const UNSENT = 0, OPENED = 1, HEADERS_RECEIVED = 2, LOADING = 3, DONE = 4;
 const RESPONSE_TYPES = new Set(["", "arraybuffer", "blob", "document", "json", "text"]);

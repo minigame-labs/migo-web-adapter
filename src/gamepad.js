@@ -9,7 +9,7 @@
 // state of its own, because a second copy of the state could disagree with the
 // first.
 
-import { Event } from "./events.js";
+import { Event, eventAttributes } from "./events.js";
 
 // https://w3c.github.io/gamepad/#gamepadevent-interface
 export class GamepadEvent extends Event {
@@ -18,6 +18,7 @@ export class GamepadEvent extends Event {
     this.gamepad = init.gamepad != null ? init.gamepad : null;
   }
 }
+eventAttributes(GamepadEvent, "gamepad");
 
 // Returned when the runtime has no gamepad transport at all. Frozen and shared
 // rather than freshly allocated: content polls this every frame, and a runtime

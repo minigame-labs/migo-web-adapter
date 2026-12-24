@@ -2,9 +2,27 @@
 // pointer, mouse, wheel, keyboard), with the fields and methods engines read on a browser's.
 
 import DOMException from "./dom-exception.js";
+import { defineConstants } from "./constants.js";
 import { AT_TARGET, BUBBLING_PHASE, CAPTURING_PHASE, NONE, peekState, stateOf } from "./event-state.js";
 
+// The attributes of an event are accessors on the prototype of their interface, as WebIDL has them, over what the event
+// holds: `"key" in KeyboardEvent.prototype` is how a page finds out whether a browser has one, and a polyfill for one that
+// has not (keyboardevent-key-polyfill) defines a read-only accessor there, which a field assigned by the constructor
+// ran into. The adapter assigns them as it makes an event; a page's assignment stays too, where a browser's is ignored.
+let heldBy;
+export function eventAttributes(Interface, names) {
+  for (const name of names.split(" ")) {
+    Object.defineProperty(Interface.prototype, name, {
+      configurable: true, // and enumerable, with the members of every interface (interfaces.js)
+      get() { return heldBy(this)[name]; },
+      set(value) { heldBy(this)[name] = value; },
+    });
+  }
+}
+
 export class Event {
+  #held = {};
+  static { heldBy = (event) => event.#held; }
   constructor(type, init = {}) {
     if (arguments.length === 0) throw new TypeError("Failed to construct 'Event': 1 argument required, but only 0 present.");
     init = init === null || init === undefined ? {} : init;
@@ -55,6 +73,8 @@ export class Event {
   }
 }
 
+eventAttributes(Event, "type target currentTarget bubbles cancelable composed timeStamp defaultPrevented");
+
 for (const [name, value] of [["NONE", NONE], ["CAPTURING_PHASE", CAPTURING_PHASE], ["AT_TARGET", AT_TARGET], ["BUBBLING_PHASE", BUBBLING_PHASE]]) {
   for (const holder of [Event, Event.prototype]) {
     Object.defineProperty(holder, name, { value, configurable: true });
@@ -71,6 +91,7 @@ export class ProgressEvent extends Event {
     this.total = Number(init.total) || 0;
   }
 }
+eventAttributes(ProgressEvent, "lengthComputable loaded total");
 
 // UI Events' modifier state, shared by MouseEvent and KeyboardEvent (TouchEvent has the four flags but no method).
 // getModifierState(key) answers the four from their flags and the lock and other keys from the event's init
@@ -101,12 +122,17 @@ export class UIEvent extends Event {
     this.view = init.view !== undefined ? init.view : (typeof window === "object" ? window : null);
     this.detail = init.detail !== undefined ? Number(init.detail) || 0 : 0;
   }
+  // The old number of the button or the key: 1, 2 and 3 for the main, the middle and the other button -- for a move, the one
+  // held -- and a key's keyCode.
+  get which() { return this._which(); }
+  _which() { return 0; }
   initUIEvent(type, bubbles = false, cancelable = false, view = null, detail = 0) {
     this.initEvent(type, bubbles, cancelable);
     this.view = view;
     this.detail = Number(detail) || 0;
   }
 }
+eventAttributes(UIEvent, "view detail");
 
 export class TouchEvent extends UIEvent {
   constructor(type, init = {}) {
@@ -120,6 +146,12 @@ export class TouchEvent extends UIEvent {
     this.metaKey = !!init.metaKey;
   }
 }
+eventAttributes(TouchEvent, "touches targetTouches changedTouches ctrlKey shiftKey altKey metaKey");
+
+function originOf(target, side) {
+  if (!target || typeof target.getBoundingClientRect !== "function") return 0;
+  return target.getBoundingClientRect()[side] + ((side === "left" ? target.clientLeft : target.clientTop) || 0);
+}
 
 export class MouseEvent extends UIEvent {
   constructor(type, init = {}) {
@@ -131,8 +163,8 @@ export class MouseEvent extends UIEvent {
     // The app owns the screen and its canvas starts at the window's origin, so screen and offset are the client point.
     this.screenX = init.screenX === undefined ? this.clientX : init.screenX;
     this.screenY = init.screenY === undefined ? this.clientY : init.screenY;
-    this.offsetX = init.offsetX === undefined ? this.clientX : init.offsetX;
-    this.offsetY = init.offsetY === undefined ? this.clientY : init.offsetY;
+    if (init.offsetX !== undefined) this.offsetX = init.offsetX;
+    if (init.offsetY !== undefined) this.offsetY = init.offsetY;
     this.x = this.clientX;
     this.y = this.clientY;
     this.button = init.button || 0;
@@ -144,14 +176,29 @@ export class MouseEvent extends UIEvent {
     if (init.detail === undefined) this.detail = type === "dblclick" ? 2 : (type === "mousedown" || type === "mouseup" || type === "click") ? 1 : 0;
     this.relatedTarget = init.relatedTarget || null;
   }
+  // Where in its target the event is, from inside the border: the canvas a page puts in the middle of its window has its
+  // own origin. An event without a target is measured from the page's.
+  get offsetX() { return heldBy(this).offsetX ?? this.pageX - originOf(this.target, "left"); }
+  set offsetX(value) { heldBy(this).offsetX = value; }
+  get offsetY() { return heldBy(this).offsetY ?? this.pageY - originOf(this.target, "top"); }
+  set offsetY(value) { heldBy(this).offsetY = value; }
+  get layerX() { return this.pageX; }
+  get layerY() { return this.pageY; }
+  // Internet Explorer's names, which browsers have kept: the element the mouse left, and the one it came to.
+  get fromElement() { return /(out|leave)$/.test(this.type) ? this.target : this.relatedTarget; }
+  get toElement() { return /(out|leave)$/.test(this.type) ? this.relatedTarget : this.target; }
+  _which() {
+    if (!/move$/.test(this.type)) return this.button + 1;
+    return this.buttons & 1 ? 1 : this.buttons & 4 ? 2 : this.buttons & 2 ? 3 : 0;
+  }
   getModifierState(key) { return getModifierState.call(this, key); }
   initMouseEvent(type, bubbles = false, cancelable = false, view = null, detail = 0, screenX = 0, screenY = 0, clientX = 0,
     clientY = 0, ctrlKey = false, altKey = false, shiftKey = false, metaKey = false, button = 0, relatedTarget = null) {
     this.initUIEvent(type, bubbles, cancelable, view, detail);
     this.screenX = +screenX || 0;
     this.screenY = +screenY || 0;
-    this.clientX = this.pageX = this.x = this.offsetX = +clientX || 0;
-    this.clientY = this.pageY = this.y = this.offsetY = +clientY || 0;
+    this.clientX = this.pageX = this.x = +clientX || 0;
+    this.clientY = this.pageY = this.y = +clientY || 0;
     this.ctrlKey = !!ctrlKey;
     this.altKey = !!altKey;
     this.shiftKey = !!shiftKey;
@@ -160,6 +207,7 @@ export class MouseEvent extends UIEvent {
     this.relatedTarget = relatedTarget;
   }
 }
+eventAttributes(MouseEvent, "clientX clientY pageX pageY screenX screenY x y button buttons movementX movementY relatedTarget ctrlKey shiftKey altKey metaKey");
 
 // The Pointer Events interface: what an engine reads when it listens for `pointerdown` instead of touch and mouse
 // (Babylon.js, three.js's OrbitControls, Pixi when `PointerEvent` exists). `pointerType` says which device, `pointerId`
@@ -181,6 +229,7 @@ export class PointerEvent extends MouseEvent {
   getCoalescedEvents() { return []; }
   getPredictedEvents() { return []; }
 }
+eventAttributes(PointerEvent, "pointerId width height pressure tangentialPressure tiltX tiltY twist pointerType isPrimary");
 
 // WheelEvent extends MouseEvent in the DOM. deltaMode reports the unit
 // (0 = pixel, 1 = line, 2 = page); it is carried, not normalized.
@@ -191,8 +240,14 @@ export class WheelEvent extends MouseEvent {
     this.deltaY = init.deltaY || 0;
     this.deltaZ = init.deltaZ || 0;
     this.deltaMode = init.deltaMode || 0;
+    // What the wheel said before `deltaY`, and still does: 120 a notch, and up is positive.
+    this.wheelDeltaX = init.wheelDeltaX || -Math.trunc(this.deltaX) || 0;
+    this.wheelDeltaY = init.wheelDeltaY || -Math.trunc(this.deltaY) || 0;
   }
+  get wheelDelta() { return this.wheelDeltaY || this.wheelDeltaX; }
 }
+defineConstants(WheelEvent, { DOM_DELTA_PIXEL: 0, DOM_DELTA_LINE: 1, DOM_DELTA_PAGE: 2 });
+eventAttributes(WheelEvent, "deltaX deltaY deltaZ deltaMode wheelDeltaX wheelDeltaY");
 
 // The legacy numbers a browser still puts on a key event, which engines written before `key` and `code` -- and the
 // C libraries Emscripten maps (SDL2, GLFW), Phaser, Cocos 2.x, melonJS, OpenFL/Lime -- read to tell which key it was:
@@ -247,8 +302,9 @@ export class KeyboardEvent extends UIEvent {
     const pressed = type === "keypress";
     this.charCode = init.charCode !== undefined ? Number(init.charCode) || 0 : pressed ? keyCharCode(this.key) : 0;
     this.keyCode = init.keyCode !== undefined ? Number(init.keyCode) || 0 : pressed ? this.charCode : legacyKeyCode(this.code, this.key);
-    this.which = init.which !== undefined ? Number(init.which) || 0 : this.keyCode;
+    heldBy(this).which = init.which !== undefined ? Number(init.which) || 0 : this.keyCode;
   }
+  _which() { return heldBy(this).which; }
   getModifierState(key) { return getModifierState.call(this, key); }
   initKeyboardEvent(type, bubbles = false, cancelable = false, view = null, key = "", location = 0, ctrlKey = false,
     altKey = false, shiftKey = false, metaKey = false) {
@@ -261,10 +317,8 @@ export class KeyboardEvent extends UIEvent {
     this.metaKey = !!metaKey;
   }
 }
-KeyboardEvent.DOM_KEY_LOCATION_STANDARD = 0;
-KeyboardEvent.DOM_KEY_LOCATION_LEFT = 1;
-KeyboardEvent.DOM_KEY_LOCATION_RIGHT = 2;
-KeyboardEvent.DOM_KEY_LOCATION_NUMPAD = 3;
+eventAttributes(KeyboardEvent, "key code location repeat isComposing charCode keyCode ctrlKey shiftKey altKey metaKey");
+defineConstants(KeyboardEvent, { DOM_KEY_LOCATION_STANDARD: 0, DOM_KEY_LOCATION_LEFT: 1, DOM_KEY_LOCATION_RIGHT: 2, DOM_KEY_LOCATION_NUMPAD: 3 });
 
 export class CompositionEvent extends UIEvent {
   constructor(type, init = {}) {
@@ -272,6 +326,7 @@ export class CompositionEvent extends UIEvent {
     this.data = init.data != null ? init.data : "";
   }
 }
+eventAttributes(CompositionEvent, "data");
 
 // FocusEvent, InputEvent and SubmitEvent: what a page's form controls fire (text-control.js, focus.js) -- focus moving
 // (`relatedTarget`, the element it came from or went to), a text control's value edited (`data`, the text inserted, and
@@ -282,6 +337,7 @@ export class FocusEvent extends UIEvent {
     this.relatedTarget = init.relatedTarget === undefined ? null : init.relatedTarget;
   }
 }
+eventAttributes(FocusEvent, "relatedTarget");
 
 export class InputEvent extends UIEvent {
   constructor(type, init = {}) {
@@ -291,6 +347,7 @@ export class InputEvent extends UIEvent {
     this.isComposing = !!init.isComposing;
   }
 }
+eventAttributes(InputEvent, "data inputType isComposing");
 
 export class SubmitEvent extends Event {
   constructor(type, init = {}) {
@@ -298,6 +355,7 @@ export class SubmitEvent extends Event {
     this.submitter = init.submitter === undefined ? null : init.submitter;
   }
 }
+eventAttributes(SubmitEvent, "submitter");
 
 // CustomEvent: an event carrying `detail`, what a page dispatches between its own parts (three.js's examples, any
 // game's event bus); ErrorEvent: an error as a window or worker reports it (Pixi 8 makes one for a failed asset).
@@ -313,6 +371,7 @@ export class CustomEvent extends Event {
     this.detail = detail === undefined ? null : detail;
   }
 }
+eventAttributes(CustomEvent, "detail");
 
 export class ErrorEvent extends Event {
   constructor(type, init = {}) {
@@ -324,6 +383,7 @@ export class ErrorEvent extends Event {
     this.error = init.error === undefined ? null : init.error;
   }
 }
+eventAttributes(ErrorEvent, "message filename lineno colno error");
 
 // CloseEvent: how a WebSocket's connection ended -- the code and the reason of the close, and whether both ends agreed to it.
 export class CloseEvent extends Event {
@@ -334,6 +394,7 @@ export class CloseEvent extends Event {
     this.reason = init.reason === undefined ? "" : String(init.reason);
   }
 }
+eventAttributes(CloseEvent, "wasClean code reason");
 
 export class DeviceMotionEvent extends Event {
   constructor(type, init = {}) {
@@ -344,6 +405,7 @@ export class DeviceMotionEvent extends Event {
     this.interval = init.interval || 0;
   }
 }
+eventAttributes(DeviceMotionEvent, "acceleration accelerationIncludingGravity rotationRate interval");
 
 // The angles are null when the device cannot say them (DeviceOrientationEventInit: nullable, default null).
 export class DeviceOrientationEvent extends Event {
@@ -356,6 +418,7 @@ export class DeviceOrientationEvent extends Event {
     this.absolute = !!init.absolute;
   }
 }
+eventAttributes(DeviceOrientationEvent, "alpha beta gamma absolute");
 
 // `document.createEvent(interface)` (DOM 2.? "legacy"): an uninitialised event of the interface's class -- the type "" until
 // its init method names one -- for the interfaces a browser takes, case-insensitively, and the ones the adapter has.

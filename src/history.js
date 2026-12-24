@@ -6,7 +6,7 @@
 // address that would load another document -- a different path, query or origin set through `location` -- is not followed:
 // the one that is the same document but for its fragment is, as a fragment navigation is.
 
-import { Event } from "./events.js";
+import { Event, eventAttributes } from "./events.js";
 import DOMException from "./dom-exception.js";
 
 export class PopStateEvent extends Event {
@@ -15,6 +15,7 @@ export class PopStateEvent extends Event {
     this.state = init.state === undefined ? null : init.state;
   }
 }
+eventAttributes(PopStateEvent, "state");
 
 export class HashChangeEvent extends Event {
   constructor(type, init = {}) {
@@ -23,6 +24,7 @@ export class HashChangeEvent extends Event {
     this.newURL = init.newURL === undefined ? "" : String(init.newURL);
   }
 }
+eventAttributes(HashChangeEvent, "oldURL newURL");
 
 // A copy of a state as structured clone makes it, which throws a DataCloneError for what cannot be copied (a function).
 const clone = (state) => {

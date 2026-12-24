@@ -8,7 +8,7 @@
 // `typeof PromiseRejectionEvent == "function"`; the event is what makes that answer true.
 //
 // A rejection handled later is not told as `rejectionhandled`: the runtime has no listener for it.
-import { Event } from "./events.js";
+import { Event, eventAttributes } from "./events.js";
 
 export class PromiseRejectionEvent extends Event {
   constructor(type, init) {
@@ -23,6 +23,7 @@ export class PromiseRejectionEvent extends Event {
     this.reason = init.reason;
   }
 }
+eventAttributes(PromiseRejectionEvent, "promise reason");
 
 /// Each rejection the runtime reports as unhandled, to `dispatch` as an `unhandledrejection` event. Whether the
 /// runtime reports them.

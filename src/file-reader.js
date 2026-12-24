@@ -8,7 +8,8 @@ import { ProgressEvent } from "./events.js";
 import { markTrusted } from "./event-state.js";
 import { TextDecoder } from "./text-codec.js";
 import { btoa } from "./base64.js";
-import { defineConstants, defineHandlerAttributes } from "./handler-attributes.js";
+import { defineConstants } from "./constants.js";
+import { defineHandlerAttributes } from "./handler-attributes.js";
 
 const EMPTY = 0, LOADING = 1, DONE = 2;
 
