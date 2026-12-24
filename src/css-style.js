@@ -17,6 +17,7 @@
 // styleAttribute / setStyleAttribute / removeStyleAttribute are that, for element.js and canvas.js.
 
 import { styleChanges } from "./animated-values.js";
+import { PROPERTY_ALIASES, WEBKIT_PROPERTIES } from "./css-aliases.js";
 import { CSS_PROPERTIES } from "./css-properties.js";
 import { canonicalValue } from "./css-value.js";
 
@@ -29,14 +30,17 @@ const changed = new WeakSet();
 const attributeTexts = new WeakMap();
 
 const camel = (name) => name.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
-const kebab = (name) => name.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
+const kebab = (name) => name.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()).replace(/^webkit-/, "-webkit-");
 
-/// The own property a CSS name is kept under: a custom property as written, any other camel-cased (`float` is `cssFloat`).
+/// The own property a CSS name is kept under: a custom property as written, any other camel-cased (`float` is `cssFloat`),
+/// and another name of a property -- `-webkit-transform`, `word-wrap` -- under that property.
 export function keyOf(name) {
   const text = String(name).trim();
   if (text.startsWith("--")) return text;
   const lower = text.toLowerCase();
-  return lower === "float" ? "cssFloat" : camel(lower);
+  if (lower === "float") return "cssFloat";
+  const key = camel(lower.startsWith("-webkit-") ? lower.slice(1) : lower);
+  return PROPERTY_ALIASES.get(key) ?? key;
 }
 
 /// The CSS name of an own property.
@@ -236,23 +240,24 @@ export class CSSStyleDeclaration {
 // transform threw (Kuzushi's interface). jQuery's vendor-prefix lookup and Modernizr ask the same way. Set, a property
 // is an own, enumerable one of the style: what cssText, Object.keys and the cascade read. Its CSS name
 // (`background-color`, `float`) reads and writes the same declaration, as in a browser.
-for (const listed of CSS_PROPERTIES) {
+const attribute = (name, get, set) => {
+  if (Object.prototype.hasOwnProperty.call(CSSStyleDeclaration.prototype, name)) return;
+  Object.defineProperty(CSSStyleDeclaration.prototype, name, { get, set, configurable: true });
+};
+// The property's other names read and write its declaration.
+const otherNames = (key, others) => {
+  for (const name of others) if (name !== key) attribute(name, function () { return valueOf(this, key); }, function (value) { this[key] = value; });
+};
+const capital = (key) => `W${key.slice(1)}`;
+for (const listed of [...CSS_PROPERTIES, ...WEBKIT_PROPERTIES]) {
   const key = keyOf(nameOf(listed));
-  if (!Object.prototype.hasOwnProperty.call(CSSStyleDeclaration.prototype, key)) {
-    Object.defineProperty(CSSStyleDeclaration.prototype, key, {
-      get() { return ""; },
-      set(value) { declare(this, key, value); },
-      configurable: true,
-    });
-  }
-  const name = nameOf(key);
-  if (name !== key && !Object.prototype.hasOwnProperty.call(CSSStyleDeclaration.prototype, name)) {
-    Object.defineProperty(CSSStyleDeclaration.prototype, name, {
-      get() { return this.getPropertyValue(name); },
-      set(value) { this[key] = value; },
-      configurable: true,
-    });
-  }
+  attribute(key, () => "", function (value) { declare(this, key, value); });
+  otherNames(key, key.startsWith("webkit") ? [nameOf(key), capital(key)] : [nameOf(key)]);
+}
+// A vendor-prefixed name was a declaration of its own, which no layout read: enchant.js scales its stage with
+// `style[prefix + "Transform"]`, and its games stood at 320 pixels in the corner of the screen.
+for (const [name, key] of PROPERTY_ALIASES) {
+  otherNames(key, name.startsWith("webkit") ? [name, capital(name), `-${kebab(name).replace(/^-/, "")}`] : [name, kebab(name)]);
 }
 
 /// The value of `element`'s style attribute, null when it has none. The text setAttribute gave it while its declarations

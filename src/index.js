@@ -35,7 +35,7 @@ import { CharacterData, Comment, Text } from "./character-data.js";
 import { HTMLFormElement, HTMLInputElement, HTMLTextAreaElement } from "./text-control.js";
 import EventTarget, { runEventHandler, setWindowTarget } from "./event-target.js";
 import { markTrusted } from "./event-state.js";
-import { AnimationEvent, AnimationPlaybackEvent, TransitionEvent, Event, UIEvent, TouchEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, CompositionEvent, DeviceMotionEvent, DeviceOrientationEvent, ProgressEvent, CustomEvent, ErrorEvent, CloseEvent, FocusEvent, InputEvent, SubmitEvent, keyCharCode } from "./events.js";
+import { AnimationEvent, AnimationPlaybackEvent, TransitionEvent, ToggleEvent, Event, UIEvent, TouchEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, CompositionEvent, DeviceMotionEvent, DeviceOrientationEvent, ProgressEvent, CustomEvent, ErrorEvent, CloseEvent, FocusEvent, InputEvent, SubmitEvent, keyCharCode } from "./events.js";
 import { MessageChannel, MessagePort, MessageEvent } from "./message-channel.js";
 import { OffscreenCanvas } from "./offscreen-canvas.js";
 import { GamepadEvent, connectGamepadEvents } from "./gamepad.js";
@@ -61,6 +61,14 @@ import FileReader from "./file-reader.js";
 import Intl from "./intl.js";
 import DOMException from "./dom-exception.js";
 import { DOMParser, XMLSerializer } from "./dom-parser.js";
+import { AbstractRange, Range, StaticRange } from "./range.js";
+import { Selection, getSelection } from "./selection.js";
+import { BroadcastChannel } from "./broadcast-channel.js";
+import { PermissionStatus, Permissions } from "./permissions.js";
+import { StorageManager } from "./storage-manager.js";
+import { WakeLock, WakeLockSentinel } from "./wake-lock.js";
+import { MimeTypeArray, PluginArray } from "./plugins.js";
+import { installPopover } from "./popover.js";
 import { NodeFilter, NodeIterator, TreeWalker } from "./node-iterator.js";
 import { ScreenOrientation } from "./screen-orientation.js";
 import { Window, adoptWindowPrototype } from "./window.js";
@@ -83,6 +91,8 @@ import { ReadableStream, ReadableStreamDefaultReader, WritableStream, WritableSt
 import { CompressionStream, DecompressionStream } from "./compression.js";
 import { MediaQueryList, createMatchMedia } from "./match-media.js";
 import { installDisplay, screenBox, shownCanvases, boxOf } from "./display.js";
+import { pageView } from "./layout.js";
+import { computedValue } from "./computed-style.js";
 import { installObjectURLs } from "./blob-url.js";
 import { installAudioWorklet } from "./audio-worklet.js";
 import { installCrypto } from "./crypto.js";
@@ -157,6 +167,30 @@ if (!globalThis.__migoWebAdapterInjected) {
   // and <body> where none does. Godot listens on its own <canvas id="canvas"> and nowhere else: sent to the screen,
   // every tap missed it and its Start button never started anything. A screen shown in a box of the window is hit in it
   // alone, as a browser's canvas is.
+  // The host's points are the window's; the page's events are at the page's, which a page shown smaller has more of (layout.js).
+  // `source` with its point there: a copy, the host's object being the game's other listeners' too.
+  const _view = () => pageView(canvas, globalThis.innerWidth || canvas.width, globalThis.innerHeight || canvas.height);
+  const _inPage = (source, view, pairs) => {
+    if (!view || !source) return source;
+    const placed = { ...source };
+    for (const [x, y] of pairs) {
+      if (Number.isFinite(source[x])) placed[x] = source[x] / view.zoom + view.left;
+      if (Number.isFinite(source[y])) placed[y] = source[y] / view.zoom + view.top;
+    }
+    return placed;
+  };
+  const _touchInPage = (e) => {
+    const view = _view();
+    if (!view) return e;
+    const list = (touches) => touches && Array.from(touches, (touch) => _inPage(touch, view, [["clientX", "clientY"], ["pageX", "pageY"]]));
+    return { ...e, touches: list(e.touches), changedTouches: list(e.changedTouches), timeStamp: e.timeStamp };
+  };
+  const _mouseInPage = (e) => {
+    const view = _view();
+    const placed = _inPage(e, view, [["x", "y"]]);
+    if (view) for (const moved of ["movementX", "movementY"]) if (Number.isFinite(e[moved])) placed[moved] = e[moved] / view.zoom;
+    return placed;
+  };
   const _elementAt = (x, y) => {
     // While the pointer is locked every mouse event goes to the element that holds the lock (pointer-lock.js).
     if (lockedElement()) return lockedElement();
@@ -170,22 +204,24 @@ if (!globalThis.__migoWebAdapterInjected) {
     const innerHeight = globalThis.innerHeight || canvas.height;
     const inside = (box) => x >= box.left && x < box.left + box.width && y >= box.top && y < box.top + box.height;
     if (shown.length === 0) return canvas;
-    if (shown.includes(canvas)) {
-      const own = typeof x === "number" && typeof y === "number" ? screenBox(canvas, innerWidth, innerHeight) : null;
-      if (!own || inside(own)) return canvas;
-    }
-    if (typeof x === "number" && typeof y === "number") {
-      for (let i = shown.length - 1; i >= 0; i--) {
-        const candidate = shown[i];
-        if (!(candidate.width > 0 && candidate.height > 0)) continue;
-        if (candidate !== canvas && inside(boxOf(candidate, innerWidth, innerHeight))) return candidate;
-      }
+    if (typeof x !== "number" || typeof y !== "number") return shown.includes(canvas) ? canvas : document.body || canvas;
+    // The topmost there, whichever it is: an interface on a canvas over the game's hears its own clicks. One that lets them
+    // through says so (`pointer-events: none`).
+    for (let i = shown.length - 1; i >= 0; i--) {
+      const candidate = shown[i];
+      if (candidate === canvas) {
+        if (screenBox(canvas, innerWidth, innerHeight) && !inside(boxOf(canvas, innerWidth, innerHeight))) continue;
+      } else if (!(candidate.width > 0 && candidate.height > 0) || !inside(boxOf(candidate, innerWidth, innerHeight))) continue;
+      if (computedValue(candidate, "pointerEvents") !== "none") return candidate;
     }
     return document.body || canvas;
   };
   // `document.elementFromPoint(x, y)` and `elementsFromPoint`: what the window shows there, as an event at the point would
   // find it, and what holds it up to <html>; null where the point is outside the window (CSSOM View 6.1).
-  const _inside = (x, y) => Number.isFinite(x) && Number.isFinite(y) && x >= 0 && y >= 0 && x < (globalThis.innerWidth || canvas.width) && y < (globalThis.innerHeight || canvas.height);
+  const _inside = (x, y) => {
+    const { left, top, zoom } = _view() ?? { left: 0, top: 0, zoom: 1 };
+    return Number.isFinite(x) && Number.isFinite(y) && x >= left && y >= top && (x - left) * zoom < (globalThis.innerWidth || canvas.width) && (y - top) * zoom < (globalThis.innerHeight || canvas.height);
+  };
   Object.defineProperties(document, {
     elementFromPoint: { configurable: true, enumerable: true, writable: true, value: (x, y) => (_inside(Number(x), Number(y)) ? retarget(_hit(Number(x), Number(y)), document) : null) },
     elementsFromPoint: {
@@ -367,7 +403,8 @@ if (!globalThis.__migoWebAdapterInjected) {
     _waitingTap = waiting;
   };
 
-  const _forwardTouch = (type) => (e) => {
+  const _forwardTouch = (type) => (reported) => {
+    const e = _touchInPage(reported);
     const sources = e.changedTouches || e.touches;
     if (type === "touchstart" && sources) {
       for (let i = 0; i < sources.length; i++) {
@@ -449,7 +486,8 @@ if (!globalThis.__migoWebAdapterInjected) {
 
   let _mouseAt = null; // the host's latest mouse event
   // ---- Mouse -> DOM mouse events (pointer events first, synchronously; pointer.js). ----
-  const _forwardMouse = (type, extra) => (e) => {
+  const _forwardMouse = (type, extra) => (reported) => {
+    const e = _mouseInPage(reported);
     // A press its finger reported first has that finger's pointer events already; it makes none of its own.
     const pairedFirst = type === "mousedown" && !_press && _touchDown && !_touchDown.paired && _near(_touchDown, e.x, e.y);
     const skipPointers = pairedFirst || (_press && _press.touchPointers && type !== "mousedown");
@@ -511,7 +549,8 @@ if (!globalThis.__migoWebAdapterInjected) {
   // ---- Wheel -> DOM wheel event (no touch equivalent, no compat gating). ----
   // The host's wheel says no position: it is where the mouse was last.
   if (typeof migo.onWheel === "function") {
-    migo.onWheel((e) => {
+    migo.onWheel((reported) => {
+      const e = _mouseInPage(reported);
       const { x, y } = Number.isFinite(e.x) && Number.isFinite(e.y) ? e : _mouseAt || {};
       let buttons = 0;
       for (const held of _press ? _press.buttons : []) buttons |= buttonBit(held);
@@ -651,7 +690,8 @@ if (!globalThis.__migoWebAdapterInjected) {
     EventTarget, Event, UIEvent, Touch, TouchEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, CompositionEvent, DeviceMotionEvent, DeviceOrientationEvent, GamepadEvent,
     FocusEvent, InputEvent, SubmitEvent, PopStateEvent, HashChangeEvent,
     Image, Audio,
-    UserActivation, MediaDevices, Clipboard,
+    UserActivation, MediaDevices, Clipboard, Permissions, PermissionStatus, StorageManager, WakeLock, WakeLockSentinel, PluginArray, MimeTypeArray,
+    AbstractRange, Range, StaticRange, Selection, getSelection, BroadcastChannel, ToggleEvent,
     speechSynthesis, SpeechSynthesis, SpeechSynthesisUtterance, SpeechSynthesisEvent, SpeechSynthesisErrorEvent,
     XMLHttpRequest, XMLHttpRequestEventTarget, XMLHttpRequestUpload, WebSocket, EventSource, FileReader,
     Storage, localStorage, sessionStorage,
@@ -767,6 +807,7 @@ if (!globalThis.__migoWebAdapterInjected) {
   // `window.event`, and `window.orientation` with its `orientationchange` (window-attributes.js).
   installWindowEvent(globalThis);
   installWindowOrientation(globalThis, bom.screen);
+  installPopover(HTMLElement);
   // The device's motion: `devicemotion` from its accelerometer and gyroscope while the window listens (device-motion.js).
   motion = installDeviceMotion(globalThis, _winTarget);
   // An element with an id is a property of the window: `<canvas id=c1>` is the identifier `c1` (named-properties.js).

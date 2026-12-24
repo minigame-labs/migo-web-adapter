@@ -76,4 +76,35 @@ assert.deepEqual(div.getAnimations(), []);
 assert.deepEqual(div.getAnimations({ subtree: true }), []);
 assert.deepEqual(document.getAnimations(), []);
 
+// Another name of a property reads and writes that property (answers: Chromium 159). enchant.js scales its stage by
+// `style[prefix + "Transform"]`; kept as a declaration of its own, no layout read it.
+{
+  const el = document.createElement("div");
+  const s = el.style;
+  s.webkitTransform = "scale(2)";
+  s.WebkitTransition = "all 1s";
+  assert.equal(s.item(0), "transform");
+  assert.deepEqual([s.transform, s.webkitTransform, s.WebkitTransform, s["-webkit-transform"], s.getPropertyValue("-webkit-transform")], Array(5).fill("scale(2)"));
+  assert.deepEqual(["webkitTransform", "WebkitTransform", "-webkit-transform", "wordWrap", "word-wrap", "webkitLineClamp", "WebkitLineClamp", "-webkit-line-clamp"].filter((name) => !(name in s)), []);
+  assert.deepEqual(["-moz-transform", "MozTransform", "msTransform", "webkit-transform"].filter((name) => name in s), []);
+  assert.equal(Object.keys(s).includes("webkitTransform"), false);
+  s.setProperty("-webkit-transform", "scale(4)", "important");
+  assert.deepEqual([s.getPropertyPriority("transform"), s.getPropertyPriority("-webkit-transform"), s.removeProperty("-webkit-transform"), s.transform], ["important", "important", "scale(4)", ""]);
+  s.cssText = "-webkit-transform: scale(2); word-wrap: break-word; -webkit-line-clamp: 3";
+  assert.equal(s.cssText, "transform: scale(2); overflow-wrap: break-word; -webkit-line-clamp: 3;");
+  assert.deepEqual([s.webkitLineClamp, s.WebkitLineClamp], ["3", "3"]);
+
+  // What stands later wins, whichever name either is by; and the layout reads it.
+  s.cssText = "position: absolute; left: 0; top: 0; width: 100px; height: 50px; -webkit-transform-origin: 0 0; transform: scale(3); -webkit-transform: scale(2)";
+  document.body.appendChild(el);
+  assert.deepEqual([el.getBoundingClientRect().width, el.getBoundingClientRect().height], [200, 100]);
+  const sheet = document.createElement("style");
+  sheet.textContent = ".aliased { position: absolute; left: 0; top: 0; width: 10px; height: 10px; -webkit-transform-origin: 0 0; -webkit-transform: scale(5); -webkit-margin-start: 7px }";
+  document.head.appendChild(sheet);
+  const ruled = document.createElement("div");
+  ruled.className = "aliased";
+  document.body.appendChild(ruled);
+  assert.deepEqual([ruled.getBoundingClientRect().left, ruled.getBoundingClientRect().width], [7, 50]);
+}
+
 console.log("css-properties ok");

@@ -207,6 +207,22 @@ export default class Worker extends EventTarget {
     scope.DedicatedWorkerGlobalScope = DedicatedWorkerGlobalScope;
     scope.name = typeof worker._name === "string" ? worker._name : "";
     scope.location = new WorkerLocation(href);
+    // What a worker's script names is beside the script (HTML 10.2.1: the worker's base URL is its own), not beside the page:
+    // Construct 3's job worker in scripts/ loads its first library with `importScripts("redblackset.js")`.
+    const base = /^(?:blob|data):/i.test(scope.location.href) ? null : scope.location.href;
+    const beside = (url) => {
+      if (base === null) return url;
+      try { return new URL(String(url), base).href; } catch { return url; }
+    };
+    const { fetch, Request, XMLHttpRequest } = globalThis;
+    const address = (input) => (typeof input === "object" && input !== null && !(input instanceof URL) ? input : beside(input));
+    const own = (name, value) => { if (typeof globalThis[name] === "function") scope[name] = Object.defineProperty(value(), "name", { value: name }); };
+    if (base !== null) {
+      own("fetch", () => (input, init) => fetch(address(input), init));
+      own("Request", () => class extends Request { constructor(input, init) { super(address(input), init); } });
+      own("XMLHttpRequest", () => class extends XMLHttpRequest { open(method, url, ...rest) { return super.open(method, beside(url), ...rest); } });
+      own("Worker", () => class extends Worker { constructor(url, options) { super(beside(url), options); } });
+    }
     scope.navigator = globalThis.navigator;
     scope.postMessage = (message, transfer) => {
       const data = cloneMessage(message, transfer);
@@ -216,7 +232,7 @@ export default class Worker extends EventTarget {
     scope.close = () => { worker._closed = true; };
     scope._reportException = (error) => worker._uncaught(error);
     scope.importScripts = (...urls) => {
-      for (const url of urls) worker._evaluate(readScript(url));
+      for (const url of urls) worker._evaluate(readScript(beside(url)));
     };
     return global;
   }

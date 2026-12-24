@@ -373,6 +373,16 @@ export class AnimationEvent extends Event {
 }
 eventAttributes(AnimationEvent, "animationName elapsedTime pseudoElement");
 
+/// A popover or a <dialog> about to open or close (`beforetoggle`), or that did (`toggle`; HTML 6.12.1).
+export class ToggleEvent extends Event {
+  constructor(type, init = {}) {
+    super(type, init);
+    this.oldState = String(init.oldState ?? "");
+    this.newState = String(init.newState ?? "");
+  }
+}
+eventAttributes(ToggleEvent, "oldState newState");
+
 /// What a CSS transition does (CSS Transitions 1, 6): `transitionrun`, `transitionstart`, `transitionend`, `transitioncancel`.
 export class TransitionEvent extends Event {
   constructor(type, init = {}) {

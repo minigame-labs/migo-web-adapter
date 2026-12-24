@@ -181,6 +181,30 @@ assert.match(failed.message, /boom/);
   assert.equal(dataSeen.protocol, "data:");
 }
 
+// What a script of the package names is beside it, not beside the page (HTML 10.2.1): Construct 3's job worker in scripts/
+// loads `redblackset.js` from there, and was told there was none.
+{
+  const asked = [], files = {
+    "scripts/deep/job.js": `importScripts("lib.js", "../up.js", "/root.js");
+      const xhr = new XMLHttpRequest(); xhr.open("GET", "b.json"); fetch("a.json"); fetch(new URL("https://game/c.json"));
+      const under = new Worker("under.js"); under.onmessage = (e) => postMessage([lib, up, root, new Request("d.json").url, XMLHttpRequest.name, e.data]);`,
+    "scripts/deep/lib.js": "var lib = 'lib';", "scripts/up.js": "var up = 'up';", "root.js": "var root = 'root';",
+    "scripts/deep/under.js": "postMessage('under')",
+  };
+  globalThis.migo = { getFileSystemManager: () => ({ readFileSync: (path) => { if (!(path in files)) throw new Error("no " + path); return files[path]; } }) };
+  const before = { fetch: globalThis.fetch, Request: globalThis.Request, XMLHttpRequest: globalThis.XMLHttpRequest, Worker: globalThis.Worker };
+  Object.assign(globalThis, {
+    fetch: (url) => { asked.push(String(url)); }, Request: class { constructor(url) { this.url = url; } },
+    XMLHttpRequest: class { open(_, url) { asked.push(url); } }, Worker,
+  });
+  const job = new Worker("scripts/deep/job.js");
+  const told = await new Promise((resolve, reject) => { job.onmessage = (event) => resolve(event.data); job.onerror = (event) => reject(new Error(event.message)); });
+  assert.deepEqual(told, ["lib", "up", "root", "https://game/scripts/deep/d.json", "XMLHttpRequest", "under"]);
+  assert.deepEqual(asked, ["https://game/scripts/deep/b.json", "https://game/scripts/deep/a.json", "https://game/c.json"]);
+  Object.assign(globalThis, before);
+  delete globalThis.migo;
+}
+
 // importScripts runs another readable script in the same scope.
 const lib = createObjectURL(new Blob(["self.double = (n) => n * 2;"]));
 const importer = new Worker("data:text/javascript," + encodeURIComponent(`importScripts(${JSON.stringify(lib)}); onmessage = (e) => postMessage(double(e.data));`));

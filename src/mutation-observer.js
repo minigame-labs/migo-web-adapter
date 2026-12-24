@@ -14,6 +14,8 @@
 // one check.
 import { reportException } from "./report.js";
 import { nodesRemoved } from "./node-iterator.js";
+import { childrenChanged } from "./live-ranges.js";
+import { popoversRemoved } from "./popover-state.js";
 import { noteShadowAttribute, noteShadowChildren } from "./shadow-tree.js";
 
 const live = new Set();
@@ -151,6 +153,8 @@ function notify(node, type, make, attributeName) {
 // `parent` gained `added` and lost `removed` between `previousSibling` and `nextSibling`.
 export function noteChildList(parent, added, removed, previousSibling, nextSibling) {
   if (removed.length > 0) nodesRemoved(parent, removed, previousSibling, nextSibling);
+  childrenChanged(parent, added, removed, previousSibling);
+  for (const node of removed) popoversRemoved(node);
   noteShadowChildren(parent);
   if (live.size === 0) return;
   notify(parent, "childList", () => new MutationRecord({

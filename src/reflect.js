@@ -1,6 +1,6 @@
 // The content attributes of HTMLElement that are properties too (HTML 3.2.6, 3.2.7, 6): `title`, `lang`, `dir`, `hidden`,
 // `draggable`, `spellcheck`, `translate`, `inert`, `accessKey`, `autocapitalize`, `autofocus`, `nonce`, `inputMode`,
-// `enterKeyHint`, `contentEditable` and `isContentEditable`. An element had none of them as a property -- a `title` a script
+// `enterKeyHint`, `contentEditable`, `isContentEditable` and `popover`. An element had none of them as a property -- a `title` a script
 // set was a bare expando that a style sheet's `[title]` and `getAttribute("title")` never saw, and one it read from markup was
 // `undefined` -- so a tooltip, a `hidden` toggle, or `el.dir = "rtl"` did nothing a page could observe.
 //
@@ -10,6 +10,7 @@
 
 import { attributeValue, removeAttributeValue, setAttributeValue } from "./own-attributes.js";
 import { reflects } from "./interface-registry.js";
+import { popoverKind } from "./popover-state.js";
 
 const string = (name) => ({
   get() { const value = attributeValue(this, name); return value === null ? "" : value; },
@@ -100,6 +101,13 @@ const reflected = {
   translate,
   contentEditable,
   isContentEditable,
+  popover: {
+    get() { return popoverKind(this); },
+    set(value) {
+      if (value === null || value === undefined) removeAttributeValue(this, "popover");
+      else setAttributeValue(this, "popover", String(value));
+    },
+  },
 };
 
 /// The properties on `HTMLElement`'s prototype, and their names (lower case) for setAttribute.

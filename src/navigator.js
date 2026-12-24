@@ -7,6 +7,11 @@ import { userActivation } from "./user-activation.js";
 import { vibrate } from "./vibration.js";
 import { mediaDevices } from "./media-devices.js";
 import { clipboard } from "./clipboard.js";
+import { sendBeacon } from "./beacon.js";
+import { permissions } from "./permissions.js";
+import { storage } from "./storage-manager.js";
+import { wakeLock } from "./wake-lock.js";
+import { mimeTypes, plugins } from "./plugins.js";
 
 let _info = {};
 try { if (typeof migo.getSystemInfoSync === "function") _info = migo.getSystemInfoSync() || {}; } catch {}
@@ -53,6 +58,17 @@ const navigator = {
   // No camera or microphone (media-devices.js); the platform's clipboard for text (clipboard.js).
   mediaDevices,
   clipboard,
+  sendBeacon,
+  permissions,
+  storage,
+  wakeLock,
+  // No plugins, no Java, no viewer of PDFs: what the old sniffing code asks for by name.
+  plugins,
+  mimeTypes,
+  javaEnabled: () => false,
+  pdfViewerEnabled: false,
+  webdriver: false,
+  doNotTrack: null,
 
   // Stubs for APIs the runtime doesn't bridge yet.
   geolocation: {

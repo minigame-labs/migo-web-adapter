@@ -35,6 +35,7 @@
 // such a face is CSS-connected, and `document.fonts.delete` and `clear` leave it alone.
 
 import { attributeValue } from "./own-attributes.js";
+import { openPopovers } from "./popover-state.js";
 import { isVolatile, keyOfChain, keysOf, matchesPart, matchesSelectorChain, matchesSlotted } from "./query.js";
 import { CSSStyleDeclaration, keyOf, nameOf, parseDeclarations } from "./css-style.js";
 import {
@@ -653,6 +654,14 @@ function ownValue(style, key) {
   return { value: [top, right, bottom, left][index], name: shorthand };
 }
 
+// The user agent's style sheet, under every author declaration (HTML 15.3.1, 15.5.16): `[hidden]`, a <dialog> that is not
+// open and a popover that is not shown are `display: none`.
+function hiddenByAgent(element) {
+  if (attributeValue(element, "hidden") !== null) return true;
+  if (element.localName === "dialog" && attributeValue(element, "open") === null) return true;
+  return attributeValue(element, "popover") !== null && !openPopovers.has(element) && !(element.localName === "dialog" && attributeValue(element, "open") !== null);
+}
+
 function specified(element, key) {
   const style = element && element.style;
   const { value: own, name } = style ? ownValue(style, key) : { value: undefined, name: null };
@@ -666,8 +675,7 @@ function specified(element, key) {
   if (animated !== undefined) return animated.text;
   if (hasOwn) return own;
   if (declared.normal.has(key)) return declared.normal.get(key);
-  // The user agent's style sheet, under every author declaration: `[hidden] { display: none }` (HTML 15.3.1).
-  if (key === "display" && element && typeof element.getAttribute === "function" && attributeValue(element, "hidden") !== null) return "none";
+  if (key === "display" && element && typeof element.getAttribute === "function" && hiddenByAgent(element)) return "none";
   return "";
 }
 
@@ -753,7 +761,7 @@ function givenKeys(element) {
   for (const key in SIDE_OF) if (own.has(SIDE_OF[key][0])) keys.add(key);
   if (own.has("background")) keys.add("backgroundColor");
   for (const key of animatedValues(element)?.keys() ?? []) keys.add(key);
-  if (typeof element.getAttribute === "function" && attributeValue(element, "hidden") !== null) keys.add("display");
+  if (typeof element.getAttribute === "function" && hiddenByAgent(element)) keys.add("display");
   return keys;
 }
 
@@ -808,7 +816,7 @@ export function cascadedStyle(element) {
     }
   }
   // The user agent's `[hidden]` rule (specified) gives a value to a property no author declared.
-  if (typeof element.getAttribute === "function" && attributeValue(element, "hidden") !== null) keys.add("display");
+  if (typeof element.getAttribute === "function" && hiddenByAgent(element)) keys.add("display");
   for (const key of keys) {
     const value = cascadedValue(element, key);
     if (value !== "") out[key] = value;
