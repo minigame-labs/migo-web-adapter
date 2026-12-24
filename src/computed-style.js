@@ -18,7 +18,8 @@
 import { updateStyles } from "./animated-values.js";
 import { customPropertiesOf, customPropertyOf, declaredValue, valueSaid } from "./style-sheets.js";
 import { computedFont } from "./computed-font.js";
-import { givenBox, isCanvas, lengthIn, numberIn, timeIn, usedEdges } from "./layout.js";
+import { givenBox, isCanvas, lengthIn, numberIn, timeIn, usedEdges, zoomFactor } from "./layout.js";
+import { theScreen } from "./screen.js";
 import { insetsOf } from "./offsets.js";
 import { INHERITED, INITIAL_VALUES, LONGHANDS, PREFIXED } from "./computed-properties.js";
 import { computedColour, isColour } from "./css-colour.js";
@@ -35,8 +36,9 @@ const words = (text) => splitTopLevel(text, " ").filter((word) => word !== "");
 const items = (text) => splitTopLevel(text, ",").map((item) => item.trim()).filter((item) => item !== "");
 
 // A length as a computed style writes it: Chromium lays out in 64ths of a px and writes six significant digits, the last one
-// even where it is as near to two.
-const px = (length) => {
+// even where it is as near to two. The 64ths are of what is drawn, `zoom` times as large.
+const px = (length, zoom = 1) => {
+  if (zoom !== 1) return `${Number((Math.trunc(length * zoom * 64 + Math.sign(length) * 1e-6) / 64 / zoom).toPrecision(6))}px`;
   const size = Math.trunc(length * 64) / 64;
   const written = size.toPrecision(6);
   // A 64th has six decimals: `exact` is all of it, and a tie is a 5 with nothing after it.
@@ -272,7 +274,7 @@ const clamped = (text) => {
 
 const COMPUTE = {
   opacity: (element, text) => clamped(lengthsIn(element, text)),
-  zoom: (_, text) => (text.endsWith("%") ? numberText(parseFloat(text) / 100) : /^normal$/i.test(text) ? "1" : text),
+  zoom: (_, text) => numberText(zoomFactor(text)),
   letterSpacing: (element, text) => { const v = lengthsIn(element, text); return v === "0px" ? "normal" : v; },
   wordSpacing: (element, text) => (/^normal$/i.test(text) ? "0px" : lengthsIn(element, text)),
   strokeWidth: (element, text) => (/^[\d.]+$/.test(text) ? `${text}px` : lengthsIn(element, text)),
@@ -409,7 +411,7 @@ function resolvedValue(element, key) {
     if (edge[1] === "border" ? edge[3] === "Width" : edge[3] === undefined) {
       const used = edges[edge[1]][side];
       // A percentage or `auto` with no box to resolve it is as it was written.
-      return used === null ? computedValue(element, key) : px(used);
+      return used === null ? computedValue(element, key) : px(used, edges.zoom);
     }
   }
   switch (key) {
@@ -422,9 +424,10 @@ function resolvedValue(element, key) {
       const { padding, border } = edges;
       if (edges.display === "none" && element.isConnected) return computedValue(element, key);
       const [client, a, b] = key === "width" ? ["clientWidth", "left", "right"] : ["clientHeight", "top", "bottom"];
-      const size = givenBox(element)?.[client] ?? (element[client] || 0); // `clientWidth` is in whole pixels
+      // `clientWidth` is in whole pixels; and the layout knows how large a canvas is, or an element whose style gives its size.
+      const size = isCanvas(element) && edges.box && element !== theScreen() ? edges[key] - border[a] - border[b] : givenBox(element)?.[client] ?? (element[client] || 0);
       if (!edges.box) return `${size}px`;
-      return px(Math.max(0, edges.boxSizing === "border-box" ? size + border[a] + border[b] : size - padding[a] - padding[b]));
+      return px(Math.max(0, edges.boxSizing === "border-box" ? size + border[a] + border[b] : size - padding[a] - padding[b]), edges.zoom);
     }
     // A flex or grid item's automatic minimum size.
     case "minWidth": case "minHeight": {
@@ -433,7 +436,7 @@ function resolvedValue(element, key) {
     }
     case "top": case "right": case "bottom": case "left": {
       const used = insetsOf(element);
-      return used === null ? computedValue(element, key) : px(used[key]);
+      return used === null ? computedValue(element, key) : px(used[key], usedEdges(element).zoom);
     }
     default: return computedValue(element, key);
   }

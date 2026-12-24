@@ -150,9 +150,20 @@ export class TouchEvent extends UIEvent {
 }
 eventAttributes(TouchEvent, "touches targetTouches changedTouches ctrlKey shiftKey altKey metaKey");
 
-function originOf(target, side) {
-  if (!target || typeof target.getBoundingClientRect !== "function") return 0;
-  return target.getBoundingClientRect()[side] + ((side === "left" ? target.clientLeft : target.clientTop) || 0);
+// Where in an element a point of the page is, or null where the layout does not know: offsets.js's `pointIn`, given by index.js,
+// since the layout is made of modules that need the events.
+let pointIn = () => null;
+export function placeEventsWith(find) { pointIn = find; }
+
+// Where in its target an event is.
+function offsetOf(event, axis) {
+  const { target, pageX, pageY } = event;
+  const page = axis === "x" ? pageX : pageY;
+  if (!target || typeof target.getBoundingClientRect !== "function") return page;
+  const point = pointIn(target, pageX, pageY);
+  if (point !== null) return point[axis];
+  const { left, top } = target.getBoundingClientRect();
+  return axis === "x" ? page - left - (target.clientLeft || 0) : page - top - (target.clientTop || 0);
 }
 
 export class MouseEvent extends UIEvent {
@@ -180,9 +191,9 @@ export class MouseEvent extends UIEvent {
   }
   // Where in its target the event is, from inside the border: the canvas a page puts in the middle of its window has its
   // own origin. An event without a target is measured from the page's.
-  get offsetX() { return heldBy(this).offsetX ?? this.pageX - originOf(this.target, "left"); }
+  get offsetX() { return heldBy(this).offsetX ?? offsetOf(this, "x"); }
   set offsetX(value) { heldBy(this).offsetX = value; }
-  get offsetY() { return heldBy(this).offsetY ?? this.pageY - originOf(this.target, "top"); }
+  get offsetY() { return heldBy(this).offsetY ?? offsetOf(this, "y"); }
   set offsetY(value) { heldBy(this).offsetY = value; }
   get layerX() { return this.pageX; }
   get layerY() { return this.pageY; }

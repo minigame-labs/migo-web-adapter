@@ -15,7 +15,7 @@ import { ClassList } from "./class-list.js";
 import { removeStyleAttribute, setStyleAttribute, styleAttribute, styleDeclaration } from "./css-style.js";
 import { HTMLCanvasElement, childNodeMembers, clientRects, insertAdjacentMembers, parentNodeAccessors, parentNodeMembers, selectorMembers, setTabIndex, tabIndexOf, treeAccessors } from "./element.js";
 import { pointerLockMembers } from "./pointer-lock.js";
-import { borderBoxesOf, boxOf, screenPlacement } from "./layout.js";
+import { borderBoxesOf, boxOf, screenPlacement, zoomOf } from "./layout.js";
 import { blurElement, focusElement } from "./focus.js";
 import { datasetOf } from "./dataset.js";
 import { NamedNodeMap, forgetAttributeNode } from "./attributes.js";
@@ -282,22 +282,24 @@ function installElementMembers(c) {
   // Its border box, before any transform and as drawn (CSSOM View 7): `getBoundingClientRect` and `offsetWidth` are its
   // content box with the padding and the border a page gives it, `clientWidth` has the padding. A `border: 1px solid` round
   // a game's canvas was in neither, and EaselJS, which takes both off the rectangle to place a touch, was out by them.
+  // As it is drawn it is `zoom` times as large as the canvas is told its own sizes are.
   const borderBox = (canvas) => {
     const content = box(canvas);
     const none = { left: 0, top: 0, right: 0, bottom: 0 };
     // The screen that fills the window is all content.
-    if (!canvas.isConnected || content.window) return { ...content, own: content, border: none };
+    if (!canvas.isConnected || content.window) return { ...content, own: content, border: none, zoom: 1 };
     const own = borderBoxesOf(canvas, +globalThis.innerWidth || canvas.width, +globalThis.innerHeight || canvas.height).at(-1);
-    if (!own || own.element !== canvas) return { ...content, own: content, border: none };
-    return { left: own.left, top: own.top, width: own.width, height: own.height, own: { width: own.contentWidth, height: own.contentHeight }, border: own.border };
+    if (!own || own.element !== canvas) return { ...content, own: content, border: none, zoom: 1 };
+    return { left: own.left, top: own.top, width: own.width, height: own.height, own: { width: own.contentWidth, height: own.contentHeight }, border: own.border, zoom: own.zoom };
   };
   const layout = (name, descriptor) => Object.defineProperty(c, name, { configurable: true, ...descriptor });
-  layout("clientWidth", { get() { const { own, border } = borderBox(this); return Math.round(own.width - border.left - border.right); } });
-  layout("clientHeight", { get() { const { own, border } = borderBox(this); return Math.round(own.height - border.top - border.bottom); } });
-  layout("clientLeft", { get() { return Math.round(borderBox(this).border.left); } });
-  layout("clientTop", { get() { return Math.round(borderBox(this).border.top); } });
-  layout("offsetWidth", { get() { return Math.round(borderBox(this).own.width); } });
-  layout("offsetHeight", { get() { return Math.round(borderBox(this).own.height); } });
+  layout("clientWidth", { get() { const { own, border, zoom } = borderBox(this); return Math.round((own.width - border.left - border.right) / zoom); } });
+  layout("clientHeight", { get() { const { own, border, zoom } = borderBox(this); return Math.round((own.height - border.top - border.bottom) / zoom); } });
+  layout("clientLeft", { get() { const { border, zoom } = borderBox(this); return Math.round(border.left / zoom); } });
+  layout("clientTop", { get() { const { border, zoom } = borderBox(this); return Math.round(border.top / zoom); } });
+  layout("offsetWidth", { get() { const { own, zoom } = borderBox(this); return Math.round(own.width / zoom); } });
+  layout("offsetHeight", { get() { const { own, zoom } = borderBox(this); return Math.round(own.height / zoom); } });
+  layout("currentCSSZoom", { get() { return zoomOf(this); } });
   layout("getBoundingClientRect", {
     value() {
       const { left, top, width, height } = borderBox(this);

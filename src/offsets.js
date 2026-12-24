@@ -7,7 +7,7 @@
 // reason (a transform), or is <body>, or, for an element that is not positioned itself, a table or a cell of one. The
 // place is in the parent's padding box -- but in <body> it is in <html>'s box, or, when <body> is positioned, from
 // <body>'s own corner, as Chromium 155 has them.
-import { borderBoxesAround, borderBoxesOf, containsFixed, givenBox, isCanvas, lengthIn } from "./layout.js";
+import { borderBoxesAround, borderBoxesOf, containsFixed, givenBox, isCanvas, lengthIn, screenPlacement } from "./layout.js";
 import { theScreen } from "./screen.js";
 import { retarget } from "./shadow-tree.js";
 import { cascadedValue } from "./style-sheets.js";
@@ -25,7 +25,8 @@ function offsetsOf(element) {
   const own = boxes[boxes.length - 1];
   if (!own || own.element !== element) return NOWHERE;
   const position = positionOf(element);
-  const from = (box, { left, top }) => ({ parent: box.element, left: own.x - left, top: own.y - top });
+  // In the px of the element, whatever it is drawn as.
+  const from = (box, { left, top }) => ({ parent: box.element, left: (own.x - left) / own.zoom, top: (own.y - top) / own.zoom });
   for (let i = boxes.length - 2; i >= 0; i--) {
     const box = boxes[i];
     const { element: at } = box;
@@ -41,7 +42,7 @@ function offsetsOf(element) {
       return from(box, { left: box.x + box.border.left, top: box.y + box.border.top });
     }
   }
-  return { parent: null, left: own.x, top: own.y };
+  return { parent: null, left: own.x / own.zoom, top: own.y / own.zoom };
 }
 
 /// The distances of a positioned element's margin edges from its containing block's, in px a side, as the layout has them
@@ -66,18 +67,38 @@ export function insetsOf(element) {
       const [before, after] = [inset(a, basis), inset(b, basis)];
       return before !== null ? [before, after ?? -before] : [after !== null ? -after : 0, after ?? 0];
     };
-    const [left, right] = along("left", "right", block.right - block.left);
-    const [top, bottom] = along("top", "bottom", block.bottom - block.top);
+    const [left, right] = along("left", "right", (block.right - block.left) / own.zoom);
+    const [top, bottom] = along("top", "bottom", (block.bottom - block.top) / own.zoom);
     return { top, right, bottom, left };
   }
   const holds = ({ element: at }) => containsFixed(at) || (position === "absolute" && positionOf(at) !== "static");
   const holder = boxes.slice(0, -1).findLast(holds);
   const block = holder ? inside(holder, { left: 0, top: 0, right: 0, bottom: 0 }) : { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
-  const { margin } = own;
+  const { margin, zoom } = own;
   return {
-    top: own.y - margin.top - block.top, right: block.right - (own.x + own.contentWidth + margin.right),
-    bottom: block.bottom - (own.y + own.contentHeight + margin.bottom), left: own.x - margin.left - block.left,
+    top: (own.y - margin.top - block.top) / zoom, right: (block.right - (own.x + own.contentWidth + margin.right)) / zoom,
+    bottom: (block.bottom - (own.y + own.contentHeight + margin.bottom)) / zoom, left: (own.x - margin.left - block.left) / zoom,
   };
+}
+
+/// Where in `element` the point `x`, `y` of the page is (`offsetX` and `offsetY`), from inside its border and before its
+/// transforms: a canvas a page scales with `transform` to fit the window is told of a press in its own px. Null for one the
+/// adapter does not know the place of, and for the screen that fills the window.
+export function pointIn(element, x, y) {
+  if (!element.isConnected || !placed(element)) return null;
+  const innerWidth = +globalThis.innerWidth || 0;
+  const innerHeight = +globalThis.innerHeight || 0;
+  if (element === theScreen() && screenPlacement(element, innerWidth, innerHeight) === null) return null;
+  const own = (isCanvas(element) ? borderBoxesOf(element, innerWidth, innerHeight) : borderBoxesAround(element, innerWidth, innerHeight)).at(-1);
+  if (!own || own.element !== element) return null;
+  const { x0, y0, x1, y1, x2, y2 } = own.corners;
+  // The point as shares of the box's top and left edges, as they are drawn.
+  const [ax, ay, bx, by] = [x1 - x0, y1 - y0, x2 - x0, y2 - y0];
+  const area = ax * by - ay * bx;
+  if (area === 0) return null;
+  const along = ((x - x0) * by - (y - y0) * bx) / area;
+  const down = ((y - y0) * ax - (x - x0) * ay) / area;
+  return { x: along * own.contentWidth - own.border.left, y: down * own.contentHeight - own.border.top };
 }
 
 const rounded = (value) => Math.round(value) || 0; // not -0

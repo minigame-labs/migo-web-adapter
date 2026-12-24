@@ -9,7 +9,7 @@
 // without is reported when it gets one. Deliveries are one pass a frame: a size a callback changes is reported at the next.
 import { domRectReadOnly } from "./dom-rect.js";
 import { reportException } from "./report.js";
-import { layoutBox } from "./layout.js";
+import { layoutBox, zoomOf } from "./layout.js";
 
 const BOXES = ["content-box", "border-box", "device-pixel-content-box"];
 const active = new Set();
@@ -18,7 +18,8 @@ let schedule = null;
 function sizeOf(target) {
   try {
     const box = layoutBox(target);
-    return { width: box.width, height: box.height };
+    const zoom = zoomOf(target);
+    return { width: box.width / zoom, height: box.height / zoom };
   } catch (error) {
     reportException(error);
     return { width: 0, height: 0 };
