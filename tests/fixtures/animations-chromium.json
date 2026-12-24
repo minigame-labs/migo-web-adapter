@@ -1,0 +1,436 @@
+{
+ "held": {
+  "opacity": "0.3",
+  "opacity-to-own": "0.4",
+  "ease": "0.513315",
+  "ease-in": "0.129577",
+  "ease-out": "0.445186",
+  "ease-in-out": "0.187396",
+  "bezier-overshoot": "117.516px",
+  "steps": "25px",
+  "steps-start": "50px",
+  "steps-start-before": "0px",
+  "steps-end-reversed-after": "0px",
+  "steps-both": "40px",
+  "steps-none": "33.3281px",
+  "step-end": "0px",
+  "linear-points": "86.6562px",
+  "keyframe-easing": "25px",
+  "percentages": "52px",
+  "unsorted": "25px",
+  "split-properties": "15px",
+  "important-is-ignored": "30px",
+  "own-important-wins": "60px",
+  "colour": "rgb(191, 0, 64)",
+  "colour-alpha": "rgba(255, 255, 255, 0.5)",
+  "em": "100px",
+  "percent": "176px",
+  "percent-and-px": "226px",
+  "auto-is-a-step": "10px",
+  "transform-same": "matrix(2, 0, 0, 2, 50, 0)",
+  "transform-none": "matrix(0.707107, 0.707107, -0.707107, 0.707107, 0, 0)",
+  "transform-turns": "matrix(0, 1, -1, 0, 0, 0)",
+  "transform-mixed": "matrix(0.707107, 0.707107, -0.707107, 0.707107, 50, 0)",
+  "transform-longer": "matrix(1.5, 0, 0, 1.5, 150, 0)",
+  "transform-kinds": "matrix(1, 0, 0, 1, 50, 25)",
+  "transform-percent": "matrix(1, 0, 0, 1, -50, 0)",
+  "shadow": "rgba(255, 0, 0, 0.5) 0px 0px 5px 0px",
+  "filter": "blur(5px)",
+  "visibility": "visible",
+  "display-is-a-step": "3",
+  "font-size": "20px",
+  "delay-without-fill": "1",
+  "delay-backwards": "0",
+  "over-without-fill": "1",
+  "over-forwards": "0.4",
+  "reverse": "0.7",
+  "alternate": "0.7",
+  "alternate-reverse": "0.3",
+  "reverse-easing": "0.554814",
+  "half-iterations": "0.5",
+  "no-iterations": "0.2",
+  "no-duration": "0.3",
+  "var": "40px",
+  "unknown-name": "1"
+ },
+ "events": {
+  "twice": [
+   "animationstart k 0",
+   "animationiteration k 0.04",
+   "animationend k 0.08"
+  ],
+  "what": [
+   [
+    "AnimationEvent",
+    "animationend",
+    true,
+    true,
+    true,
+    false,
+    "",
+    3
+   ],
+   true
+  ],
+  "two": [
+   "animationstart j 0",
+   "animationend j 0.09"
+  ],
+  "takenAwayAfterItsEnd": [],
+  "cancelled": [
+   true,
+   [
+    "animationcancel k"
+   ]
+  ],
+  "hidden": [
+   "animationcancel k"
+  ],
+  "parentHiddenByStyle": [
+   "animationstart",
+   "animationend"
+  ],
+  "parentHiddenByClass": [
+   "animationstart",
+   "animationend"
+  ],
+  "inOrder": [
+   "first",
+   "second"
+  ],
+  "handlers": []
+ },
+ "transitions": {
+  "opacity": {
+   "now": "0",
+   "running": [
+    "CSSTransition opacity"
+   ],
+   "after": "1",
+   "events": [
+    "transitionend opacity 0.05",
+    "transitionrun opacity 0",
+    "transitionstart opacity 0"
+   ]
+  },
+  "held": {
+   "now": "0",
+   "running": [
+    "CSSTransition opacity"
+   ],
+   "held": "0.25",
+   "after": "1"
+  },
+  "eased": {
+   "now": "0",
+   "running": [
+    "CSSTransition opacity"
+   ],
+   "held": "0.408511",
+   "after": "1"
+  },
+  "by-style": {
+   "now": "matrix(1, 0, 0, 1, 0, 0)",
+   "running": [
+    "CSSTransition transform"
+   ],
+   "held": "matrix(1, 0, 0, 1, 50, 0)",
+   "after": "matrix(1, 0, 0, 1, 100, 0)"
+  },
+  "shorthand": {
+   "now": "0px",
+   "running": [
+    "CSSTransition margin-bottom",
+    "CSSTransition margin-left",
+    "CSSTransition margin-right",
+    "CSSTransition margin-top"
+   ],
+   "after": "10px",
+   "events": [
+    "transitionend margin-bottom 0.05",
+    "transitionend margin-left 0.05",
+    "transitionend margin-right 0.05",
+    "transitionend margin-top 0.05",
+    "transitionrun margin-bottom 0",
+    "transitionrun margin-left 0",
+    "transitionrun margin-right 0",
+    "transitionrun margin-top 0",
+    "transitionstart margin-bottom 0",
+    "transitionstart margin-left 0",
+    "transitionstart margin-right 0",
+    "transitionstart margin-top 0"
+   ]
+  },
+  "delayed": {
+   "now": "0",
+   "running": [
+    "CSSTransition opacity"
+   ],
+   "after": "1",
+   "events": [
+    "transitionend opacity 0.04",
+    "transitionrun opacity 0",
+    "transitionstart opacity 0"
+   ]
+  },
+  "not-its-property": {
+   "now": "1",
+   "running": [],
+   "after": "1",
+   "events": []
+  },
+  "no-duration": {
+   "now": "1",
+   "running": [],
+   "after": "1",
+   "events": []
+  },
+  "from-auto": {
+   "now": "10px",
+   "running": [],
+   "after": "10px",
+   "events": []
+  },
+  "visibility": {
+   "now": "hidden",
+   "running": [
+    "CSSTransition visibility"
+   ],
+   "held": "visible",
+   "after": "visible"
+  },
+  "two": {
+   "now": "200px",
+   "running": [
+    "CSSTransition opacity"
+   ],
+   "after": "200px",
+   "events": [
+    "transitionend opacity 0.04",
+    "transitionrun opacity 0",
+    "transitionstart opacity 0"
+   ]
+  },
+  "same-value": {
+   "now": "1",
+   "running": [],
+   "after": "1",
+   "events": []
+  },
+  "transition-on-the-new-style": {
+   "now": "0",
+   "running": [
+    "CSSTransition opacity"
+   ],
+   "held": "0.5",
+   "after": "1"
+  },
+  "reflowed": {
+   "now": "0",
+   "running": [
+    "CSSTransition opacity"
+   ],
+   "held": "0.25",
+   "after": "1"
+  },
+  "not-reflowed": {
+   "now": "1",
+   "running": [],
+   "after": "1"
+  },
+  "shown": {
+   "now": "1",
+   "running": [],
+   "after": "1"
+  },
+  "shown-from-part": {
+   "now": "0.5",
+   "running": [],
+   "after": "0.5"
+  },
+  "over-important": {
+   "now": "0",
+   "running": [
+    "CSSTransition opacity"
+   ],
+   "held": "0.25",
+   "after": "1"
+  },
+  "of-what-it-inherits": {
+   "now": "10px",
+   "running": [
+    "CSSTransition padding-left"
+   ],
+   "held": "15px",
+   "after": "20px"
+  },
+  "of-what-its-parent-has": {
+   "now": "0px",
+   "running": [
+    "CSSTransition padding-left"
+   ],
+   "held": "15px",
+   "after": "30px"
+  },
+  "turnedBack": [
+   "0.4",
+   400,
+   false
+  ],
+  "inserted": [
+   "1",
+   0
+  ]
+ },
+ "script": {
+  "what": [
+   "Animation",
+   "KeyframeEffect",
+   true,
+   "running",
+   true,
+   1,
+   "",
+   "active"
+  ],
+  "timing": [
+   0,
+   "normal",
+   1000,
+   "linear",
+   0,
+   "auto",
+   0,
+   "1"
+  ],
+  "keyframes": [
+   [
+    null,
+    0,
+    "linear",
+    "0",
+    "auto"
+   ],
+   [
+    null,
+    1,
+    "linear",
+    "1",
+    "auto"
+   ]
+  ],
+  "held": [
+   "0.3",
+   "paused",
+   300
+  ],
+  "list": [
+   1,
+   1
+  ],
+  "finished": [
+   "finished",
+   1000,
+   "1",
+   0
+  ],
+  "cancelled": [
+   "0.25",
+   "idle",
+   null,
+   "1"
+  ],
+  "reversed": [
+   1,
+   "running"
+  ],
+  "offsets": "20px",
+  "fill": [
+   "30px",
+   "finished"
+  ],
+  "oneKeyframe": "150px",
+  "css-names": "rgb(128, 0, 128)",
+  "rate": 2,
+  "badEasing": "threw TypeError",
+  "badDuration": "threw TypeError",
+  "badOffset": "threw TypeError",
+  "noKeyframes": "running",
+  "timeline": [
+   "DocumentTimeline",
+   "number",
+   true
+  ],
+  "happened": [
+   [
+    "ready",
+    true,
+    "running"
+   ],
+   [
+    "finished",
+    true,
+    "finished"
+   ],
+   [
+    "finish",
+    "AnimationPlaybackEvent",
+    true,
+    40
+   ],
+   "listener"
+  ],
+  "refused": "AbortError",
+  "toldCancel": [
+   "cancel",
+   null
+  ],
+  "constructor": [
+   "idle",
+   "running"
+  ],
+  "rule": [
+   "CSSKeyframesRule",
+   7,
+   "k",
+   2,
+   "@keyframes k { \n  0%, 50% { opacity: 0; margin: 1px; }\n  100% { }\n}",
+   "@-webkit-keyframes w { \n  100% { width: 3px; }\n}",
+   7,
+   true
+  ],
+  "keyframe": [
+   "CSSKeyframeRule",
+   8,
+   "0%, 50%",
+   "0",
+   "0%, 50% { opacity: 0; margin: 1px; }",
+   "100%",
+   true,
+   true
+  ],
+  "findRule": [
+   true,
+   true,
+   null,
+   true
+  ],
+  "changeKeyframe": [
+   "50px",
+   "25px"
+  ],
+  "calculatedTimes": [
+   "-0.3s | 1s | 1 | 0s | 0s | 30px",
+   "-0.5s | 1s | 1 | 0s | 0s | 50px",
+   "-1s | 2s | 1 | 0s | 0s | 50px",
+   "-1.25s | 1s | 2 | 0s | 0s | 25px",
+   "-1.25s | 1s | 2 | 0s | 0s | 25px",
+   "-1.25s | 1s | 2 | 0s | 0s | 25px",
+   "0s | 0s | 1 | 0s | 0s | 200px",
+   "0s | 1s | 1 | 0s | 0s | 0px",
+   "0s | 1s | 1 | 0s | 0s | 0px",
+   "0s | 0s | 1 | 0.2s | 0.15s | 200px"
+  ],
+  "changeRule": "@keyframes z { \n  10% { opacity: 0; margin: 1px; }\n  25% { opacity: 0.5; }\n}"
+ }
+}

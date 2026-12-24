@@ -242,7 +242,7 @@ await test("at-rules: known ones are kept with their type, unknown ones dropped;
   document.head.appendChild(s);
   const types = [...s.sheet.cssRules].map((rule) => rule.type);
   assert.deepEqual(types, [7, 2, 1]);
-  assert.equal(s.sheet.cssRules[0].cssText, "@keyframes spin { from { opacity: 0 } to { opacity: 1 } }");
+  assert.equal(s.sheet.cssRules[0].cssText, "@keyframes spin { \n  0% { opacity: 0; }\n  100% { opacity: 1; }\n}");
   document.head.removeChild(s);
 });
 

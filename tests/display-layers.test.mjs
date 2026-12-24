@@ -171,6 +171,30 @@ assert.deepEqual(layers, [
   ["present", hud.n, 1, 90, 80, 300, 200, 1, true],
 ], "a canvas under the screen is a layer under its frame");
 
+// What a canvas is in fades it with it, and hides it when it is wholly transparent; one that says it is visible is shown in
+// what is not.
+{
+  const wrap = document.createElement("div");
+  const inner = document.createElement("canvas");
+  inner.width = inner.height = 10;
+  inner.style.cssText = "position: absolute; left: 0; top: 0; width: 10px; height: 10px; z-index: 9; opacity: 0.5";
+  const shown = () => { frame(); return layers.filter(([, n]) => n === inner.n).map(([what, , , , , , , opacity]) => [what, opacity]); };
+  document.body.appendChild(wrap);
+  frame();
+  wrap.appendChild(inner);
+  assert.deepEqual(shown(), [["present", 0.5]], "a canvas put in since the last frame");
+  wrap.style.opacity = "0.5";
+  assert.deepEqual(shown(), [["present", 0.25]]);
+  wrap.style.opacity = "0";
+  assert.deepEqual(shown(), [["withdraw", undefined]]);
+  wrap.style.cssText = "visibility: hidden";
+  assert.deepEqual(shown(), []);
+  inner.style.visibility = "visible";
+  assert.deepEqual(shown(), [["present", 0.5]]);
+  wrap.remove();
+  assert.deepEqual(shown(), [["withdraw", undefined]]);
+}
+
 // Hidden, a layer is withdrawn and the others close up.
 title.style.display = "none";
 frame();

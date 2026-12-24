@@ -3,6 +3,9 @@
 // (made by URL.createObjectURL) is turned into the bytes the runtime's loader takes -- a data: URL -- when it is set, while
 // `src` still reads back as the blob URL so the code that revokes it (Phaser does, after `load`) finds it.
 
+import { noteAttribute } from "./mutation-observer.js";
+import { classNameOf, setClass } from "./animated-values.js";
+import { ownStyle } from "./css-animations.js";
 import { attributeValue, keepAttributeMethods, setAttributeValue } from "./own-attributes.js";
 import { resolveBlobURL, blobToDataURL } from "./blob-url.js";
 import { noteImage } from "./document-load.js";
@@ -125,13 +128,16 @@ function installElementMembers(image) {
   define("ownerDocument", { get() { return globalThis.document; } });
   define("parentElement", { get() { return this.parentNode || null; } });
   define("dataset", { get() { return this._dataset || (this._dataset = datasetOf(this)); } });
-  define("className", { value: "", writable: true });
+  define("className", classNameOf((element, old) => noteAttribute(element, "class", old === "" ? null : old)));
   define("classList", { get() { return this._classList || (this._classList = new ClassList(this)); } });
   // `style`, a CSSStyleDeclaration, and assigning a string to it sets its declarations (`[PutForwards=cssText]`), as an
   // element's does. Cesium's navigation help sizes the icons it puts in it with `img.style.width = "25px"`, which threw
   // on the host image and left the Viewer without its toolbar.
   define("style", {
-    get() { return this._style || (this._style = styleDeclaration()); },
+    get() {
+      if (!this._style) ownStyle(this, (this._style = styleDeclaration()));
+      return this._style;
+    },
     set(value) { this.style.cssText = value === null ? "" : String(value); },
   });
   // The `tabindex` attribute, -1 without one (element.js), and the attributes as Attr nodes (attributes.js).
@@ -158,7 +164,7 @@ function installElementMembers(image) {
       attributes.set(key, text);
       if (key === "src") this.src = text;
       else if (key === "id") this.id = text;
-      else if (key === "class") this.className = text;
+      else if (key === "class") setClass(this, text);
       else if (key === "crossorigin") this.crossOrigin = text;
       else if (key === "style") setStyleAttribute(this, text);
       // `<img onload="start()">`: the host image runs its own `on<event>` property (the runtime calls it as the image
@@ -187,7 +193,7 @@ function installElementMembers(image) {
       forgetAttributeNode(this, key, attributeValue(this, key));
       attributes.delete(key);
       if (key === "id") this.id = "";
-      else if (key === "class") this.className = "";
+      else if (key === "class") setClass(this, "");
       else if (key === "style") removeStyleAttribute(this);
       else if (isElementHandlerName(key)) this[key] = null;
     },

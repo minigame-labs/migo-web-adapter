@@ -20,6 +20,8 @@ import DOMException from "./dom-exception.js";
 import { FontFaceSet } from "./font-face.js";
 import { Attr } from "./attributes.js";
 import { createEvent } from "./events.js";
+import { documentAnimations } from "./css-animations.js";
+import { documentTimeline } from "./web-animations.js";
 import { adopted, styleSheetList } from "./style-sheets.js";
 import { byTagName, byClassName, byId, byName, queryAllStatic, queryFirst } from "./query.js";
 import { htmlCollection } from "./html-collection.js";
@@ -313,7 +315,8 @@ const document = {
   },
   ...traversalMembers,
   // Web Animations: the document's running animations -- none, as an element's (element.js).
-  getAnimations() { return []; },
+  getAnimations() { return documentAnimations(); },
+  get timeline() { return documentTimeline; },
 
   getElementById(id) {
     // The page's own element first. An engine that has none asks for the on-screen canvas by the id it always has

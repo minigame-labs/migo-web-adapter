@@ -38,10 +38,11 @@ import { attributeValue } from "./own-attributes.js";
 import { isVolatile, keyOfChain, keysOf, matchesPart, matchesSelectorChain, matchesSlotted } from "./query.js";
 import { CSSStyleDeclaration, keyOf, nameOf, parseDeclarations } from "./css-style.js";
 import {
-  CSSFontFaceRule, CSSImportRule, CSSLayerBlockRule, CSSLayerStatementRule, CSSMediaRule, CSSNestedDeclarations, CSSPropertyRule,
+  CSSFontFaceRule, CSSImportRule, CSSKeyframesRule, CSSLayerBlockRule, CSSLayerStatementRule, CSSMediaRule, CSSNestedDeclarations, CSSPropertyRule,
   CSSStyleRule, CSSSupportsRule, StyleSheetList, adoptedSheets, onStyleSheetEdit,
   ownedSheet, splitTopLevel,
 } from "./cssom.js";
+import { animatedValues, withoutAnimations } from "./animated-values.js";
 import { isColour } from "./css-colour.js";
 import { supportsCondition } from "./css-supports.js";
 import DOMException from "./dom-exception.js";
@@ -64,6 +65,28 @@ export function styleSheetsChanged() {
   version++;
   queueFontFaces();
 }
+
+/// An element's attribute `name` has changed. One that says nothing to the layout, `data-` or `aria-`, and that no selector of
+/// the page's asks for, changes no style: a game that keeps its score in a `data-score` had its page laid out for each point.
+export function attributeChanged(name) {
+  if (/^(?:data-|aria-|title$|alt$|role$)/.test(name) && !attributesSelected().has(name)) return;
+  styleSheetsChanged();
+}
+let selected = { version: -1, names: new Set() };
+function attributesSelected() {
+  if (selected.version !== version) {
+    const names = new Set();
+    for (const root of [null, ...shadowRoots()]) for (const sheet of appliedSheets(root)) for (const name of contentsOf(sheet).attributes) names.add(name);
+    selected = { version, names };
+  }
+  return selected.names;
+}
+
+/// Changes when a sheet does, or another is there.
+export const sheetsStamp = () => [null, ...shadowRoots()].flatMap((root) => appliedSheets(root).map((sheet) => `${sheetId(sheet)}:${sheet._edits}:${sheet.disabled}`)).join();
+const sheetIds = new WeakMap();
+let nextSheetId = 0;
+const sheetId = (sheet) => { if (!sheetIds.has(sheet)) sheetIds.set(sheet, nextSheetId++); return sheetIds.get(sheet); };
 
 onStyleSheetEdit(styleSheetsChanged);
 
@@ -95,7 +118,7 @@ function physicalOf(name, value) {
 }
 
 /// A block's declarations as the cascade keeps them, [{ key, value, important }], shorthands the layout reads expanded.
-function declarationsOf(text) {
+export function declarationsOf(text) {
   const out = [];
   for (const [name, value, priority] of parseDeclarations(text)) {
     const important = priority === "important";
@@ -265,6 +288,9 @@ class WeighedRule {
   #rule;
   #declarations = null;
 
+  /// Whether it may say something of animations or transitions.
+  get animates() { return /animation|transition/i.test(this.#rule._text); }
+
   constructor(rule, selectors, media, layer) {
     this.#rule = rule;
     this.selectors = selectors;
@@ -278,17 +304,18 @@ class WeighedRule {
 /// What a sheet holds for the cascade, in order, the sheets it imports and its groups gone into: its style `rules`,
 /// [{ selectors, declarations, media: [condition], layer }], `layer` the names of the cascade layer it is in, from the
 /// outermost, or null; the `layers` it names, [{ layer, media }]; the custom `properties` it registers; and its @font-face
-/// rules, `faces`, [{ rule, media }]. Kept until the sheet is edited.
+/// rules, `faces`, and its `keyframes`, [{ rule, media }]. Kept until the sheet is edited.
 function contentsOf(sheet) {
   const cached = flattened.get(sheet);
   if (cached && cached.edits === sheet._edits) return cached;
-  const contents = { edits: sheet._edits, rules: [], layers: [], properties: [], faces: [], byKey: new Map(), volatile: false };
-  const { rules, layers, properties, faces } = contents;
+  const contents = { edits: sheet._edits, rules: [], layers: [], properties: [], faces: [], keyframes: [], byKey: new Map(), attributes: new Set(), volatile: false, animates: null };
+  const { rules, layers, properties, faces, keyframes } = contents;
   // A layer without a name is one of its own.
   const within = (layer, name) => [...(layer ?? []), ...(name === "" ? [` ${nameless++}`] : name.split("."))];
   const walk = (list, media, layer) => {
     for (const rule of list) {
       if (rule instanceof CSSStyleRule || rule instanceof CSSNestedDeclarations) {
+        for (const [, name] of (rule.selectorText ?? "").matchAll(/\[\s*([^\s\]=~|^$*]+)/g)) contents.attributes.add(name.toLowerCase());
         const selectors = rule._selectors;
         if (selectors.length > 0) rules.push(new WeighedRule(rule, selectors, media, layer));
         if (rule._rules) walk(rule._rules, media, layer);
@@ -306,6 +333,8 @@ function contentsOf(sheet) {
         properties.push(rule);
       } else if (rule instanceof CSSFontFaceRule) {
         faces.push({ rule, media });
+      } else if (rule instanceof CSSKeyframesRule) {
+        keyframes.push({ rule, media });
       } else if (rule instanceof CSSImportRule && rule.styleSheet !== null) {
         const inner = rule.layerName === null ? layer : within(layer, rule.layerName);
         const conditions = [...media, rule.media.mediaText];
@@ -335,6 +364,37 @@ function candidates({ byKey }, keys) {
   }
   return found;
 }
+/// The keys (query.js keyOfChain) of the elements a sheet's rules may animate, or give a transition.
+function animatedKeys(sheet) {
+  const contents = contentsOf(sheet);
+  return (contents.animates ??= new Set(contents.rules.filter((rule) => rule.animates).flatMap(({ selectors }) => selectors.map(({ chain }) => keyOfChain(chain)))));
+}
+
+/// The keys of every element the page's sheets may animate.
+export function keysAnimated() {
+  const keys = new Set();
+  for (const root of [null, ...shadowRoots()]) for (const sheet of appliedSheets(root)) if (!sheet.disabled) for (const key of animatedKeys(sheet)) keys.add(key);
+  return keys;
+}
+
+/// The @keyframes rule `name` names on an element: the last of its tree's sheets, else of the document's, or null.
+export function keyframesNamed(element, name) {
+  for (const { sheets } of scopesOf(element).reverse()) {
+    let found = null;
+    for (const sheet of sheets) {
+      if (sheet.disabled || !mediaHolds(sheet.media.mediaText)) continue;
+      for (const { rule, media } of contentsOf(sheet).keyframes) {
+        if (rule.name === name && (found === null || !rule._prefixed || found._prefixed) && media.every(mediaHolds)) found = rule;
+      }
+    }
+    if (found !== null) return found;
+  }
+  return null;
+}
+
+/// The cascade of an element's rules, the same object while it is the same.
+export const cascadeOf = (element) => declaredFor(element);
+
 let nameless = 0;
 
 // The cascade layers of a tree's sheets, by the sheets' list: a layer's names, joined, to its place among them.
@@ -471,6 +531,13 @@ export function withCascadePass(read) {
   }
 }
 
+/// Runs `read` with the styles as they are without any animation, in a pass of its own.
+export function withBaseStyles(read) {
+  const outer = pass;
+  pass = new Map();
+  try { return withoutAnimations(read); } finally { pass = outer; }
+}
+
 /// `compute(object)`, found once in the pass under way (withCascadePass) for each `kind` of question and object; every
 /// time outside one.
 export function passCached(kind, object, compute) {
@@ -496,6 +563,12 @@ function ownDeclarations(style) {
 function styleValue(style, key) {
   if (pass === null || !(style instanceof CSSStyleDeclaration)) return style[key];
   return passCached("style", style, ownDeclarations).get(key);
+}
+
+function sameValues(a, b) {
+  if (a.size !== b.size) return false;
+  for (const [key, value] of a) if (b.get(key) !== value) return false;
+  return true;
 }
 
 function declaredAnew(element) {
@@ -545,6 +618,8 @@ function declaredAnew(element) {
       else if (!from.has(property) || outranks(from.get(property), match) >= 0) { important.set(property, value); from.set(property, match); }
     }
   }
+  // The same cascade is the same object: what follows from it stands (css-animations.js).
+  if (cached && sameValues(cached.normal, normal) && sameValues(cached.important, important)) { cached.key = key; return cached; }
   const entry = { key, normal, important };
   cascades.set(element, entry);
   return entry;
@@ -582,9 +657,13 @@ function specified(element, key) {
   const style = element && element.style;
   const { value: own, name } = style ? ownValue(style, key) : { value: undefined, name: null };
   const hasOwn = (typeof own === "string" && own !== "") || typeof own === "number";
+  // A transition's values are over everything, an animation's over all that is not `!important` (CSS Cascade 5, 6.1).
+  const animated = animatedValues(element)?.get(key);
+  if (animated !== undefined && animated.transition) return animated.text;
   if (hasOwn && typeof style.getPropertyPriority === "function" && style.getPropertyPriority(name ?? nameOf(key)) === "important") return own;
   const declared = declaredFor(element);
   if (declared.important.has(key)) return declared.important.get(key);
+  if (animated !== undefined) return animated.text;
   if (hasOwn) return own;
   if (declared.normal.has(key)) return declared.normal.get(key);
   // The user agent's style sheet, under every author declaration: `[hidden] { display: none }` (HTML 15.3.1).
@@ -673,6 +752,7 @@ function givenKeys(element) {
   const keys = new Set([...declared.normal.keys(), ...declared.important.keys(), ...own.keys()]);
   for (const key in SIDE_OF) if (own.has(SIDE_OF[key][0])) keys.add(key);
   if (own.has("background")) keys.add("backgroundColor");
+  for (const key of animatedValues(element)?.keys() ?? []) keys.add(key);
   if (typeof element.getAttribute === "function" && attributeValue(element, "hidden") !== null) keys.add("display");
   return keys;
 }
@@ -687,6 +767,16 @@ export function declaredValue(element, key, inherits) {
   if (keyword === "inherit" || keyword === "initial") return keyword;
   if (WIDE_KEYWORDS.has(keyword)) return otherwise;
   const resolved = resolve(element, key, String(value), 0);
+  return resolved === "" ? otherwise : resolved;
+}
+
+/// `text`, said of a property in a keyframe, as `declaredValue` answers what an element's rules say.
+export function valueSaid(element, key, text, inherits) {
+  const otherwise = inherits ? "inherit" : "initial";
+  const keyword = text.trim().toLowerCase();
+  if (keyword === "inherit" || keyword === "initial") return keyword;
+  if (WIDE_KEYWORDS.has(keyword)) return otherwise;
+  const resolved = resolve(element, key, text, 0);
   return resolved === "" ? otherwise : resolved;
 }
 

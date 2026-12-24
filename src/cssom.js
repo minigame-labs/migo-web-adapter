@@ -314,6 +314,7 @@ export class CSSStyleRule extends CSSRule {
 
   // Made when it is first asked for: a framework's sheet has thousands of rules, and a page asks for few or none.
   get style() { return (this._style ??= watchedStyle(this, this._declarations)); }
+  get _text() { return this._style === null ? this._declarations : this._style.cssText; }
   set style(value) { this.style.cssText = value; }
   get cssText() {
     const declarations = this.style.cssText;
@@ -331,6 +332,7 @@ export class CSSNestedDeclarations extends CSSRule {
     this._style = watchedStyle(this, declarations);
   }
 
+  get _text() { return this._style.cssText; }
   get _selectors() { const around = styleRuleAround(this); return around === null ? [] : around._selectors; }
   get style() { return this._style; }
   set style(value) { this._style.cssText = value; }
@@ -553,10 +555,90 @@ const supportsImport = (text) => supportsCondition(text) || supportsCondition(`(
 // The at-rules whose insides are not modelled, with the type CSSOM gives each; any other at-rule is dropped.
 const KEPT_AT_RULES = {
   charset: TYPES.CHARSET_RULE, namespace: TYPES.NAMESPACE_RULE, page: TYPES.PAGE_RULE,
-  keyframes: TYPES.KEYFRAMES_RULE, "-webkit-keyframes": TYPES.KEYFRAMES_RULE,
   "counter-style": TYPES.COUNTER_STYLE_RULE, "font-feature-values": TYPES.FONT_FEATURE_VALUES_RULE,
   container: 0, "font-palette-values": 0, "starting-style": 0, scope: 0,
 };
+
+/// One of an @keyframes rule's keyframes: `keyText`, the places it is at, and `style`.
+export class CSSKeyframeRule extends CSSRule {
+  constructor(places, body) {
+    super();
+    this._places = places;
+    // What a keyframe says is `!important` it does not say (CSS Animations 1, 3).
+    this._style = watchedStyle(this, parseDeclarations(body).filter(([, , priority]) => priority === "").map(([name, value]) => `${name}: ${value};`).join(" "));
+  }
+
+  get type() { return TYPES.KEYFRAME_RULE; }
+  get keyText() { return this._places.map((place) => `${place}%`).join(", "); }
+  set keyText(value) {
+    const places = placesOf(String(value));
+    if (places === null) throw new DOMException(`Failed to set the 'keyText' property on 'CSSKeyframeRule': The key '${value}' is invalid and cannot be parsed`, "SyntaxError");
+    this._places = places;
+    edited(sheetOfRule(this));
+  }
+  get style() { return this._style; }
+  set style(value) { this._style.cssText = value; }
+  get cssText() { return `${this.keyText} ${block(this._style.cssText)}`; }
+}
+
+// `from, 50%` as percentages, or null.
+function placesOf(text) {
+  const places = text.split(",").map((part) => {
+    const word = part.trim().toLowerCase();
+    return word === "from" ? 0 : word === "to" ? 100 : /^\+?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?%$/.test(word) ? parseFloat(word) : NaN;
+  });
+  return places.every((place) => place >= 0 && place <= 100) ? places : null;
+}
+
+function keyframesIn(body) {
+  return parseRules(body).filter((rule) => rule instanceof CSSStyleRule).map((rule) => [placesOf(rule._selectorText), rule._declarations])
+    .filter(([places]) => places !== null).map(([places, declarations]) => new CSSKeyframeRule(places, declarations));
+}
+
+/// An @keyframes rule: its `name` and its keyframes. `_prefixed`: it is written `@-webkit-keyframes`, and is used where no
+/// other has its name.
+export class CSSKeyframesRule extends CSSRule {
+  constructor(name, body, prefixed) {
+    super();
+    this._name = name;
+    this._prefixed = prefixed;
+    this._rules = keyframesIn(body);
+    adopt(this._rules, null, this);
+    this._list = new CSSRuleList(this._rules);
+    for (let i = 0; i < this._rules.length; i++) this.#index(i);
+  }
+
+  // A keyframe is the rule's own property too, by its place.
+  #index(i) {
+    if (!Object.prototype.hasOwnProperty.call(this, i)) Object.defineProperty(this, i, { get() { return this._rules[i]; }, configurable: true });
+  }
+
+  get type() { return TYPES.KEYFRAMES_RULE; }
+  get name() { return this._name; }
+  set name(value) { this._name = String(value); edited(sheetOfRule(this)); }
+  get cssRules() { return this._list; }
+  get length() { return this._rules.length; }
+  appendRule(text) {
+    const [rule] = keyframesIn(withoutComments(String(text)));
+    if (rule === undefined) return;
+    this._rules.push(rule);
+    this.#index(this._rules.length - 1);
+    adopt([rule], null, this);
+    edited(sheetOfRule(this));
+  }
+  #find(select) {
+    const places = placesOf(String(select));
+    return places === null ? -1 : this._rules.findLastIndex((rule) => rule._places.join() === places.join());
+  }
+  findRule(select) { return this._rules[this.#find(select)] ?? null; }
+  deleteRule(select) {
+    const at = this.#find(select);
+    if (at < 0) return;
+    adopt(this._rules.splice(at, 1), null, null);
+    edited(sheetOfRule(this));
+  }
+  get cssText() { return `@${this._prefixed ? "-webkit-" : ""}keyframes ${this._name} { \n${indented(this._rules)}\n}`; }
+}
 
 class CSSKeptRule extends CSSRule {
   constructor(type, text) {
@@ -588,6 +670,10 @@ function blockRule(prelude, body, inside) {
     case "layer": return text === "" || LAYER_NAME.test(text) ? group(CSSLayerBlockRule, text) : null;
     case "property": return text.startsWith("--") ? new CSSPropertyRule(text, body) : null;
     case "font-face": return new CSSFontFaceRule(body);
+    case "keyframes": case "-webkit-keyframes": {
+      const quoted = /^(["'])(.*)\1$/s.exec(text);
+      return text === "" ? null : new CSSKeyframesRule(quoted ? quoted[2] : text, body, name !== "keyframes");
+    }
     default: return name in KEPT_AT_RULES ? new CSSKeptRule(KEPT_AT_RULES[name], `${prelude} {${body}}`) : null;
   }
 }
