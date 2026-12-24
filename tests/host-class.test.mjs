@@ -19,7 +19,7 @@ class HostCanvas {
   _read() { engineReads++; }
 }
 class HostImage {
-  constructor() { this._src = ""; this.complete = true; this._onload = null; }
+  constructor() { this._src = ""; this.complete = true; this._onload = null; this._onerror = null; }
   get src() { return this._src; }
   set src(v) { this._src = String(v); }
   get width() { return 3; }
@@ -29,7 +29,10 @@ class HostImage {
   get naturalHeight() { return 4; }
   get onload() { return this._onload; }
   set onload(f) { this._onload = f; }
-  addEventListener() {} removeEventListener() {}
+  get onerror() { return this._onerror; }
+  set onerror(f) { this._onerror = f; }
+  addEventListener(type) { if (type !== "load" && type !== "error") return; assert.fail("the page's listeners are the page's"); }
+  removeEventListener() {}
   decode() { return Promise.resolve(); }
 }
 globalThis.migo = {
@@ -52,10 +55,43 @@ for (const image of [new Image(), document.createElement("img")]) {
   assert.deepEqual([image._src, image.src], ["a.png", "a.png?1"]);
   image.src = "b.png";
   assert.deepEqual([image._src, image.src], ["b.png", "b.png"]);
-  const loaded = () => {};
-  image.onload = loaded;
-  assert.equal(image._onload, loaded, "the runtime's own handler stays the runtime's");
+
+  // Its events are an element's: the runtime's two reach the page's handlers and listeners, and the rest are its too.
+  const heard = [];
+  image.onload = function (event) { heard.push(["onload", this === image, event.target === image, event.isTrusted]); };
+  image.addEventListener("load", (event) => heard.push(["load", event instanceof Event]), { once: true });
+  image.addEventListener("error", (event) => heard.push(["error", event.error]));
+  image._onload.call(image, { type: "load" });
+  image._onload.call(image, { type: "load" });
+  image._onerror.call(image, { type: "error", error: "gone" });
+  assert.deepEqual(heard, [["onload", true, true, true], ["load", true], ["onload", true, true, true], ["error", "gone"]]);
+  heard.length = 0;
+  document.body.appendChild(image);
+  image.onclick = () => heard.push("onclick");
+  const above = (event) => heard.push(event.target === image);
+  document.body.addEventListener("click", above);
+  image.click();
+  image.dispatchEvent(new Event("click", { bubbles: true }));
+  assert.deepEqual(heard, ["onclick", true, "onclick", true], "an image is told of a tap, and what it is in after it");
+  document.body.removeEventListener("click", above);
+  image.id = "life";
+  image.classList.add("on", "red");
+  assert.equal(image.classList.toggle("on"), false);
+  assert.equal(document.querySelector("img#life.red"), image);
+  assert.deepEqual(image.getAttributeNames().sort(), ["class", "id", "src"].filter((name) => image.hasAttribute(name) && name !== "src"));
+  image.remove();
   assert.deepEqual(Object.keys(image).filter((key) => !key.startsWith("_") && key !== "complete"), []);
+}
+// One the page made from the platform's API sends its events from its first listener, and keeps a handler it had.
+{
+  const image = migo.createImage();
+  const heard = [];
+  image._onerror = () => heard.push("before");
+  image.addEventListener("load", () => heard.push("load"));
+  image.onerror ??= () => assert.fail("its handler reads back");
+  image._onload.call(image, {});
+  image._onerror.call(image, {});
+  assert.deepEqual(heard, ["load", "before"]);
 }
 for (const name of ["src", "width", "height", "naturalWidth", "decode"]) {
   assert.ok(Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, name).enumerable, `HTMLImageElement.prototype.${name}`);

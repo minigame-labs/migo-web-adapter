@@ -9,7 +9,7 @@ import { Comment, Text } from "./character-data.js";
 import Image from "./image.js";
 import Canvas from "./canvas.js";
 import { SVG_NAMESPACE, createSVGElement } from "./svg.js";
-import Audio from "./audio.js";
+import { HTMLAudioElement } from "./audio.js";
 import location from "./location.js";
 import { documentMembers } from "./document-members.js";
 import { GLOBAL_EVENT_HANDLERS } from "./event-handlers.js";
@@ -254,7 +254,7 @@ const document = {
       return new Canvas();
     }
     if (t === "img" || t === "image") return new Image();
-    if (t === "audio") return new Audio();
+    if (t === "audio") return new HTMLAudioElement();
     if (t === "video") return new HTMLVideoElement();
     if (t === "style") return new HTMLStyleElement();
     if (t === "input") return new HTMLInputElement();
