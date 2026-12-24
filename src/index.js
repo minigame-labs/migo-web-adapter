@@ -16,6 +16,7 @@ import navigator from "./navigator.js";
 import { noteActivation, UserActivation } from "./user-activation.js";
 import { MediaDevices } from "./media-devices.js";
 import { Clipboard } from "./clipboard.js";
+import { SpeechSynthesis, SpeechSynthesisErrorEvent, SpeechSynthesisEvent, SpeechSynthesisUtterance, speechSynthesis } from "./speech-synthesis.js";
 import { installWindowEvent, installWindowOrientation } from "./window-attributes.js";
 import { installDeviceMotion } from "./device-motion.js";
 import location, { history } from "./location.js";
@@ -636,6 +637,7 @@ if (!globalThis.__migoWebAdapterInjected) {
     FocusEvent, InputEvent, SubmitEvent, PopStateEvent, HashChangeEvent,
     Image, Audio,
     UserActivation, MediaDevices, Clipboard,
+    speechSynthesis, SpeechSynthesis, SpeechSynthesisUtterance, SpeechSynthesisEvent, SpeechSynthesisErrorEvent,
     XMLHttpRequest, XMLHttpRequestEventTarget, XMLHttpRequestUpload, WebSocket, FileReader,
     Storage, localStorage, sessionStorage,
     // window EventTarget surface (touch/resize/etc.). Games commonly do
