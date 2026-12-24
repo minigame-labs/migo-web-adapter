@@ -13,7 +13,7 @@
 import { walkDocument } from "./document-load.js";
 import * as bom from "./bom.js";
 import { getComputedStyle } from "./computed-style.js";
-import navigator from "./navigator.js";
+import navigator, { Navigator } from "./navigator.js";
 import { noteActivation, UserActivation } from "./user-activation.js";
 import { MediaDevices } from "./media-devices.js";
 import { Clipboard } from "./clipboard.js";
@@ -23,7 +23,7 @@ import { installDeviceMotion } from "./device-motion.js";
 import location, { history } from "./location.js";
 import { windowMembers } from "./window-members.js";
 import { htmlInterfaces } from "./html-interfaces.js";
-import { HashChangeEvent, PopStateEvent } from "./history.js";
+import { HashChangeEvent, History, PopStateEvent } from "./history.js";
 import document, { DOMImplementation, Document, HTMLDocument, setDocumentVisibility } from "./document.js";
 import { CDATASection, DocumentType, ProcessingInstruction, XMLDocument } from "./xml-interfaces.js";
 import HTMLElement, { Node, Element, DocumentFragment, ShadowRoot, HTMLImageElement, HTMLCanvasElement,
@@ -92,6 +92,7 @@ import { CompressionStream, DecompressionStream } from "./compression.js";
 import { MediaQueryList, createMatchMedia } from "./match-media.js";
 import { installDisplay, screenBox, shownCanvases, boxOf } from "./display.js";
 import { pageView } from "./layout.js";
+import { membersOnInterface, setMember } from "./interface-members.js";
 import { computedValue } from "./computed-style.js";
 import { installObjectURLs } from "./blob-url.js";
 import { installAudioWorklet } from "./audio-worklet.js";
@@ -680,6 +681,7 @@ if (!globalThis.__migoWebAdapterInjected) {
     document,
     ...windowMembers(history),
     // Constructors / classes
+    Navigator, Screen: bom.Screen, History,
     HTMLElement, Element, Node, DocumentFragment, ShadowRoot, Document, HTMLDocument, XMLDocument, DocumentType, DOMImplementation, CharacterData, Text, Comment, CDATASection, ProcessingInstruction,
     HTMLImageElement, HTMLCanvasElement, HTMLAudioElement,
     HTMLMediaElement, HTMLVideoElement, HTMLStyleElement, HTMLLinkElement, HTMLScriptElement, HTMLTemplateElement, HTMLInputElement, HTMLTextAreaElement,
@@ -775,14 +777,15 @@ if (!globalThis.__migoWebAdapterInjected) {
     surface.createImageBitmap = wrapped;
   }
 
+  // Those a browser's window has with no way to set them, so that giving them something else does nothing: Cordova's script puts
+  // an object of its own, made from the navigator, in its place, and its `userAgent` is an illegal invocation.
+  const readOnly = new Set(["document", "navigator", "history", "localStorage", "sessionStorage", "crypto", "indexedDB", "customElements",
+    "speechSynthesis", "styleMedia", "frameElement", "closed", "isSecureContext", "crossOriginIsolated"]);
   for (const key of Object.keys(surface)) {
+    const value = surface[key];
     try {
-      Object.defineProperty(globalThis, key, {
-        value: surface[key],
-        writable: true,
-        enumerable: true,
-        configurable: true,
-      });
+      Object.defineProperty(globalThis, key, readOnly.has(key) ? { get: () => value, set: undefined, enumerable: true, configurable: true }
+        : { value, writable: true, enumerable: true, configurable: true });
     } catch {
       // some host-defined globals may be non-configurable; skip them.
     }
@@ -847,7 +850,7 @@ if (!globalThis.__migoWebAdapterInjected) {
   //    `window.addEventListener('load', () => new Phaser.Game(cfg))`. The adapter and the page's first script run in one
   //    turn, so the walk begins in the next task (step 8). Once: the whole block is guarded by `__migoWebAdapterInjected`.
   const _setReadyState = (state) => {
-    document.readyState = state;
+    setMember(document, "readyState", state);
     const ev = { type: "readystatechange", target: document, currentTarget: document };
     document.dispatchEvent(ev);
   };
@@ -877,6 +880,11 @@ if (!globalThis.__migoWebAdapterInjected) {
       noteDocumentMoment("loadEventEnd");
     },
   };
+  // 7a. The members of the page's own objects on their interfaces, now that they are all there (interface-members.js).
+  membersOnInterface(document, Document.prototype, ["location"]);
+  membersOnInterface(navigator, Navigator.prototype);
+  membersOnInterface(bom.screen, Screen.prototype);
+  membersOnInterface(history, History.prototype);
   // 7b. The members of every interface the global scope holds, enumerable as WebIDL has them (interfaces.js).
   exposeInterfaces(globalThis, ["CSSStyleDeclaration"]);
 

@@ -31,6 +31,11 @@ const DESKTOPS = {
 const desktop = Object.prototype.hasOwnProperty.call(DESKTOPS, platform) ? DESKTOPS[platform] : null;
 const comment = desktop ? desktop.comment : `${platform === "android" ? "Linux; Android" : "iPhone; iOS"}; ${system}`;
 
+/// The interface of `navigator`, which has its members (interface-members.js).
+export class Navigator {
+  constructor() { throw new TypeError("Illegal constructor"); }
+}
+
 const navigator = {
   platform: desktop ? desktop.platform : platform,
   language: _info.language || "zh-CN",
@@ -77,5 +82,7 @@ const navigator = {
     clearWatch: () => {},
   },
 };
+
+Object.setPrototypeOf(navigator, Navigator.prototype);
 
 export default navigator;

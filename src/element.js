@@ -17,6 +17,7 @@ import DOMException from "./dom-exception.js";
 import { hostImages } from "./image-registry.js";
 import { pointerLockMembers } from "./pointer-lock.js";
 import { htmlCollection } from "./html-collection.js";
+import { setMember } from "./interface-members.js";
 import { classNameOf, setClass } from "./animated-values.js";
 import { elementAnimations, ownStyle } from "./css-animations.js";
 import { animate } from "./web-animations.js";
@@ -245,13 +246,13 @@ function maybeLoadScript(node) {
     // LittleJS's Box2D asked for box2d.wasm.wasm beside the page instead of in dist/, and got a 404.
     const doc = globalThis.document;
     const previous = doc ? doc.currentScript : null;
-    if (doc) doc.currentScript = node;
+    if (doc) setMember(doc, "currentScript", node);
     try {
       runClassicScript(code, !made ? "https://game/" + path : /^blob:/i.test(src) ? src : "data:");
     } catch (e) {
       reportException(e);
     } finally {
-      if (doc) doc.currentScript = previous == null ? null : previous;
+      if (doc) setMember(doc, "currentScript", previous == null ? null : previous);
     }
     fireScriptEvent(node, "load");
     ran();
@@ -335,13 +336,13 @@ export function runInlineScript(node) {
   }
   const doc = globalThis.document;
   const previous = doc ? doc.currentScript : null;
-  if (doc) doc.currentScript = node;
+  if (doc) setMember(doc, "currentScript", node);
   try {
     runClassicScript(code, "https://game/inline-script.js");
   } catch (e) {
     reportException(e);
   } finally {
-    if (doc) doc.currentScript = previous == null ? null : previous;
+    if (doc) setMember(doc, "currentScript", previous == null ? null : previous);
   }
 }
 
