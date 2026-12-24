@@ -26,6 +26,7 @@ import { adopted, styleSheetList } from "./style-sheets.js";
 import { byTagName, byClassName, byId, byName, queryAllStatic, queryFirst } from "./query.js";
 import { htmlCollection } from "./html-collection.js";
 import { documentWriteMembers } from "./document-write.js";
+import { membersOnInterface } from "./interface-members.js";
 import { theScreen } from "./screen.js";
 import { HTMLFormElement, HTMLInputElement, HTMLTextAreaElement } from "./text-control.js";
 import { makeElement } from "./html-interfaces.js";
@@ -351,6 +352,8 @@ const document = {
 };
 
 Object.defineProperties(document, documentMembers(documentTree, documentElement));
+// As they are here, whatever becomes of the document's.
+const pageMembers = { createElement: document.createElement, createElementNS: document.createElementNS };
 // Its event handler properties, each null until a page sets it: the ones every element has and the document's own. A browser's
 // document has them all, and a page that tests for one -- `"onvisibilitychange" in document` -- decides on that.
 for (const type of [...GLOBAL_EVENT_HANDLERS, "readystatechange", "visibilitychange", "fullscreenchange", "fullscreenerror", "pointerlockchange", "pointerlockerror", "freeze", "resume", "prerenderingchange"]) {
@@ -431,8 +434,8 @@ export function createInertDocument(title) {
       }
       found.textContent = String(value);
     },
-    createElement(tag) { return made(document.createElement.call(this, tag)); },
-    createElementNS(ns, tag) { return made(document.createElementNS.call(this, ns, tag)); },
+    createElement(tag) { return made(pageMembers.createElement.call(this, tag)); },
+    createElementNS(ns, tag) { return made(pageMembers.createElementNS.call(this, ns, tag)); },
     createTextNode(text) { return made(new Text(text)); },
     createComment(data) { return made(new Comment(data)); },
     createDocumentFragment() { return made(new DocumentFragment()); },
@@ -462,6 +465,7 @@ export function createInertDocument(title) {
     element.textContent = String(title);
     docHead.appendChild(element);
   }
+  membersOnInterface(doc, Document.prototype, ["location"]);
   return doc;
 }
 

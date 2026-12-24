@@ -12,6 +12,7 @@ globalThis.migo = {
   createCanvas: () => ({ width: 390, height: 844, getContext() { return {}; } }),
 };
 await import("../src/index.js");
+const { setMember } = await import("../src/interface-members.js");
 
 const names = (parent) => Array.from(parent.childNodes).map((n) => (n.nodeType === 1 ? n.tagName.toLowerCase() + (n.id ? "#" + n.id : "") : "text"));
 
@@ -30,9 +31,9 @@ assert.equal(document.close(), undefined);
   holder.appendChild(before);
   holder.appendChild(script);
   holder.appendChild(after);
-  document.currentScript = script;
+  setMember(document, "currentScript", script);
   document.write('<img id="tileset" src="data:image/png;base64,AAAA"><p id="p">hello</p>');
-  document.currentScript = null;
+  setMember(document, "currentScript", null);
   assert.deepEqual(names(holder), ["i", "script", "img#tileset", "p#p", "b"]);
   // The written image is the page's: found by id, and (named access) as a bare identifier.
   assert.equal(document.getElementById("tileset").tagName, "IMG");
@@ -56,9 +57,9 @@ assert.equal(document.close(), undefined);
   document.body.appendChild(holder);
   const script = document.createElement("script");
   holder.appendChild(script);
-  document.currentScript = script;
+  setMember(document, "currentScript", script);
   document.write("before <em>mid</em> after");
-  document.currentScript = null;
+  setMember(document, "currentScript", null);
   assert.deepEqual(names(holder), ["script", "text", "em", "text"]);
   assert.equal(holder.textContent, "before mid after");
   holder.remove();
@@ -71,16 +72,16 @@ assert.equal(document.close(), undefined);
   document.body.appendChild(holder);
   const script = document.createElement("script");
   holder.appendChild(script);
-  document.currentScript = script;
+  setMember(document, "currentScript", script);
   document.write('<script id="w">globalThis.__written.push(document.currentScript.id)</script>');
-  document.currentScript = null;
+  setMember(document, "currentScript", null);
   assert.deepEqual(globalThis.__written, ["w"]);
   assert.equal(document.currentScript, null, "currentScript is as it was after the written script");
   // What a written script throws is reported and the page goes on.
   reported.length = 0;
-  document.currentScript = script;
+  setMember(document, "currentScript", script);
   document.write("<script>throw new Error('written script threw')</script><p id=after>still here</p>");
-  document.currentScript = null;
+  setMember(document, "currentScript", null);
   assert.equal(reported.length, 1);
   assert.equal(reported[0].message, "written script threw");
   assert.ok(document.getElementById("after"));

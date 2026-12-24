@@ -1,3 +1,5 @@
+import EventTarget from "./event-target.js";
+import { defineHandlerAttributes } from "./handler-attributes.js";
 import { ScreenOrientation } from "./screen-orientation.js";
 
 // BOM window-metrics globals: innerWidth/innerHeight/outerWidth/outerHeight,
@@ -49,6 +51,12 @@ export const screenWidth = cssPixels(_info.screenWidth || innerWidth);
 export const screenHeight = cssPixels(_info.screenHeight || innerHeight);
 export const devicePixelRatio = _info.pixelRatio || 1;
 
+/// The interface of `screen`, which has its members (interface-members.js).
+export class Screen extends EventTarget {
+  constructor() { throw new TypeError("Illegal constructor"); }
+}
+defineHandlerAttributes(Screen.prototype, ["change"]);
+
 export const screen = {
   width: screenWidth,
   height: screenHeight,
@@ -56,5 +64,10 @@ export const screen = {
   availHeight: innerHeight,
   availLeft: 0,
   availTop: 0,
+  // The colours of a screen: 8 bits a channel.
+  colorDepth: 24,
+  pixelDepth: 24,
+  isExtended: false,
   orientation: new ScreenOrientation(),
 };
+Object.setPrototypeOf(screen, Screen.prototype);

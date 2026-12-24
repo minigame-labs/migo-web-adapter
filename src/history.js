@@ -35,6 +35,11 @@ const clone = (state) => {
 
 /// The location and the history of the page, over the address `href` it starts at. `fire(event)` dispatches an event at the
 /// window; the page's `location` object has the address parts the entry in force gives it.
+/// The interface of `history`, which has its members (interface-members.js).
+export class History {
+  constructor() { throw new TypeError("Illegal constructor"); }
+}
+
 export function createNavigation({ href, fire }) {
   const entries = [{ url: new URL(href), state: null }];
   let index = 0;
@@ -132,7 +137,7 @@ export function createNavigation({ href, fire }) {
     back() { this.go(-1); },
     forward() { this.go(1); },
   };
-  Object.defineProperty(history, Symbol.toStringTag, { value: "History", configurable: true });
+  Object.setPrototypeOf(history, History.prototype);
 
   return { location, history };
 }
