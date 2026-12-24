@@ -6,7 +6,7 @@
 import { attributeValue, keepAttributeMethods, removeAttributeValue, setAttributeValue } from "./own-attributes.js";
 import { domRect, domRectList } from "./dom-rect.js";
 import { renderedText, setInnerText } from "./inner-text.js";
-import { givenBox, textBoxSize, usedEdges } from "./layout.js";
+import { givenBox, textBoxSize, usedEdges, zoomOf } from "./layout.js";
 import { CSSStyleDeclaration, removeStyleAttribute, setStyleAttribute, styleAttribute } from "./css-style.js";
 import { pointerCaptureMethods } from "./pointer.js";
 import { ClassList, DOMTokenList } from "./class-list.js";
@@ -1115,16 +1115,18 @@ const NO_BOX = Object.freeze({ left: 0, top: 0, width: 0, height: 0, ownWidth: 0
 function boxOf(element) {
   // One that is not displayed has no box: `offsetWidth` of 0 is how a page asks (jQuery's `:visible`).
   if (element.isConnected && !generatesBox(element)) return NO_BOX;
-  const text = textBoxSize(element, measureText);
-  if (text !== null) return { left: 0, top: 0, ...text, ownWidth: text.width, ownHeight: text.height };
+  // As it is drawn it is as large as its `zoom` makes it; what it is told of its own size is not.
+  const zoom = zoomOf(element);
+  const text = textBoxSize(element, measureText, zoom);
+  if (text !== null) return { left: 0, top: 0, ...text, width: text.width * zoom, height: text.height * zoom, ownWidth: text.width, ownHeight: text.height };
   const given = givenBox(element);
   const width = globalThis.innerWidth || 0;
   const height = globalThis.innerHeight || 0;
   return {
     left: given?.left ?? 0, top: given?.top ?? 0,
     width: given?.width ?? width, height: given?.height ?? height,
-    ownWidth: given?.ownWidth ?? width, ownHeight: given?.ownHeight ?? height,
-    clientWidth: given?.clientWidth ?? width, clientHeight: given?.clientHeight ?? height,
+    ownWidth: given?.ownWidth ?? width / zoom, ownHeight: given?.ownHeight ?? height / zoom,
+    clientWidth: given?.clientWidth ?? width / zoom, clientHeight: given?.clientHeight ?? height / zoom,
   };
 }
 
@@ -1172,6 +1174,9 @@ export default class HTMLElement extends Element {
   }
 
   // CSSOM View 7: whether the element is rendered at all, and by request whether `visibility` or `opacity` hides it.
+  /// How many times as large as its own px it is drawn (CSSOM View 7): its `zoom` and that of what it is in.
+  get currentCSSZoom() { return zoomOf(this); }
+
   checkVisibility(options) {
     if (!generatesBox(this)) return false;
     const asked = options || {};
@@ -1551,7 +1556,7 @@ for (const name of [
   "getAttributeNodeNS", "setAttributeNode", "setAttributeNodeNS", "removeAttributeNode", "closest", "matches",
   "webkitMatchesSelector", "getElementsByTagName", "getElementsByTagNameNS", "getElementsByClassName", "querySelector",
   "querySelectorAll", "insertAdjacentElement", "insertAdjacentText", "insertAdjacentHTML", "innerHTML", "outerHTML",
-  "getClientRects", "getBoundingClientRect", "checkVisibility", "scroll", "scrollTo", "scrollBy", "scrollIntoView", "scrollTop",
+  "getClientRects", "getBoundingClientRect", "checkVisibility", "currentCSSZoom", "scroll", "scrollTo", "scrollBy", "scrollIntoView", "scrollTop",
   "scrollLeft", "scrollWidth", "scrollHeight", "clientTop", "clientLeft", "clientWidth", "clientHeight", "requestFullscreen",
   "requestPointerLock", "setPointerCapture", "releasePointerCapture", "hasPointerCapture", "getAnimations", "animate",
   "prepend", "append", "replaceChildren", "before", "after", "replaceWith", "remove",

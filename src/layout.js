@@ -80,11 +80,37 @@ const valueOf = (element, key) => {
 };
 const keywordOf = (element, key) => valueOf(element, key).toLowerCase();
 
-// One dimension in px: `n` of `unit`, a percentage of `basis` (null when it resolves to nothing).
+/// What an element's own `zoom` multiplies its lengths by (CSS Viewport 1): a number or a percentage above 0; anything else
+/// is 1.
+export function zoomFactor(text) {
+  if (text === "") return 1;
+  const factor = numberOf(text, NO_VIEW, 16);
+  return factor !== null && factor > 0 ? factor : 1;
+}
+const NO_VIEW = { width: 0, height: 0, rootFontSize: 16 };
+
+/// What the lengths of `element` are multiplied by where it is drawn (`currentCSSZoom`): its `zoom` and that of everything
+/// it is in; 1 for one that is not displayed.
+export function zoomOf(element) {
+  if (!element.isConnected) return 1;
+  let zoom = 1;
+  for (let node = element; node && typeof node === "object" && node.nodeType !== 9 && node.nodeType !== 11; node = flatParent(node)) {
+    if (keywordOf(node, "display") === "none") return 1;
+    zoom *= zoomFactor(valueOf(node, "zoom"));
+  }
+  return zoom;
+}
+
+// One dimension in px: `n` of `unit`, a percentage of `basis` (null when it resolves to nothing). A `view` with a `zoom`
+// gives the lengths of an element drawn that many times as large: all but a percentage, whose basis is.
 function pixelsOf(n, unit, basis, view, fontSize) {
+  if (unit === "%") return basis === null || basis === undefined ? null : (n / 100) * basis;
+  const px = absolutePixelsOf(n, unit, view, fontSize);
+  return px === null ? null : px * (view.zoom ?? 1);
+}
+function absolutePixelsOf(n, unit, view, fontSize) {
   switch (unit.toLowerCase().replace(/^[sdl](?=v)/, "")) {
     case "": case "px": return n;
-    case "%": return basis === null || basis === undefined ? null : (n / 100) * basis;
     case "vw": return (n / 100) * view.width;
     case "vh": return (n / 100) * view.height;
     case "vmin": return (n / 100) * Math.min(view.width, view.height);
@@ -264,9 +290,15 @@ function tokensOf(value, separator = /\s/) {
 }
 
 /// A side's border, its `width` in px and its `style`: its `border-<side>-width`, else what `border-<side>`,
-/// `border-width` or `border` give it -- 0 when its style is none, as no style is.
-const borderOf = (element, side, view, fontSize) => borderSideOf(element, side, view, fontSize).width;
+/// `border-width` or `border` give it -- 0 when its style is none, as no style is. As it is drawn it is a whole number of the
+/// screen's pixels, the part of one left over dropped, and one where it is less than that (CSS Borders 4, 3.3).
+const borderOf = (element, side, view, fontSize) => {
+  const { width } = borderSideOf(element, side, view, fontSize);
+  const ratio = +globalThis.devicePixelRatio > 0 ? +globalThis.devicePixelRatio : 1;
+  return width > 0 ? Math.max(1, Math.floor(width * ratio + 1e-6)) / ratio : 0;
+};
 function borderSideOf(element, side, view, fontSize) {
+  const named = (keyword) => BORDER_WIDTHS[keyword] * (view.zoom ?? 1);
   const Side = side[0].toUpperCase() + side.slice(1);
   const sideIndex = { top: 0, right: 1, bottom: 2, left: 3 }[side];
   const pick = (list) => list[[0, 1, 2, 3].map((i) => (list.length === 1 ? 0 : list.length === 2 ? i % 2 : list.length === 3 ? (i === 3 ? 1 : i) : i))[sideIndex]];
@@ -275,7 +307,7 @@ function borderSideOf(element, side, view, fontSize) {
   for (const token of tokensOf(valueOf(element, "border"))) {
     const lower = token.toLowerCase();
     if (BORDER_STYLES.has(lower)) style = lower;
-    else if (lower in BORDER_WIDTHS) width = BORDER_WIDTHS[lower];
+    else if (lower in BORDER_WIDTHS) width = named(lower);
     else if (lengthOf(token, null, view, fontSize) !== null) width = lengthOf(token, null, view, fontSize);
   }
   const widths = tokensOf(valueOf(element, "borderWidth"));
@@ -285,7 +317,7 @@ function borderSideOf(element, side, view, fontSize) {
   for (const token of tokensOf(valueOf(element, `border${Side}`))) {
     const lower = token.toLowerCase();
     if (BORDER_STYLES.has(lower)) style = lower;
-    else if (lower in BORDER_WIDTHS) width = BORDER_WIDTHS[lower];
+    else if (lower in BORDER_WIDTHS) width = named(lower);
     else if (lengthOf(token, null, view, fontSize) !== null) width = lengthOf(token, null, view, fontSize);
   }
   const ownWidth = valueOf(element, `border${Side}Width`);
@@ -293,10 +325,10 @@ function borderSideOf(element, side, view, fontSize) {
   const ownStyle = keywordOf(element, `border${Side}Style`);
   if (ownStyle !== "") style = ownStyle;
   if (style === null || style === "none" || style === "hidden") return { width: 0, style: style ?? "none" };
-  if (width === null) return { width: BORDER_WIDTHS.medium, style };
+  if (width === null) return { width: named("medium"), style };
   if (typeof width === "number") return { width: Math.max(0, width), style };
   const lower = String(width).toLowerCase();
-  if (lower in BORDER_WIDTHS) return { width: BORDER_WIDTHS[lower], style };
+  if (lower in BORDER_WIDTHS) return { width: named(lower), style };
   return { width: Math.max(0, lengthOf(width, null, view, fontSize) ?? 0), style };
 }
 
@@ -306,9 +338,11 @@ const alignmentOf = (value) => String(value || "").toLowerCase().replace(/\b(saf
 /// What the layout reads of an element, from the cascade and the user agent's style sheet: each value found when it is
 /// first asked for, since most of what is beside a canvas is asked for little more than its size.
 class BoxStyle {
-  constructor(element, parent, view) {
+  // `above` is the element it is in, one with no box of its own as well: what `zoom` counts from.
+  constructor(element, parent, view, above) {
     this.element = element;
-    this.view = view;
+    this.zoom = (above ? above.zoom : 1) * zoomFactor(valueOf(element, "zoom"));
+    this.view = this.zoom === 1 ? view : { ...view, zoom: this.zoom };
     this.tag = String(element.tagName || "").toUpperCase();
     this.replaced = isCanvas(element);
     const displayTokens = keywordOf(element, "display").split(/\s+/).filter(Boolean);
@@ -345,6 +379,9 @@ const lazily = (name, find) => Object.defineProperty(BoxStyle.prototype, name, {
   },
 });
 lazily("fontSize", (s, element) => parseFloat(computedFont(element).fontSize) || 16);
+lazily("drawnFontSize", (s) => s.fontSize * s.zoom);
+// A canvas's size of its own, as large as it is drawn.
+lazily("natural", (s, element) => ({ w: Math.max(0, +element.width || 0) * s.zoom, h: Math.max(0, +element.height || 0) * s.zoom }));
 lazily("boxSizing", (s, element) => (keywordOf(element, "boxSizing") === "border-box" ? "border-box" : "content-box"));
 lazily("overflow", (s, element) => keywordOf(element, "overflow") || keywordOf(element, "overflowX") || keywordOf(element, "overflowY"));
 lazily("border", (s, element) => ({ top: borderOf(element, "top", s.view, s.fontSize), right: borderOf(element, "right", s.view, s.fontSize),
@@ -405,7 +442,7 @@ lazily("aspectRatio", (s, element) => {
   return Number.isFinite(ratio) && ratio > 0 ? { ratio, auto: tokens.includes("auto") } : null;
 });
 
-const styleOf = (element, parent, view) => new BoxStyle(element, parent, view);
+const styleOf = (element, parent, view, above = parent) => new BoxStyle(element, parent, view, above);
 
 /// The line's alignment of inline content in `element`: `text-align`, inherited, with <center> and a block's `align`
 /// attribute centring as `-webkit-center` does -- its blocks too.
@@ -441,11 +478,11 @@ const lineShare = (align, free) => {
 /// `line-height` that is not `normal` on either side. A canvas rests on the baseline, so the descent is the gap beneath
 /// it a browser shows.
 function strutOf(s) {
-  const ascent = Math.round(s.fontSize * 0.891);
-  const descent = Math.round(s.fontSize * 0.25);
+  const ascent = Math.round(s.drawnFontSize * 0.891);
+  const descent = Math.round(s.drawnFontSize * 0.25);
   if (s.lineHeight === "normal") return { above: ascent, below: descent };
-  const height = /^[0-9.]+$/.test(s.lineHeight) ? Number(s.lineHeight) * s.fontSize
-    : lengthOf(s.lineHeight, s.fontSize, { width: 0, height: 0, rootFontSize: 16 }, s.fontSize);
+  const height = /^[0-9.]+$/.test(s.lineHeight) ? Number(s.lineHeight) * s.drawnFontSize
+    : lengthOf(s.lineHeight, s.drawnFontSize, { ...NO_VIEW, zoom: s.zoom }, s.fontSize);
   if (height === null) return { above: ascent, below: descent };
   const half = (height - (ascent + descent)) / 2;
   return { above: ascent + half, below: descent + half };
@@ -492,8 +529,10 @@ function chainOf(canvas, view) {
   }
   elements.reverse();
   const styles = [];
+  let above = null;
   for (const element of elements) {
-    const s = styleOf(element, styles[styles.length - 1] || null, view);
+    const s = styleOf(element, styles[styles.length - 1] || null, view, above);
+    above = s;
     if (s.none) return null;
     if (s.contents && element !== canvas) continue;
     styles.push(s);
@@ -552,7 +591,7 @@ function layOut(chain, view) {
   /// min and max sizes are applied as CSS 2.1 applies them to a replaced element (10.4).
   function replacedBox(s, cb, forced = {}) {
     const edges = edgesOf(s, cb.width);
-    const natural = { w: Math.max(0, +s.element.width || 0), h: Math.max(0, +s.element.height || 0) };
+    const { natural } = s;
     const ownRatio = natural.w > 0 && natural.h > 0 ? natural.w / natural.h : 0;
     // `aspect-ratio` over the canvas's own shape, unless it is `auto <ratio>` (the canvas's own, which it always has).
     const ratio = s.aspectRatio && !(s.aspectRatio.auto && ownRatio > 0) ? s.aspectRatio.ratio : ownRatio;
@@ -611,7 +650,7 @@ function layOut(chain, view) {
   /// max size.
   function replacedMinimum(s, column, inner, stretched) {
     const edges = edgesOf(s, inner.width);
-    const natural = { w: Math.max(0, +s.element.width || 0), h: Math.max(0, +s.element.height || 0) };
+    const { natural } = s;
     const ownRatio = natural.w > 0 && natural.h > 0 ? natural.w / natural.h : 0;
     const ratio = s.aspectRatio && !(s.aspectRatio.auto && ownRatio > 0) ? s.aspectRatio.ratio : ownRatio;
     const contentOf = (key, basis, e) => { const v = sizeOf(s, key, basis, e); return v === null ? null : Math.max(0, v - e); };
@@ -658,19 +697,19 @@ function layOut(chain, view) {
   function itemsOf(parent, own = null) {
     const items = [];
     let at = -1;
-    const walk = (element) => {
+    const walk = (element, above) => {
       for (const node of flatChildren(element)) {
         if (node === own) at = 1;
         if (node === own || !node || (node.nodeType !== 1 && !isCanvas(node))) continue;
         if (own === null && unread-- <= 0) return;
         if (beside !== null) beside.add(node);
-        const t = styleOf(node, parent, view);
+        const t = styleOf(node, parent, view, above);
         if (t.none) continue;
-        if (t.contents) { walk(node); continue; }
+        if (t.contents) { walk(node, t); continue; }
         if (t.inFlow) items.push(Object.assign(t, { at }));
       }
     };
-    walk(parent.element);
+    walk(parent.element, parent);
     return items;
   }
 
@@ -682,7 +721,7 @@ function layOut(chain, view) {
   // The gap between two items of a flex container on its main axis, or between two of its lines.
   const gapOf = (s, basis, rows = s.column) => {
     const [row, column = row] = tokensOf(keywordOf(s.element, "gap"));
-    return Math.max(0, lengthOf(keywordOf(s.element, rows ? "rowGap" : "columnGap") || (rows ? row : column), basis, view, s.fontSize) ?? 0);
+    return Math.max(0, lengthOf(keywordOf(s.element, rows ? "rowGap" : "columnGap") || (rows ? row : column), basis, s.view, s.fontSize) ?? 0);
   };
 
   /// One side (`axis`: "w" or "h") of the border box of a box that is not on the chain: what its style gives it, else what
@@ -839,7 +878,7 @@ function layOut(chain, view) {
       const strut = strutOf(s);
       let top = -outerH;
       if (child.verticalAlign === "top") top = -strut.above;
-      else if (child.verticalAlign === "middle") top = -(s.fontSize * 0.25) - outerH / 2;
+      else if (child.verticalAlign === "middle") top = -(s.drawnFontSize * 0.25) - outerH / 2;
       else if (child.verticalAlign === "bottom") top = strut.below - outerH;
       const lineTop = Math.min(top, -strut.above);
       const lineBottom = Math.max(top + outerH, strut.below);
@@ -909,7 +948,7 @@ function layOut(chain, view) {
     if (stretches && definiteCross !== null) forced[s.column ? "w" : "h"] = Math.max(0, definiteCross - crossMargins);
     // The item's main size: its own, its flex basis, or its content's.
     const basisValue = child.basis === "auto" || child.basis === "content" ? null
-      : lengthOf(child.basis, s.column ? inner.height : inner.width, view, child.fontSize);
+      : lengthOf(child.basis, s.column ? inner.height : inner.width, child.view, child.fontSize);
     if (basisValue !== null) {
       const e = edgesOf(child, inner.width);
       forced[s.column ? "h" : "w"] = child.boxSizing === "border-box" ? basisValue : basisValue + (s.column ? e.v : e.h);
@@ -940,7 +979,7 @@ function layOut(chain, view) {
     let line = besideOf(i).map((t) => {
       const outer = outerEdges(t, inner.width);
       const edges = edgesOf(t, inner.width);
-      const given = t.basis === "auto" || t.basis === "content" ? null : lengthOf(t.basis, mainBasis, view, t.fontSize);
+      const given = t.basis === "auto" || t.basis === "content" ? null : lengthOf(t.basis, mainBasis, t.view, t.fontSize);
       const base = given === null ? sizeBeside(t, cbChild, main) : t.boxSizing === "border-box" ? Math.max(given, edges[edgeKey]) : given + edges[edgeKey];
       const auto = (side) => marginOf(t, `margin${side}`, inner.width) === null;
       const autos = s.column ? [auto("Top"), auto("Bottom")] : [auto("Left"), auto("Right")];
@@ -1240,9 +1279,9 @@ function layOut(chain, view) {
   // covers.
   const borders = chain.map((_, i) => cornersOf(X[i], Y[i], results[i].w, results[i].h));
   for (let i = last; i >= 0; i--) {
-    const m = transformOf(chain[i], results[i].w, results[i].h, view);
+    const m = transformOf(chain[i], results[i].w, results[i].h);
     if (!m) continue;
-    const [ox, oy] = originOf(chain[i], results[i].w, results[i].h, view);
+    const [ox, oy] = originOf(chain[i], results[i].w, results[i].h);
     const cx = X[i] + ox;
     const cy = Y[i] + oy;
     const through = ([px, py]) => [cx + m.a * (px - cx) + m.c * (py - cy) + m.e, cy + m.b * (px - cx) + m.d * (py - cy) + m.f];
@@ -1251,7 +1290,7 @@ function layOut(chain, view) {
   }
   return {
     ...placed(corners, ownWidth, ownHeight),
-    borderBoxes: borders.map((own, i) => ({ element: chain[i].element, x: X[i], y: Y[i], ...placed(own, results[i].w, results[i].h),
+    borderBoxes: borders.map((own, i) => ({ element: chain[i].element, zoom: chain[i].zoom, x: X[i], y: Y[i], ...placed(own, results[i].w, results[i].h),
       padding: paddingOf(chain[i], results[i].cb ? results[i].cb.width : view.width), border: chain[i].border, margin: usedMargins(i) })),
   };
 }
@@ -1323,8 +1362,8 @@ export function containsFixed(element) {
 /// ({ a, b, c, d, e, f }: x' = a x + c y + e, y' = b x + d y + f, about the origin), or null when they move nothing.
 /// Percentages of a translation are of the element's border box. A 3D function's depth, and a turn about any axis but
 /// the one the screen faces, are left out.
-function transformOf(s, width, height, view) {
-  const element = s.element;
+function transformOf(s, width, height) {
+  const { element, view, zoom } = s;
   let m = IDENTITY;
   let moved = false;
   const then = (n) => {
@@ -1372,14 +1411,14 @@ function transformOf(s, width, height, view) {
         case "skewy": then({ b: Math.tan(angle(parts[0])) }); break;
         case "matrix": {
           const [a, b, c, d, e, f] = parts.map((t) => number(t, NaN));
-          if ([a, b, c, d, e, f].every(Number.isFinite)) then({ a, b, c, d, e, f });
+          if ([a, b, c, d, e, f].every(Number.isFinite)) then({ a, b, c, d, e: e * zoom, f: f * zoom });
           break;
         }
         case "matrix3d": {
           // Column-major; the plane the screen shows is its x and y rows of the first, second and fourth columns.
           const v = parts.map((t) => number(t, NaN));
           if (v.length === 16 && [v[0], v[1], v[4], v[5], v[12], v[13]].every(Number.isFinite)) {
-            then({ a: v[0], b: v[1], c: v[4], d: v[5], e: v[12], f: v[13] });
+            then({ a: v[0], b: v[1], c: v[4], d: v[5], e: v[12] * zoom, f: v[13] * zoom });
           }
           break;
         }
@@ -1393,7 +1432,8 @@ function transformOf(s, width, height, view) {
 }
 
 /// The `transform-origin`, from the border box's top left corner: its centre by default.
-function originOf(s, width, height, view) {
+function originOf(s, width, height) {
+  const { view } = s;
   const tokens = tokensOf(keywordOf(s.element, "transformOrigin"));
   let x = width / 2;
   let y = height / 2;
@@ -1480,6 +1520,7 @@ export function placementOf(canvas, innerWidth, innerHeight) {
 
 /// The border boxes of the elements `canvas` is in, from the root down, and its own last: `element`; as `placementOf`
 /// gives them, where it is drawn; where it was before any transform (`x`, `y`); and its `padding`, `border` and `margin` as they were used, in px a side.
+/// All are as large as they are drawn, `zoom` times what the element itself is told of them.
 /// An element that makes no box (`display: contents`) is left out.
 export function borderBoxesOf(canvas, innerWidth, innerHeight) {
   return laidOut(canvas, innerWidth, innerHeight).borderBoxes || [];
@@ -1631,13 +1672,13 @@ function layOutGiven(element, innerWidth, innerHeight) {
   if (!given.width && !given.height) return null;
   const box = borderBoxIn(chain, view);
   if (!box) return null;
-  const { border } = own;
-  const inner = (size, edges) => Math.max(0, size - edges);
+  const { border, zoom } = own;
+  const inner = (size, edges) => Math.max(0, size - edges) / zoom;
   return {
     left: box.left, top: box.top,
     width: given.width ? box.width : null, height: given.height ? box.height : null,
-    // Before any transform: `offsetWidth`, and `clientWidth`, are the box's own.
-    ownWidth: given.width ? box.contentWidth : null, ownHeight: given.height ? box.contentHeight : null,
+    // Before any transform and unzoomed: `offsetWidth`, and `clientWidth`, are the box's own.
+    ownWidth: given.width ? inner(box.contentWidth, 0) : null, ownHeight: given.height ? inner(box.contentHeight, 0) : null,
     clientWidth: given.width ? inner(box.contentWidth, border.left + border.right) : null,
     clientHeight: given.height ? inner(box.contentHeight, border.top + border.bottom) : null,
   };
@@ -1675,12 +1716,12 @@ const NO_EDGES = Object.freeze({ top: 0, right: 0, bottom: 0, left: 0 });
 const NO_BORDER = Object.freeze({ top: "none", right: "none", bottom: "none", left: "none" });
 
 /// The `padding`, `border` and `margin` of an element as the layout uses them, in px a side, its `borderStyle` a side, its
-/// `display` as it computes, its `boxSizing`, whether it is a flex or grid `item`, and whether it has a `box`: what getComputedStyle answers of them (CSSOM 9,
+/// `display` as it computes, its `boxSizing`, its border box's `width` and `height` before any transform, how many times as large it is drawn (`zoom`), whether it is a flex or grid `item`, and whether it has a `box`: what getComputedStyle answers of them (CSSOM 9,
 /// resolved values). An element with no box has them as far as its style alone gives a length -- null for a percentage,
 /// or a margin of `auto`.
 export function usedEdges(element) {
   if (!element || typeof element !== "object" || (element.nodeType !== undefined && element.nodeType !== 1)) {
-    return { box: false, padding: NO_EDGES, border: NO_EDGES, margin: NO_EDGES, borderStyle: NO_BORDER, display: "block", boxSizing: "content-box" };
+    return { box: false, zoom: 1, padding: NO_EDGES, border: NO_EDGES, margin: NO_EDGES, borderStyle: NO_BORDER, display: "block", boxSizing: "content-box" };
   }
   const innerWidth = +globalThis.innerWidth || 0;
   const innerHeight = +globalThis.innerHeight || 0;
@@ -1696,18 +1737,20 @@ function layOutEdges(element, innerWidth, innerHeight) {
   const s = own && own.element === element ? own : styleOf(element, null, view);
   const parent = own === s ? chain[chain.length - 2] : null;
   const shared = {
-    display: displayOf(element, s, parent), item: isItemOf(parent) && s.inFlow, boxSizing: s.boxSizing,
+    zoom: s.zoom, display: displayOf(element, s, parent), item: isItemOf(parent) && s.inFlow, boxSizing: s.boxSizing,
     borderStyle: Object.fromEntries(["top", "right", "bottom", "left"].map((side) => [side, borderSideOf(element, side, view, s.fontSize).style])),
   };
+  // The element's own px, whatever it is drawn as.
+  const unzoomed = (edges) => (s.zoom === 1 ? edges : Object.fromEntries(Object.entries(edges).map(([side, px]) => [side, px === null ? null : px / s.zoom])));
   if (own === s && !s.contents) {
     const box = isCanvas(element) ? laidOut(element, innerWidth, innerHeight).borderBoxes?.at(-1) : borderBoxIn(chain, view);
-    if (box && box.element === element) return { box: true, padding: box.padding, border: box.border, margin: box.margin, ...shared };
+    if (box && box.element === element) return { box: true, width: box.contentWidth / s.zoom, height: box.contentHeight / s.zoom, padding: unzoomed(box.padding), border: unzoomed(box.border), margin: unzoomed(box.margin), ...shared };
   }
   const lengths = (name) => Object.fromEntries(SIDES.map((side) => {
     const written = s.raw(name + side);
     return [side.toLowerCase(), written === "" ? 0 : s.length(name + side, null)];
   }));
-  return { box: false, padding: lengths("padding"), border: s.border, margin: lengths("margin"), ...shared };
+  return { box: false, padding: unzoomed(lengths("padding")), border: unzoomed(s.border), margin: unzoomed(lengths("margin")), ...shared };
 }
 
 // The computed `display`: an inline-level one is its block-level equivalent for the root, a float, an absolutely
@@ -1754,8 +1797,9 @@ function linesOf(text, available, advance) {
 /// The sizes are Chromium 155's: as wide as its text, but no wider than what its containing block (taken to be the
 /// window) has left beside its insets and margins, where the text breaks into lines; a box off the page's left side has
 /// that much more. The height is an inline box's font's ascent and descent, any other's lines times its line height.
+/// They are the element's own px, `zoom` being how many times as large it is drawn.
 /// `measure(font, letterSpacing, text)` gives `{ width, height }`: the advance, and the font's ascent and descent.
-export function textBoxSize(element, measure) {
+export function textBoxSize(element, measure, zoom = 1) {
   if (!element.isConnected) return null;
   let text = "";
   for (const child of flatChildren(element)) {
@@ -1780,7 +1824,8 @@ export function textBoxSize(element, measure) {
   const font = computedFont(element);
   const fontSize = parseFloat(font.fontSize) || 16;
   const view = { width: +globalThis.innerWidth || 0, height: +globalThis.innerHeight || 0, rootFontSize: 16 };
-  const length = (key, basis = view.width) => lengthOf(valueOf(element, key), basis, view, fontSize);
+  const room = view.width / zoom;
+  const length = (key, basis = room) => lengthOf(valueOf(element, key), basis, view, fontSize);
   const spacing = length("letterSpacing", null) ?? 0;
   const shorthand = [font.fontStyle !== "normal" ? font.fontStyle : "", font.fontVariant === "small-caps" ? "small-caps" : "",
     font.fontWeight !== "400" ? font.fontWeight : "", font.fontSize, layoutFamilies(font.fontFamily)].filter(Boolean).join(" ");
@@ -1797,16 +1842,16 @@ export function textBoxSize(element, measure) {
   const borderBox = keywordOf(element, "boxSizing") === "border-box";
   // A width or height property's content size.
   const sized = (key, basis, edge) => { const v = length(key, basis); return v === null ? null : Math.max(0, borderBox ? v - edge : v); };
-  let width = sized("width", view.width, edges.x);
+  let width = sized("width", room, edges.x);
   let lines = 1;
   const left = positioned ? length("left") : null;
   const right = positioned ? length("right") : null;
-  const start = left ?? (positioned && right === null && element.parentNode === globalThis.document?.body ? lengthOf(valueOf(element.parentNode, "marginLeft"), view.width, view, 16) ?? 0 : 0);
-  const available = view.width - start - (right ?? 0) - (length("marginLeft") ?? 0) - (length("marginRight") ?? 0) - edges.x;
+  const start = left ?? (positioned && right === null && element.parentNode === globalThis.document?.body ? lengthOf(valueOf(element.parentNode, "marginLeft"), room, view, 16) ?? 0 : 0);
+  const available = room - start - (right ?? 0) - (length("marginLeft") ?? 0) - (length("marginRight") ?? 0) - edges.x;
   const stretched = width === null && left !== null && right !== null;
   if (stretched) width = Math.max(0, available);
-  const max = sized("maxWidth", view.width, edges.x);
-  const min = sized("minWidth", view.width, edges.x);
+  const max = sized("maxWidth", room, edges.x);
+  const min = sized("minWidth", room, edges.x);
   const clamped = (value) => Math.max(min ?? 0, Math.min(max ?? Infinity, value));
   const limit = clamped(width ?? Math.max(0, available));
   if (whiteSpace === "nowrap" || whole.width <= limit) {

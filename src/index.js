@@ -35,7 +35,8 @@ import { CharacterData, Comment, Text } from "./character-data.js";
 import { HTMLFormElement, HTMLInputElement, HTMLTextAreaElement } from "./text-control.js";
 import EventTarget, { runEventHandler, setWindowTarget } from "./event-target.js";
 import { markTrusted } from "./event-state.js";
-import { AnimationEvent, AnimationPlaybackEvent, TransitionEvent, ToggleEvent, Event, UIEvent, TouchEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, CompositionEvent, DeviceMotionEvent, DeviceOrientationEvent, ProgressEvent, CustomEvent, ErrorEvent, CloseEvent, FocusEvent, InputEvent, SubmitEvent, keyCharCode } from "./events.js";
+import { AnimationEvent, AnimationPlaybackEvent, TransitionEvent, ToggleEvent, Event, UIEvent, TouchEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, CompositionEvent, DeviceMotionEvent, DeviceOrientationEvent, ProgressEvent, CustomEvent, ErrorEvent, CloseEvent, FocusEvent, InputEvent, SubmitEvent, keyCharCode, placeEventsWith } from "./events.js";
+import { pointIn } from "./offsets.js";
 import { MessageChannel, MessagePort, MessageEvent } from "./message-channel.js";
 import { OffscreenCanvas } from "./offscreen-canvas.js";
 import { GamepadEvent, connectGamepadEvents } from "./gamepad.js";
@@ -124,6 +125,7 @@ if (!globalThis.__migoWebAdapterInjected) {
   const canvas = new Canvas();
   canvas.id = "GameCanvas";
   setScreen(canvas);
+  placeEventsWith(pointIn);
   joinHostImages();
   // Published as `window.canvas` for the engines that look for it there -- and it is the page's to name or replace, as a
   // browser's is: an element with id "canvas" is the bare identifier `canvas` (HTML, named access on the Window object), so a
