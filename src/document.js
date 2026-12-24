@@ -31,6 +31,8 @@ import { HTMLFormElement, HTMLInputElement, HTMLTextAreaElement } from "./text-c
 import { makeElement } from "./html-interfaces.js";
 import { setHidden } from "./hidden-fields.js";
 import { traversalMembers } from "./node-iterator.js";
+import { Range } from "./range.js";
+import { getSelection } from "./selection.js";
 import { createXMLDocument, importedXMLNode, isXMLNode } from "./dom-parser.js";
 import { focusedElement } from "./focused.js";
 import { retarget, shadowRoots } from "./shadow-tree.js";
@@ -313,6 +315,16 @@ const document = {
     upgradeTree(copy);
     return copy;
   },
+  // Document.adoptNode (DOM 4.5): the node, out of the tree it was in, owned by this document; one of a parsed XML document,
+  // which is another kind here (dom-parser.js), as its copy of the page's kind.
+  adoptNode(node) {
+    leaveTree(node);
+    if (isXMLNode(node)) return importedXMLNode(node, true, this);
+    return ownedBy(this, node);
+  },
+  // DOM 5.5: a range at the start of the document. Selection API: the one selection there is.
+  createRange() { return new Range(); },
+  getSelection,
   ...traversalMembers,
   // Web Animations: the document's running animations -- none, as an element's (element.js).
   getAnimations() { return documentAnimations(); },
@@ -355,6 +367,22 @@ Object.setPrototypeOf(document, HTMLDocument.prototype);
 // one window and the one document (`new Document()` throws); this is a document of an HTML string's, not a page.
 const own = Symbol("DOMImplementation");
 
+function ownedBy(document, node) {
+  try { node.ownerDocument = document; } catch { /* a node whose owner is fixed keeps it */ }
+  return node;
+}
+
+// What adopting begins with: `node` out of the tree it is in.
+function leaveTree(node) {
+  if (!node || typeof node.cloneNode !== "function") {
+    throw new TypeError("Failed to execute 'adoptNode' on 'Document': parameter 1 is not of type 'Node'.");
+  }
+  if (node.nodeType === 9) {
+    throw new DOMException("Failed to execute 'adoptNode' on 'Document': The node provided is of type '#document', which may not be adopted.", "NotSupportedError");
+  }
+  if (node.parentNode && typeof node.parentNode.removeChild === "function") node.parentNode.removeChild(node);
+}
+
 export function createInertDocument(title) {
   const html = makeElement("html");
   const docHead = makeElement("head");
@@ -363,10 +391,7 @@ export function createInertDocument(title) {
   html.appendChild(docBody);
   const tree = { get childNodes() { return [html]; } };
   // A node made for this document names it as its owner, as a node the page's document makes does.
-  const made = (node) => {
-    try { node.ownerDocument = doc; } catch { /* a node whose owner is fixed keeps it */ }
-    return node;
-  };
+  const made = (node) => ownedBy(doc, node);
   const doc = {
     readyState: "complete",
     defaultView: null,
@@ -416,13 +441,7 @@ export function createInertDocument(title) {
     importNode(node, deep) { return made(document.importNode(node, deep)); },
     // Document.adoptNode (DOM 4.5): the node, out of the tree it was in, owned by this document.
     adoptNode(node) {
-      if (!node || typeof node.cloneNode !== "function") {
-        throw new TypeError("Failed to execute 'adoptNode' on 'Document': parameter 1 is not of type 'Node'.");
-      }
-      if (node.nodeType === 9) {
-        throw new DOMException("Failed to execute 'adoptNode' on 'Document': The node provided is a document, which may not be adopted.", "NotSupportedError");
-      }
-      if (node.parentNode && typeof node.parentNode.removeChild === "function") node.parentNode.removeChild(node);
+      leaveTree(node);
       return made(node);
     },
     ...traversalMembers,

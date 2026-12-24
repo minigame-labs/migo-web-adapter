@@ -12,6 +12,7 @@ import { classOf } from "./interface-registry.js";
 import DOMException from "./dom-exception.js";
 import { noteCharacterData } from "./mutation-observer.js";
 import { styleSheetsChanged } from "./style-sheets.js";
+import { dataReplaced, textSplit } from "./live-ranges.js";
 
 // WebIDL `unsigned long`: ToUint32.
 const unsignedLong = (value) => Number(value) >>> 0;
@@ -70,6 +71,7 @@ export class CharacterData extends Node {
     const old = this.#data;
     noteCharacterData(this, old);
     this.#data = old.slice(0, offset) + data + old.slice(offset + Math.min(count, old.length - offset));
+    dataReplaced(this, offset, Math.min(count, old.length - offset), data.length);
     if (this.parentNode instanceof HTMLStyleElement) styleSheetsChanged();
   }
 }
@@ -111,6 +113,7 @@ export class Text extends CharacterData {
       if (next) parent.insertBefore(rest, next);
       else parent.appendChild(rest);
     }
+    textSplit(this, at, rest);
     this.deleteData(at, this.length - at);
     return rest;
   }

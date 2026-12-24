@@ -49,6 +49,7 @@ function setAttribute(element, name, value) {
 }
 
 const SECTIONS = ["tbody", "thead", "tfoot"];
+const TABLE_PARTS = new Set([...SECTIONS, "caption", "col", "colgroup", "td", "th", "tr"]);
 
 // The nodes `html` describes, in order, each with its descendants; made with `document`'s factories and joined with
 // `appendChildTo(parent, child)` (a host canvas has no appendChild of its own). `context` is the element they will be the
@@ -98,6 +99,14 @@ export function parseHtmlFragment(html, document, appendChildTo = (parent, child
     } else if (SECTIONS.includes(name)) {
       closeInnermost(SECTIONS, ["table"]);
     }
+  };
+  // A tag of a table's parts, or of the document's, where there is no table open to have it, is dropped, not what it holds
+  // (13.2.6.4.7). A template's contents have no context: there a row is made as it is written.
+  const misplaced = (name) => {
+    if (page || context === null) return false;
+    if (["html", "head", "body", "frame"].includes(name)) return true;
+    if (!TABLE_PARTS.has(name)) return false;
+    return !TABLE_PARTS.has(within) && within !== "table" && within !== "template" && !open.some((element) => tagOf(element) === "table" || tagOf(element) === "template");
   };
   const text = (data) => { if (data) append(document.createTextNode(data)); };
   let i = 0;
@@ -157,6 +166,7 @@ export function parseHtmlFragment(html, document, appendChildTo = (parent, child
       if (!attributes.some(([n]) => n === attrName)) attributes.push([attrName, value]);
     }
     if (page && page.startTag(name, attributes, open.length === 0)) continue;
+    if (misplaced(name)) continue;
     tableStructure(name);
     // A custom element in markup is upgraded as it enters the document, with its attributes and children.
     const element = name.includes("-") ? leftToUpgrade(() => document.createElement(name)) : document.createElement(name);

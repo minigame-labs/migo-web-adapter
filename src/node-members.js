@@ -5,6 +5,7 @@
 
 import { attributeValue } from "./own-attributes.js";
 import { parentThroughShadow } from "./shadow-tree.js";
+import { textJoined } from "./live-ranges.js";
 
 export const NODE_CONSTANTS = {
   ELEMENT_NODE: 1,
@@ -43,7 +44,7 @@ export function rootOfTree(node, options) {
 }
 
 // The children of `node` as the tree has them: the document's is its <html>.
-function treeChildren(node) {
+export function treeChildren(node) {
   if (node === globalThis.document) return node.documentElement ? [node.documentElement] : [];
   return Array.isArray(node.childNodes) ? node.childNodes : [];
 }
@@ -135,21 +136,22 @@ export const nodeMembers = {
     value() {
       for (let child = this.childNodes[0]; child;) {
         if (child.nodeType === 3) {
-          let data = child.data;
-          let next = child.nextSibling;
-          while (next && next.nodeType === 3) {
-            data += next.data;
-            const after = next.nextSibling;
+          const rest = [];
+          for (let next = child.nextSibling; next && next.nodeType === 3; next = next.nextSibling) rest.push(next);
+          let length = child.data.length;
+          const more = rest.map((next) => next.data).join("");
+          if (more !== "") child.appendData(more);
+          for (const next of rest) {
+            textJoined(child, length, next);
+            length += next.data.length;
             this.removeChild(next);
-            next = after;
           }
-          if (data === "") {
+          if (length === 0) {
             const after = child.nextSibling;
             this.removeChild(child);
             child = after;
             continue;
           }
-          if (data !== child.data) child.data = data;
         } else if (child.nodeType === 1 && typeof child.normalize === "function") {
           child.normalize();
         }

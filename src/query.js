@@ -26,6 +26,7 @@ import { htmlCollection } from "./html-collection.js";
 import { nodeList, staticNodeList } from "./node-list.js";
 import { containingShadow, flatParent, hostOf } from "./shadow-tree.js";
 import { focusedElement } from "./focused.js";
+import { openPopovers } from "./popover-state.js";
 
 const exception = (message, name) => new (globalThis.DOMException || Error)(message, name);
 
@@ -145,12 +146,12 @@ const STATELESS = new Set([
   "root", "scope", "first-child", "last-child", "only-child", "first-of-type", "last-of-type", "only-of-type", "empty",
   "link", "any-link", "visited", "defined", "host",
 ]);
-const STATEFUL = new Set(["checked", "disabled", "enabled", "focus", "focus-within", "hover", "active", "target"]);
+const STATEFUL = new Set(["checked", "disabled", "enabled", "focus", "focus-within", "hover", "active", "target", "open", "modal", "popover-open"]);
 // Valid pseudo-classes whose answer is state the adapter does not hold.
 const UNANSWERABLE = new Set([
   "focus-visible", "target-within", "local-link", "current", "past", "future", "playing", "paused",
-  "seeking", "buffering", "stalled", "muted", "volume-locked", "open", "closed", "modal", "fullscreen",
-  "picture-in-picture", "popover-open", "autofill", "placeholder-shown", "default", "indeterminate", "valid", "invalid",
+  "seeking", "buffering", "stalled", "muted", "volume-locked", "closed", "fullscreen",
+  "picture-in-picture", "autofill", "placeholder-shown", "default", "indeterminate", "valid", "invalid",
   "in-range", "out-of-range", "required", "optional", "user-valid", "user-invalid", "read-only", "read-write", "blank",
   "lang", "dir", "state", "-webkit-any", "-webkit-autofill",
 ]);
@@ -542,6 +543,9 @@ function matchesPseudo(el, pseudo, ctx) {
     case "active": return isActivated(el);
     case "link": case "any-link": return isHtml(el) && ["a", "area"].includes(localName(el)) && hasAttribute(el, "href");
     case "visited": return false;
+    case "open": return isHtml(el) && ["dialog", "details"].includes(localName(el)) && hasAttribute(el, "open");
+    case "modal": return el._modal === true;
+    case "popover-open": return openPopovers.has(el);
     case "defined": return isXML(el) || isDefined(el);
     case "target": {
       const hash = globalThis.location && String(globalThis.location.hash || "");
