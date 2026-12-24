@@ -250,4 +250,27 @@ vm.runInContext(declarations, first);
 vm.runInContext(bundleSrc, first, { filename: bundlePath });
 assert.equal(typeof first.document.createElement("div").tagName, "string", "the adapter installs under a page's classes");
 
+// A page that puts its own functions on the built-ins. Box2dWeb 2.1a's `Object.defineProperty`, for browsers of 2010, defines
+// accessors and drops a plain `value`; the others here refuse to be called at all.
+const replaced = realm();
+vm.runInContext(`${steps}
+const { ownKeys } = Reflect;
+for (const holder of [Reflect, JSON, Math, Number, String, Array, Object]) {
+  for (const name of ownKeys(holder)) {
+    if (typeof name !== "string" || typeof holder[name] !== "function" || name === "prototype" || name === "defineProperty") continue;
+    holder[name] = () => { throw { message: "the page's " + name + " was used by the adapter" }; };
+  }
+}
+Object.defineProperty = function (obj, p, cfg) {
+  if (cfg.get instanceof Function) obj.__defineGetter__(p, cfg.get);
+  if (cfg.set instanceof Function) obj.__defineSetter__(p, cfg.set);
+};
+steps.style = () => {
+  for (const tag of ["div", "canvas", "img"]) document.createElement(tag).style.position = "relative";
+};
+globalThis.__replaced = runSteps();
+`, replaced);
+assert.deepEqual(JSON.parse(vm.runInContext("JSON", realm()).stringify(replaced.__replaced)),
+  { ...JSON.parse(JSON.stringify(expected)), style: "ok" }, "with the page's functions on the built-ins");
+
 console.log("PAGE CLASSES SHADOW INTRINSICS TEST PASSED");
