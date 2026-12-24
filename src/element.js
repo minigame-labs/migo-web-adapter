@@ -239,7 +239,8 @@ const evaluateScript = globalThis[Symbol.for("migo.evaluateScript")];
 // URL whose `import()` evaluates it (migo-engine's `Symbol.for("migo.provideModule")`; undefined on a runtime without it).
 const provideModule = globalThis[Symbol.for("migo.provideModule")];
 let inlineModules = 0;
-function runClassicScript(code, name) {
+/// Run `code` as a classic script of the page, called `name` in what it throws.
+export function runClassicScript(code, name) {
   if (typeof evaluateScript === "function") return evaluateScript(code, name);
   return (0, eval)(code);
 }
