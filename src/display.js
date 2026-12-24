@@ -5,6 +5,7 @@ import { borderBoxesOf, boxOf, isCanvas, placementOf, sizedByCss } from "./layou
 import { theScreen } from "./screen.js";
 import { cascadedValue } from "./style-sheets.js";
 import { setHidden } from "./hidden-fields.js";
+import { runClassicScript } from "./element.js";
 
 // What the window shows: the canvases in the document.
 //
@@ -535,12 +536,19 @@ export function installDisplay(win, document) {
       if (composited()) requestRenderingUpdate();
     }
   };
+  // A handler that is not a function is text, run as a script of the page when its time comes (HTML 8.7, TimerHandler).
+  // `setTimeout("next()", 100)` is one; so is `setTimeout(spawn(), 100)`, a slip many games have: what spawn returned,
+  // undefined, is the script `undefined`, which does nothing. The runtime has the platform's timers, of functions only.
+  const scriptOf = (handler) => {
+    const code = String(handler);
+    return () => { runClassicScript(code, "https://game/timer-handler.js"); };
+  };
   for (const name of ["setTimeout", "setInterval"]) {
     const host = win[name];
     if (typeof host !== "function") continue;
     win[name] = {
       [name](handler, ...rest) {
-        return host.call(win, typeof handler === "function" ? afterTask(handler) : handler, ...rest);
+        return host.call(win, afterTask(typeof handler === "function" ? handler : scriptOf(handler)), ...rest);
       },
     }[name];
   }
