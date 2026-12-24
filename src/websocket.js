@@ -21,7 +21,8 @@ import { MessageEvent } from "./message-channel.js";
 import { Blob } from "./blob.js";
 import { TextEncoder } from "./text-codec.js";
 import { documentBaseURI } from "./origin.js";
-import { defineConstants, defineHandlerAttributes } from "./handler-attributes.js";
+import { defineConstants } from "./constants.js";
+import { defineHandlerAttributes } from "./handler-attributes.js";
 
 const CONNECTING = 0, OPEN = 1, CLOSING = 2, CLOSED = 3;
 const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;

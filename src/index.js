@@ -86,7 +86,8 @@ import { PerformanceNavigation, PerformanceTiming, installNavigationTiming, note
 import { CSSFontFaceRule, CSSGroupingRule, CSSMediaRule, CSSRule, CSSRuleList, CSSStyleRule, CSSStyleSheet, MediaList, StyleSheet, StyleSheetList } from "./cssom.js";
 import { wrapCreateImageBitmap } from "./image.js";
 import { Touch, touchList } from "./touch.js";
-import { createPointerBridge, installPointerCapture, pointerCaptureMethods } from "./pointer.js";
+import { TOUCH_ID_BASE, createPointerBridge, installPointerCapture, pointerCaptureMethods } from "./pointer.js";
+import { buttonBit, clickTarget, createClickCounter, createMouseBoundary, sendClick, wheelDeltas } from "./mouse.js";
 import { activated, setActivated, setHovered } from "./pointer-state.js";
 import { focusForPress, focusGeneration } from "./focus.js";
 import { setScreen } from "./screen.js";
@@ -222,6 +223,7 @@ if (!globalThis.__migoWebAdapterInjected) {
     else if (ev.type === "pointerup" && !ev.buttons) setActivated(null);
   };
   const _pointers = createPointerBridge((ev) => {
+    for (const name of Object.keys(_modifiers)) ev[name] = _modifiers[name];
     const target = _pointerTarget(ev);
     _notePointer(ev, target);
     return _emit(ev, target);
@@ -273,36 +275,81 @@ if (!globalThis.__migoWebAdapterInjected) {
     // After the touch events of this turn: a host that reports a whole tap at once has its touchend here too.
     queueMicrotask(() => { for (const item of press.held.splice(0)) _deliverMouse(item); });
   };
+  // The modifier keys held, from the keyboard's last event: the host's mouse and wheel do not say.
+  const _modifiers = { ctrlKey: false, shiftKey: false, altKey: false, metaKey: false };
+  const _countClicks = createClickCounter();
+  const _sendAt = (timeStamp) => (ev, target) => {
+    ev.timeStamp = timeStamp;
+    return _emit(ev, target);
+  };
+  const _boundary = { send: null };
+  const _mouseOver = createMouseBoundary((ev, target) => _boundary.send(ev, target));
+  const _movedOver = (target, init, send) => {
+    _boundary.send = send;
+    _mouseOver(target, init);
+  };
+  const _MOUSE_POINTER = { pointerId: 1, pointerType: "mouse" };
   const _deliverMouse = (item) => {
-    const { type, src, extra, press } = item;
+    const { type, src, extra, press, buttons, modifiers } = item;
     if (press && press.decision === "suppressed") return;
-    if (!(press && press.pointerPrevented && type !== "click")) {
-      const ev = new MouseEvent(type, {
-        bubbles: type !== "mouseenter" && type !== "mouseleave",
-        cancelable: true,
-        clientX: src.x,
-        clientY: src.y,
-        button: src.button,
-        buttons: press && press.buttons.size > 0 && type !== "mouseup" ? 1 : 0,
-        ...extra,
-      });
-      ev.timeStamp = src.timeStamp;
-      const target = _elementAt(src.x, src.y);
+    const button = type === "mousemove" ? 0 : src.button || 0;
+    if (type === "mousedown") press.counts[button] = _countClicks(button, src.x, src.y, Number.isFinite(src.timeStamp) ? src.timeStamp : performance.now());
+    const init = {
+      clientX: src.x, clientY: src.y, button, buttons, ...modifiers,
+      detail: type === "mousemove" ? 0 : (press && press.counts[button]) || 1,
+    };
+    const send = _sendAt(src.timeStamp);
+    const target = _elementAt(src.x, src.y);
+    if (!(press && press.pointerPrevented)) {
+      _movedOver(target, init, send);
+      const ev = new MouseEvent(type, { ...init, bubbles: true, cancelable: true, composed: true, ...extra });
       // A mousedown's default action moves focus (focus.js); a listener that cancels it keeps focus where it was. A
       // mouse press's mousedown can go out well after its pointerdown -- the press waits to learn whether a touch comes
       // with it -- and a focus() made in between (in pointerup, in the next frame: LayaAir focuses its text field from
       // its frame loop) came, in a browser, after the mousedown's move, so it stands.
-      const late = type === "mousedown" && press && press.decision === "mouse" && focusGeneration() !== press.focusMark;
-      if (!_emit(ev, target) && type === "mousedown" && !late) focusForPress(target);
+      const late = type === "mousedown" && press.decision === "mouse" && focusGeneration() !== press.focusMark;
+      if (!send(ev, target) && type === "mousedown" && !late) focusForPress(target);
     }
-    if (type === "mouseup") {
+    if (type === "mousedown") press.targets[button] = target;
+    if (type === "mouseup" && press) {
       // DOM fires `click` after `mouseup`, as part of the same press.
-      const click = new MouseEvent("click", {
-        bubbles: true, cancelable: true, clientX: src.x, clientY: src.y, button: src.button,
-      });
-      click.timeStamp = src.timeStamp;
-      _emit(click, _elementAt(src.x, src.y));
+      const clicked = clickTarget(press.targets[button], target);
+      if (clicked) sendClick(send, clicked, init, _MOUSE_POINTER);
     }
+  };
+
+  // A tap of a finger makes a click, and before it the mouse events a page written for the mouse listens for, as
+  // Chromium makes them once the finger lifts: a page that hears `click` and nothing else did nothing on a phone. The
+  // mouse events are not made when the tap's pointerdown was cancelled; the click is. A tap is one finger's: another one
+  // down with it, or a press held long enough to be a long press, makes none.
+  //
+  // A desktop host's tap comes with the mouse press it was, which makes these. Until a tap has been seen to come alone,
+  // it waits for that press as a press waits for its tap.
+  const LONG_PRESS_MS = 500;
+  let _touchAlone = false;
+  let _waitingTap = null; // { x, y, timer }
+  const _deliverTap = (tap) => {
+    const send = _sendAt(tap.timeStamp);
+    const target = _elementAt(tap.x, tap.y);
+    const init = { clientX: tap.x, clientY: tap.y, button: 0, buttons: 0, ..._modifiers };
+    if (!tap.pointerPrevented) {
+      _movedOver(target, init, send);
+      send(new MouseEvent("mousemove", { ...init, detail: 0, bubbles: true, cancelable: true, composed: true }), target);
+      const down = new MouseEvent("mousedown", { ...init, buttons: 1, detail: 1, bubbles: true, cancelable: true, composed: true });
+      if (!send(down, target) && focusGeneration() === tap.focusMark) focusForPress(target);
+      send(new MouseEvent("mouseup", { ...init, detail: 1, bubbles: true, cancelable: true, composed: true }), target);
+    }
+    sendClick(send, target, { ...init, detail: 1 }, { pointerId: tap.pointerId, pointerType: "touch" });
+  };
+  const _tapped = (tap) => {
+    if (_hostPairs === false || _touchAlone) return _deliverTap(tap);
+    const waiting = { x: tap.x, y: tap.y, timer: 0 };
+    waiting.timer = setTimeout(() => {
+      if (_waitingTap === waiting) _waitingTap = null;
+      _touchAlone = true;
+      _deliverTap(tap);
+    }, PAIRING_WAIT_MS);
+    _waitingTap = waiting;
   };
 
   const _forwardTouch = (type) => (e) => {
@@ -337,7 +384,8 @@ if (!globalThis.__migoWebAdapterInjected) {
     for (let i = 0; i < changed.length; i++) {
       const t = changed[i];
       if (type === "touchstart") {
-        _taps.set(t.identifier, { x: t.clientX, y: t.clientY, target: t.target, cancelled: !!prevented, pointerPrevented: !!pointerPrevented });
+        _taps.set(t.identifier, { x: t.clientX, y: t.clientY, target: t.target, cancelled: !!prevented, pointerPrevented: !!pointerPrevented, timeStamp: e.timeStamp, alone: true });
+        if (_taps.size > 1) for (const other of _taps.values()) other.alone = false;
         continue;
       }
       const tap = _taps.get(t.identifier);
@@ -347,8 +395,13 @@ if (!globalThis.__migoWebAdapterInjected) {
       _taps.delete(t.identifier);
       if (type !== "touchend" || tap.cancelled) continue;
       setHovered(tap.target);
-      const mouseToo = _hostPairs === true || (_touchDown && _touchDown.paired) || _mousePointered.has(t.identifier);
-      if (!tap.pointerPrevented && !mouseToo) focusForPress(tap.target);
+      if ((_touchDown && _touchDown.paired) || _mousePointered.has(t.identifier)) continue;
+      if (prevented || !tap.alone) continue;
+      if (e.timeStamp - tap.timeStamp >= LONG_PRESS_MS) {
+        if (!tap.pointerPrevented) focusForPress(tap.target);
+        continue;
+      }
+      _tapped({ x: t.clientX, y: t.clientY, pointerId: TOUCH_ID_BASE + (t.identifier | 0), pointerPrevented: tap.pointerPrevented, timeStamp: e.timeStamp, focusMark: focusGeneration() });
     }
     if (type === "touchend" || type === "touchcancel") {
       for (let i = 0; i < changed.length; i++) {
@@ -364,11 +417,13 @@ if (!globalThis.__migoWebAdapterInjected) {
       if (press && _near(press, point.x, point.y)) {
         _touchDown.paired = true;
         _hostPairs = true;
+        _touchAlone = false;
         _decide(press, _touchDown.cancelled ? "suppressed" : "compat");
       } else if (_press && _press.decision === "mouse" && _near(_press, point.x, point.y)) {
         // The touch came after the press had gone out as a mouse: this host does pair. The press stays a mouse press.
         _touchDown.paired = true;
         _hostPairs = true;
+        _touchAlone = false;
       }
     }
   };
@@ -377,6 +432,7 @@ if (!globalThis.__migoWebAdapterInjected) {
   if (typeof migo.onTouchEnd === "function") migo.onTouchEnd(_forwardTouch("touchend"));
   if (typeof migo.onTouchCancel === "function") migo.onTouchCancel(_forwardTouch("touchcancel"));
 
+  let _mouseAt = null; // the host's latest mouse event
   // ---- Mouse -> DOM mouse events (pointer events first, synchronously; pointer.js). ----
   const _forwardMouse = (type, extra) => (e) => {
     // A press its finger reported first has that finger's pointer events already; it makes none of its own.
@@ -387,13 +443,21 @@ if (!globalThis.__migoWebAdapterInjected) {
       // A press that never got its touch had none: it goes as a mouse before this one.
       if (_undecided) _decide(_undecided, "mouse");
       // focusMark: focus as the pointerdown's listeners left it, which its mousedown moves (_deliverMouse).
-      const press = { x: e.x, y: e.y, buttons: new Set(), pointerPrevented, touchPointers: pairedFirst, decision: undefined, held: [], timer: 0, focusMark: focusGeneration() };
+      const press = { x: e.x, y: e.y, buttons: new Set(), pointerPrevented, touchPointers: pairedFirst, decision: undefined, held: [], timer: 0, focusMark: focusGeneration(), counts: {}, targets: {} };
       _press = press;
       if (_touchDown && !_touchDown.paired && _near(_touchDown, e.x, e.y)) {
         // The finger came first.
         _touchDown.paired = true;
         _hostPairs = true;
+        _touchAlone = false;
         press.decision = _touchDown.cancelled ? "suppressed" : "compat";
+      } else if (_waitingTap && _near(_waitingTap, e.x, e.y)) {
+        // The finger came first, and has lifted: this press is its tap's.
+        clearTimeout(_waitingTap.timer);
+        _waitingTap = null;
+        _hostPairs = true;
+        _touchAlone = false;
+        press.decision = "compat";
       } else if (_hostPairs === false) {
         press.decision = "mouse";
       } else {
@@ -412,7 +476,10 @@ if (!globalThis.__migoWebAdapterInjected) {
       press.buttons.delete(e.button);
       if (press.buttons.size === 0) _press = null;
     }
-    const item = { type, src: e, extra: extra && extra(e), press };
+    let buttons = 0;
+    for (const held of _press ? _press.buttons : []) buttons |= buttonBit(held);
+    const item = { type, src: e, extra: extra && extra(e), press, buttons, modifiers: { ..._modifiers } };
+    _mouseAt = e;
     // A move with no button down belongs to no press, but keeps its place behind a press still waiting.
     const waiting = press ? press.decision === undefined ? press : null : _undecided;
     if (waiting) {
@@ -427,17 +494,20 @@ if (!globalThis.__migoWebAdapterInjected) {
   if (typeof migo.onMouseUp === "function") migo.onMouseUp(_forwardMouse("mouseup"));
 
   // ---- Wheel -> DOM wheel event (no touch equivalent, no compat gating). ----
+  // The host's wheel says no position: it is where the mouse was last.
   if (typeof migo.onWheel === "function") {
     migo.onWheel((e) => {
+      const { x, y } = Number.isFinite(e.x) && Number.isFinite(e.y) ? e : _mouseAt || {};
+      let buttons = 0;
+      for (const held of _press ? _press.buttons : []) buttons |= buttonBit(held);
       const ev = new WheelEvent("wheel", {
-        bubbles: true, cancelable: true,
-        deltaX: e.deltaX, deltaY: e.deltaY, deltaZ: e.deltaZ, deltaMode: e.deltaMode,
+        bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, buttons, ..._modifiers,
+        ...wheelDeltas(e, globalThis.innerWidth || canvas.width, globalThis.innerHeight || canvas.height),
       });
       ev.timeStamp = e.timeStamp;
-      _emit(ev, _elementAt(e.x, e.y));
+      _emit(ev, _elementAt(x, y));
     });
   }
-
 
   // ---- Physical keyboard -> DOM keydown/keyup. ------------------------------
   // HTML5 games listen via `window`/`document` addEventListener (WASD, arrows).
@@ -461,6 +531,7 @@ if (!globalThis.__migoWebAdapterInjected) {
       ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey,
       repeat: e.repeat,
     };
+    for (const name of Object.keys(_modifiers)) _modifiers[name] = !!e[name];
     const ev = new KeyboardEvent(type, init);
     ev.timeStamp = e.timeStamp;
     _emit(ev, _keyTarget());
@@ -494,7 +565,13 @@ if (!globalThis.__migoWebAdapterInjected) {
     ev.target = document;
     document.dispatchEvent(ev);
   };
-  if (typeof migo.onHide === "function") migo.onHide(() => _setVisibility(true));
+  if (typeof migo.onHide === "function") {
+    migo.onHide(() => {
+      // The release of a key held as the game went away is never told.
+      for (const name of Object.keys(_modifiers)) _modifiers[name] = false;
+      _setVisibility(true);
+    });
+  }
   if (typeof migo.onShow === "function") migo.onShow(() => _setVisibility(false));
 
   // 2b. Gamepad connection events. Browsers fire these on window only -- not on

@@ -169,8 +169,8 @@ adapter's code would otherwise find first. (The ESM entry has no such protection
 | `audioWorklet` / `AudioWorkletNode` | `AudioContext.createScriptProcessor()` |
 | `crypto.getRandomValues` / `crypto.randomUUID` | keyed once from `migo.getUserCryptoManager().getRandomValues()` |
 | `addEventListener('touchstart' …)` on `window`, `document`, `canvas` | `migo.onTouchStart` / `onTouchMove` / `onTouchEnd` / `onTouchCancel` |
-| `addEventListener('mousedown' / 'mousemove' / 'mouseup' / 'click')` on `window`, `document`, `canvas` | `migo.onMouseDown` / `onMouseMove` / `onMouseUp`, synthesized as W3C touch-compatibility mouse events (suppressed when the paired touch called `preventDefault()`) |
-| `addEventListener('wheel')` on `window`, `document`, `canvas` | `migo.onWheel` |
+| `addEventListener('mousedown' / 'mousemove' / 'mouseup' / 'click')` on `window`, `document`, `canvas` | `migo.onMouseDown` / `onMouseMove` / `onMouseUp`, synthesized as W3C touch-compatibility mouse events (suppressed when the paired touch called `preventDefault()`), with `buttons`, the click count, the modifier keys held, `dblclick`, `auxclick`, `contextmenu`, and `mouseover` / `mouseenter` / `mouseout` / `mouseleave` from element to element. On a host with touches alone, a tap makes `mousemove`, `mousedown`, `mouseup` and `click` once the finger lifts, as Chromium does; a drag, a long press, a second finger or a cancelled touch makes none |
+| `addEventListener('wheel')` on `window`, `document`, `canvas` | `migo.onWheel`, in pixels as Chromium gives them (a line is 100/3), where the mouse is; heard as `mousewheel` by a target that listens for that name alone |
 | `addEventListener('keydown' / 'keyup')` on `window`, `document` | `migo.onKeyDown` / `migo.onKeyUp` |
 | `addEventListener('compositionstart' / 'compositionupdate' / 'compositionend')` on `window`, `document` | `migo.onCompositionStart` / `onCompositionUpdate` / `onCompositionEnd` (IME) |
 | `document.hidden` / `addEventListener('visibilitychange')` | `migo.onShow` / `migo.onHide` |
@@ -248,6 +248,7 @@ src/
   screen-orientation.js  screen.orientation
   idb/              IndexedDB: keys.js (keys, key paths, ranges), clone.js (structured serialisation), api.js
   event-target.js   EventTarget base class
+  mouse.js          clicks, element boundaries and wheel units of the mouse
   events.js         Event / TouchEvent / MouseEvent / WheelEvent / KeyboardEvent / CompositionEvent / DeviceMotionEvent
   image.js          Image() constructor → migo.createImage
   canvas.js         Canvas() constructor → migo.createCanvas

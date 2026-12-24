@@ -16,11 +16,10 @@
 // affected.
 
 import { PointerEvent } from "./events.js";
+import { buttonBit } from "./mouse.js";
 
-const TOUCH_ID_BASE = 2;
+export const TOUCH_ID_BASE = 2;
 const MOUSE_ID = 1;
-// DOM `button` -> `buttons` bit: primary 1, auxiliary (middle) 4, secondary (right) 2, back 8, forward 16.
-const BUTTON_BIT = [1, 4, 2, 8, 16];
 
 const CANCELABLE = new Set(["pointerdown", "pointermove", "pointerup", "pointerover", "pointerout"]);
 const BUBBLES = new Set(["pointerdown", "pointermove", "pointerup", "pointercancel", "pointerover", "pointerout", "gotpointercapture", "lostpointercapture"]);
@@ -93,7 +92,7 @@ export function createPointerBridge(emit, canvas) {
     /// whether a `pointerdown` was cancelled (always false for the other two).
     mouse(type, src) {
       const button = src.button || 0;
-      const bit = BUTTON_BIT[button] || 1;
+      const bit = buttonBit(button);
       const base = { pointerId: MOUSE_ID, pointerType: "mouse", isPrimary: true, clientX: src.x, clientY: src.y };
       if (!mouseInside) {
         mouseInside = true;
@@ -101,7 +100,14 @@ export function createPointerBridge(emit, canvas) {
         emit(stamp(make("pointerenter", { ...base, button: -1, buttons: mouseButtons }), src.timeStamp));
       }
       if (type === "mousedown") {
+        // A button that goes down while another is held is a change of the pointer that is down, which `pointermove` tells
+        // (Pointer Events 4.1.1, chorded buttons); so is one of several that comes up.
+        const chorded = mouseButtons !== 0;
         mouseButtons |= bit;
+        if (chorded) {
+          emit(stamp(make("pointermove", { ...base, button, buttons: mouseButtons, pressure: 0.5 }), src.timeStamp));
+          return false;
+        }
         return emit(stamp(make("pointerdown", { ...base, button, buttons: mouseButtons, pressure: 0.5 }), src.timeStamp));
       }
       if (type === "mousemove") {
@@ -113,8 +119,12 @@ export function createPointerBridge(emit, canvas) {
         return false;
       }
       mouseButtons &= ~bit;
+      if (mouseButtons) {
+        emit(stamp(make("pointermove", { ...base, button, buttons: mouseButtons, pressure: 0.5 }), src.timeStamp));
+        return false;
+      }
       emit(stamp(make("pointerup", { ...base, button, buttons: mouseButtons, pressure: 0 }), src.timeStamp));
-      if (!mouseButtons) releaseCapture(MOUSE_ID);
+      releaseCapture(MOUSE_ID);
       return false;
     },
   };

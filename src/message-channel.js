@@ -7,7 +7,7 @@
 // -- by start(), or by setting its onmessage. Messages posted before then wait in its queue; a closed port sends and
 // receives nothing.
 import EventTarget from "./event-target.js";
-import { Event } from "./events.js";
+import { Event, eventAttributes } from "./events.js";
 import { reportException } from "./report.js";
 
 export class MessageEvent extends Event {
@@ -20,6 +20,7 @@ export class MessageEvent extends Event {
     this.ports = Object.freeze(Array.from(init.ports || []));
   }
 }
+eventAttributes(MessageEvent, "data origin lastEventId source ports");
 
 const ENTANGLE = Symbol("MessagePort");
 

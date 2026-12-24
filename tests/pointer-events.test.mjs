@@ -117,6 +117,10 @@ assert.equal(atWindow, 1, "pointerdown bubbles to window");
 await flush();
 reset();
 
+// The two taps above make their clicks once no mouse press has come with them (mouse-events.test.mjs).
+await new Promise((resolve) => setTimeout(resolve, 150));
+reset();
+
 // ---- a mouse -----------------------------------------------------------------------------------------------------------
 deliver.mousedown({ x: 30, y: 40, button: 0, timeStamp: 20 });
 assert.deepEqual(names(), ["pointerover", "pointerenter", "pointerdown"], "the pointer events are synchronous, the mouse event follows");

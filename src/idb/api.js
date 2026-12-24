@@ -18,7 +18,7 @@
 
 import EventTarget from "../event-target.js";
 import DOMException from "../dom-exception.js";
-import { Event } from "../events.js";
+import { Event, eventAttributes } from "../events.js";
 import { reportException } from "../report.js";
 import { serialize, deserialize } from "./clone.js";
 import {
@@ -45,6 +45,7 @@ export class IDBVersionChangeEvent extends IDBEvent {
     this.newVersion = init.newVersion === undefined || init.newVersion === null ? null : Number(init.newVersion);
   }
 }
+eventAttributes(IDBVersionChangeEvent, "oldVersion newVersion");
 
 /// Dispatch `event` at `path[0]`, then -- when it bubbles -- at each target after it, the `on<type>` handler then the
 /// listeners of each. Answers whether a listener threw; what it threw is reported.

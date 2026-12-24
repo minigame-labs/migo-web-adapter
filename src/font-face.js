@@ -17,7 +17,7 @@
 
 import DOMException from "./dom-exception.js";
 import EventTarget from "./event-target.js";
-import { Event } from "./events.js";
+import { Event, eventAttributes } from "./events.js";
 import { kindOf, loadResource, packagePath } from "./resource.js";
 import { withinPackage } from "./origin.js";
 
@@ -178,6 +178,7 @@ export class FontFaceSetLoadEvent extends Event {
     this.fontfaces = Array.isArray(init.fontfaces) ? init.fontfaces.slice() : [];
   }
 }
+eventAttributes(FontFaceSetLoadEvent, "fontfaces");
 
 export class FontFaceSet extends EventTarget {
   constructor(initialFaces = []) {
