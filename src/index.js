@@ -757,8 +757,11 @@ if (!globalThis.__migoWebAdapterInjected) {
   // The device's motion: `devicemotion` from its accelerometer and gyroscope while the window listens (device-motion.js).
   motion = installDeviceMotion(globalThis, _winTarget);
   // An element with an id is a property of the window: `<canvas id=c1>` is the identifier `c1` (named-properties.js).
-  // Not "GameCanvas", which document.getElementById answers for the screen as a convenience, not as a browser does.
-  installNamedProperties(globalThis, (name) => (name === "GameCanvas" ? null : document.getElementById(name)));
+  // Not the screen while no page has it in its document: getElementById answers it as a convenience, not as a browser does.
+  installNamedProperties(globalThis, (name) => {
+    const element = document.getElementById(name);
+    return element === canvas && !element.isConnected ? null : element;
+  });
   if (!globalThis.window) globalThis.window = globalThis;
   if (!globalThis.self) globalThis.self = globalThis;
   if (!globalThis.parent) globalThis.parent = globalThis;

@@ -61,6 +61,18 @@ div.remove();
 // The adapter's own hold of the screen does not depend on it.
 assert.equal(theScreen(), screen);
 assert.equal(document.getElementById("GameCanvas"), screen);
+assert.equal(typeof GameCanvas, "undefined", "which no page has in its document");
+
+// The page's own <canvas id="GameCanvas"> is what the id finds, as every Cocos Creator page has one: a page that shows it
+// once its scene has loaded showed the screen instead, and its canvas stayed `display: none`.
+const cocos = document.createElement("div");
+cocos.innerHTML = '<canvas id="GameCanvas" style="display: none"></canvas>';
+document.body.appendChild(cocos);
+assert.equal(document.getElementById("GameCanvas"), cocos.firstChild);
+assert.equal(document.getElementById("GameCanvas"), document.querySelector("#GameCanvas"));
+assert.equal(GameCanvas, cocos.firstChild);
+cocos.remove();
+assert.equal(document.getElementById("GameCanvas"), screen, "and the screen again without it");
 
 // An assignment replaces it, as a classic script's `var canvas = ...` does, element or not.
 document.body.appendChild(holder);
