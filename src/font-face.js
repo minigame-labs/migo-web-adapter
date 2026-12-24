@@ -20,6 +20,7 @@ import EventTarget from "./event-target.js";
 import { Event, eventAttributes } from "./events.js";
 import { kindOf, loadResource, packagePath } from "./resource.js";
 import { withinPackage } from "./origin.js";
+import { removeTemporaryFile, writeTemporaryFile } from "./held-file.js";
 
 const runtime = () => (typeof migo !== "undefined" ? migo : null);
 
@@ -73,25 +74,16 @@ export function shorthandFamilies(font) {
   return m[1].split(",").map((family) => familyName(family).toLowerCase()).filter(Boolean);
 }
 
-let temporaryFiles = 0;
-
 // Register a font file's bytes: the runtime reads fonts by path, so they go through a temporary file.
 function registerBytes(bytes, family) {
   const host = runtime();
-  if (!host || typeof host.loadFont !== "function" || typeof host.getFileSystemManager !== "function") return null;
-  const fs = host.getFileSystemManager();
-  const dir = (host.env && (host.env.TEMP_PATH || host.env.USER_DATA_PATH)) || "/tmp";
-  const path = `${dir}/migo-font-face-${++temporaryFiles}.font`;
-  const buffer = bytes instanceof ArrayBuffer ? bytes : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-  try {
-    fs.writeFileSync(path, buffer);
-  } catch (_) {
-    return null;
-  }
+  if (!host || typeof host.loadFont !== "function") return null;
+  const path = writeTemporaryFile(bytes, "font-face", ".font");
+  if (path === null) return null;
   try {
     return host.loadFont(path, family);
   } finally {
-    try { fs.unlinkSync(path); } catch (_) { /* the directory is the session's and is cleared anyway */ }
+    removeTemporaryFile(path);
   }
 }
 

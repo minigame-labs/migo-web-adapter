@@ -19,6 +19,9 @@ assert.equal(image.nodeType, 1);
 assert.ok(image instanceof HTMLImageElement, "a host image is an HTMLImageElement");
 assert.ok(!(image instanceof HTMLCanvasElement));
 assert.ok(!({} instanceof HTMLImageElement));
+// `Image` is that interface's named constructor. OpenFL asks `value instanceof Image` of a bitmap's source.
+assert.ok(image instanceof Image && !({} instanceof Image));
+assert.equal(Image.prototype, HTMLImageElement.prototype);
 
 image.setAttribute("data-original-src", "assets/a.png");
 image.setAttribute("filtering", "Pixel");
@@ -39,6 +42,19 @@ assert.equal(other.getAttribute("src"), "assets/d.png", "a src set as a property
 image.setAttribute("width", "64");
 assert.equal(image.width, 0, "width is the host's own and not written");
 assert.equal(image.getAttribute("width"), "64");
+
+// A URL names a package file by its path, without its query, its escapes read; `src` reads back as set. OpenFL names every
+// image with a query (`assets/images/48.png?47686`), and the runtime was given the name with it.
+{
+  const cases = [["assets/48.png?47686", "assets/48.png"], ["a%20b.png", "a b.png"], ["https://game/x/y.png?v=2#z", "x/y.png"],
+    ["https://cdn.example/x.png?v=2", "https://cdn.example/x.png?v=2"], ["data:image/png;base64,AA==", "data:image/png;base64,AA=="]];
+  for (const [url, file] of cases) {
+    const named = new Image();
+    named.src = url;
+    assert.equal(named._src, file, `the runtime is given ${file}`);
+    assert.equal(named.src, url);
+  }
+}
 
 image.removeAttribute("filtering");
 image.removeAttribute("data-original-src");

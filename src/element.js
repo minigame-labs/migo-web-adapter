@@ -3,6 +3,7 @@
 // appendChild / removeChild / parentNode during canvas setup. We track
 // parent + children just well enough to make those calls non-throwing.
 
+import Audio from "./audio.js";
 import { domRect, domRectList } from "./dom-rect.js";
 import { renderedText, setInnerText } from "./inner-text.js";
 import { CSSStyleDeclaration, removeStyleAttribute, setStyleAttribute, styleAttribute } from "./css-style.js";
@@ -1171,6 +1172,9 @@ export class HTMLCanvasElement extends HTMLElement {
 
 export class HTMLAudioElement extends HTMLElement {
   constructor() { super("audio"); }
+
+  // `new Audio()` and `document.createElement('audio')` make the adapter's own Audio (audio.js).
+  static [Symbol.hasInstance](obj) { return obj instanceof Audio || Function.prototype[Symbol.hasInstance].call(this, obj); }
 }
 
 // A media element this adapter cannot play. Sound is the Audio class's (audio.js, through the runtime's decoders); a
@@ -1180,6 +1184,11 @@ export class HTMLAudioElement extends HTMLElement {
 // its asset system, and the game it belonged to never left its loading screen.
 const MEDIA_ERR_SRC_NOT_SUPPORTED = 4;
 export class HTMLMediaElement extends HTMLElement {
+  // An Audio is one; a class of this one's own (a <video>) has only its own instances.
+  static [Symbol.hasInstance](obj) {
+    return (this === HTMLMediaElement && obj instanceof Audio) || Function.prototype[Symbol.hasInstance].call(this, obj);
+  }
+
   constructor(tag = "media") {
     super(tag);
     this._src = "";
