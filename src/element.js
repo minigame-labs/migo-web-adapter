@@ -6,6 +6,7 @@
 import Audio from "./audio.js";
 import { domRect, domRectList } from "./dom-rect.js";
 import { renderedText, setInnerText } from "./inner-text.js";
+import { textBoxSize } from "./layout.js";
 import { CSSStyleDeclaration, removeStyleAttribute, setStyleAttribute, styleAttribute } from "./css-style.js";
 import { pointerCaptureMethods } from "./pointer.js";
 import { ClassList } from "./class-list.js";
@@ -20,6 +21,7 @@ import { parseHtmlFragment, serializeChildren, serializeNode } from "./html-frag
 import { installNodeMembers, treeParent } from "./node-members.js";
 import { installReflectedAttributes } from "./reflect.js";
 import { requestFullscreen } from "./fullscreen.js";
+import { theScreen } from "./screen.js";
 import { reportException } from "./report.js";
 import { readScript } from "./worker.js";
 import { datasetOf } from "./dataset.js";
@@ -869,6 +871,24 @@ export function generatesBox(element) {
   return true;
 }
 
+// One 2D context for measuring the text of a box that is its text, made when first needed: the advance of `text` in
+// `font`, and the font's ascent and descent. The runtime's own canvas, not the document's: `createElement` hands the
+// screen to the first canvas made.
+let measuring = null;
+function measureText(font, letterSpacing, text) {
+  if (measuring === null) {
+    const canvas = theScreen() !== null && typeof migo !== "undefined" ? migo.createCanvas() : null;
+    measuring = (canvas && typeof canvas.getContext === "function" && canvas.getContext("2d")) || false;
+  }
+  if (!measuring || typeof measuring.measureText !== "function") return null;
+  measuring.font = font;
+  measuring.letterSpacing = `${letterSpacing}px`;
+  const metrics = measuring.measureText(text);
+  return { width: metrics.width || 0, height: (metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent) || 0 };
+}
+
+const textBox = (element) => textBoxSize(element, measureText);
+
 export default class HTMLElement extends Element {
   constructor(tagName = "") {
     super();
@@ -899,10 +919,24 @@ export default class HTMLElement extends Element {
     if (this.tagName === "SCRIPT" && this._migoLoaded) copy._migoLoaded = true;
   }
 
-  get clientWidth() { return globalThis.innerWidth || 0; }
-  get clientHeight() { return globalThis.innerHeight || 0; }
-  get offsetWidth() { return this.clientWidth; }
-  get offsetHeight() { return this.clientHeight; }
+  // A box that is its text is its text's size (layout.js's textBoxSize): what a page measures a web font by. Any other
+  // element is the window's.
+  get clientWidth() {
+    const box = textBox(this);
+    return box === null ? globalThis.innerWidth || 0 : Math.round(box.clientWidth);
+  }
+  get clientHeight() {
+    const box = textBox(this);
+    return box === null ? globalThis.innerHeight || 0 : Math.round(box.clientHeight);
+  }
+  get offsetWidth() {
+    const box = textBox(this);
+    return box === null ? this.clientWidth : Math.round(box.width);
+  }
+  get offsetHeight() {
+    const box = textBox(this);
+    return box === null ? this.clientHeight : Math.round(box.height);
+  }
 
   // Where the element's box starts, in the box of the element it is placed against (CSSOM View 7.1): `offsetParent` is the
   // nearest ancestor that is positioned, else <body>, and null for an element that has no box (not in the document, or
@@ -1009,7 +1043,8 @@ export default class HTMLElement extends Element {
   hasAttributes() { return attributeNames(this).length > 0; }
 
   getBoundingClientRect() {
-    return domRect(0, 0, this.clientWidth, this.clientHeight);
+    const box = textBox(this);
+    return box === null ? domRect(0, 0, this.clientWidth, this.clientHeight) : domRect(0, 0, box.width, box.height);
   }
 
   // CSSOM View 7.1: the element's border boxes, a list with `item()`. There is one box here -- the bounding one -- and none for

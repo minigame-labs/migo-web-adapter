@@ -115,6 +115,8 @@ export class FontFace {
     }
     this.status = "unloaded";
     this._sets = new Set();
+    this._inLayout = false;   // text laid out in the family is laid out in this face
+    this._asked = false;      // text laid out in the family has asked for it
     this.loaded = new Promise((resolve, reject) => { this._resolve = resolve; this._reject = reject; });
     // A face nobody awaits is not an unhandled rejection; `face.loaded` still rejects for whoever does.
     this.loaded.catch(() => {});
@@ -130,6 +132,13 @@ export class FontFace {
   }
 
   load() {
+    this._inLayout = true;
+    return this._fetch();
+  }
+
+  // An @font-face rule's face is fetched as soon as the rule is read, so that a canvas's first text is drawn in it. A
+  // browser fetches it when text first needs it, and a page can tell by the size of that text: layoutFamilies().
+  _fetch() {
     if (this.status === "unloaded") {
       const urls = this._urls;
       this._start(async () => {
@@ -286,4 +295,25 @@ export class FontFaceSet extends EventTarget {
     const handler = this["on" + type];
     if (typeof handler === "function") try { handler.call(this, event); } catch (_) { /* a handler's error is its own */ }
   }
+}
+
+/// The families of a CSS list that an element's text is laid out in now. One whose @font-face rules' faces no text has
+/// used yet is left out, and its faces come into use after the task that asked, once they have loaded: the first
+/// measurement is in the fallback family, as in a browser, where that text is what starts the load. lime and the WebFont
+/// Loader wait for the width of a string to change, and with the face in use from the first there was nothing to wait for.
+export function layoutFamilies(list) {
+  const fonts = globalThis.document?.fonts;
+  if (!(fonts instanceof FontFaceSet) || fonts.size === 0) return list;
+  const families = list.match(/(?:"[^"]*"|'[^']*'|[^,])+/g) || [];
+  const used = families.filter((entry) => {
+    const name = familyName(entry).toLowerCase();
+    const faces = [...fonts].filter((face) => face._connected && face.family.toLowerCase() === name);
+    for (const face of faces) {
+      if (face._inLayout || face._asked) continue;
+      face._asked = true;
+      setTimeout(() => face.loaded.then(() => { face._inLayout = true; }, () => {}), 0);
+    }
+    return faces.length === 0 || faces.some((face) => face._inLayout && face.status === "loaded");
+  });
+  return used.length > 0 ? used.map((entry) => entry.trim()).join(", ") : "serif";
 }

@@ -37,6 +37,7 @@
 import { cascadedValue, cascadesAreVolatile, cascadeVersion, withCascadePass } from "./style-sheets.js";
 import { CSSStyleDeclaration, stylePriorityGeneration } from "./css-style.js";
 import { computedFont } from "./computed-font.js";
+import { layoutFamilies } from "./font-face.js";
 
 const NUMBER = String.raw`([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)`;
 const CSS_LENGTH = new RegExp(String.raw`^\s*${NUMBER}\s*(px|%|[sdl]?vw|[sdl]?vh|[sdl]?vmin|[sdl]?vmax|em|rem)?\s*$`, "i");
@@ -1202,6 +1203,109 @@ function layOutCanvas(canvas, innerWidth, innerHeight) {
   if (!chain || chain.length === 0) return { left: 0, top: 0, width: 0, height: 0, upright: true };
   return layOut(chain, view);
 }
+// ---- an element whose box is its text ---------------------------------------------------------------------------------
+
+const BLOCK_CONTAINERS = new Set(["inline", "inline-block", "block"]);
+
+// `text` broken into lines no wider than `available`, as a browser breaks it: at its spaces and after its hyphens. Gives
+// the widest line and how many there are.
+function linesOf(text, available, advance) {
+  let widest = 0;
+  let lines = 1;
+  let line = "";
+  for (const piece of text.match(/ ?(?:[^ -]+-*|-+)/g) || []) {
+    const longer = line + piece;
+    if (line !== "" && advance(longer) > available) {
+      widest = Math.max(widest, advance(line));
+      lines++;
+      line = piece.trimStart();
+    } else {
+      line = longer;
+    }
+  }
+  return { widest: Math.max(widest, advance(line)), lines };
+}
+
+/// The size of an element that holds nothing but text and whose box shrinks to it -- absolutely positioned, fixed,
+/// floated, inline-block, or inline -- as `{ width, height, clientWidth, clientHeight }` in px; null for any other element.
+///
+/// The adapter lays out no text, but such a box is as big as its text, and pages measure web fonts by one: lime (OpenFL,
+/// HaxeFlixel) and Google's WebFont Loader put a string in a span far off the page, read its offsetWidth in a fallback
+/// family, then poll until the width changes because the web font has come. With every element as wide as the window it
+/// never did: lime 8 waited out 3 s a font, and the games of an older lime, which waits without an end, never started.
+///
+/// The sizes are Chromium 155's: as wide as its text, but no wider than what its containing block (taken to be the
+/// window) has left beside its insets and margins, where the text breaks into lines; a box off the page's left side has
+/// that much more. The height is an inline box's font's ascent and descent, any other's lines times its line height.
+/// `measure(font, letterSpacing, text)` gives `{ width, height }`: the advance, and the font's ascent and descent.
+export function textBoxSize(element, measure) {
+  if (!element.isConnected) return null;
+  let text = "";
+  for (const child of element.childNodes) {
+    if (child.nodeType === 3) text += String(child.data ?? "");
+    else if (child.nodeType !== 8) return null;
+  }
+  const whiteSpace = keywordOf(element, "whiteSpace") || "normal";
+  if (whiteSpace !== "normal" && whiteSpace !== "nowrap") return null;
+  text = text.replace(/[\t\n\f\r ]+/g, " ").trim();
+  if (text === "") return null;
+  const display = keywordOf(element, "display");
+  if (!BLOCK_CONTAINERS.has(display)) return null;
+  const position = keywordOf(element, "position");
+  const float = keywordOf(element, "float");
+  const positioned = position === "absolute" || position === "fixed";
+  const inline = !positioned && float !== "left" && float !== "right" && display === "inline";
+  if (!positioned && !inline && float !== "left" && float !== "right" && display !== "inline-block") return null;
+  const transform = keywordOf(element, "textTransform");
+  if (transform === "uppercase") text = text.toUpperCase();
+  else if (transform === "lowercase") text = text.toLowerCase();
+
+  const font = computedFont(element);
+  const fontSize = parseFloat(font.fontSize) || 16;
+  const view = { width: +globalThis.innerWidth || 0, height: +globalThis.innerHeight || 0, rootFontSize: 16 };
+  const length = (key, basis = view.width) => lengthOf(valueOf(element, key), basis, view, fontSize);
+  const spacing = length("letterSpacing", null) ?? 0;
+  const shorthand = [font.fontStyle !== "normal" ? font.fontStyle : "", font.fontVariant === "small-caps" ? "small-caps" : "",
+    font.fontWeight !== "400" ? font.fontWeight : "", font.fontSize, layoutFamilies(font.fontFamily)].filter(Boolean).join(" ");
+  const whole = measure(shorthand, spacing, text);
+  if (!whole) return null;
+  const fontBox = whole.height > 0 ? Math.round(whole.height) : fontSize * 1.15;
+  const side = (key) => Math.max(0, length(key) ?? 0);
+  const border = { x: borderOf(element, "left", view, fontSize) + borderOf(element, "right", view, fontSize),
+    y: borderOf(element, "top", view, fontSize) + borderOf(element, "bottom", view, fontSize) };
+  const padding = { x: side("paddingLeft") + side("paddingRight"), y: side("paddingTop") + side("paddingBottom") };
+  if (inline) return { width: whole.width + padding.x + border.x, height: fontBox + padding.y + border.y, clientWidth: 0, clientHeight: 0 };
+
+  const edges = { x: padding.x + border.x, y: padding.y + border.y };
+  const borderBox = keywordOf(element, "boxSizing") === "border-box";
+  // A width or height property's content size.
+  const sized = (key, basis, edge) => { const v = length(key, basis); return v === null ? null : Math.max(0, borderBox ? v - edge : v); };
+  let width = sized("width", view.width, edges.x);
+  let lines = 1;
+  const left = positioned ? length("left") : null;
+  const right = positioned ? length("right") : null;
+  const start = left ?? (positioned && right === null && element.parentNode === globalThis.document?.body ? lengthOf(valueOf(element.parentNode, "marginLeft"), view.width, view, 16) ?? 0 : 0);
+  const available = view.width - start - (right ?? 0) - (length("marginLeft") ?? 0) - (length("marginRight") ?? 0) - edges.x;
+  const stretched = width === null && left !== null && right !== null;
+  if (stretched) width = Math.max(0, available);
+  const max = sized("maxWidth", view.width, edges.x);
+  const min = sized("minWidth", view.width, edges.x);
+  const clamped = (value) => Math.max(min ?? 0, Math.min(max ?? Infinity, value));
+  const limit = clamped(width ?? Math.max(0, available));
+  if (whiteSpace === "nowrap" || whole.width <= limit) {
+    width = clamped(width ?? whole.width);
+  } else {
+    const broken = linesOf(text, limit, (piece) => measure(shorthand, spacing, piece).width);
+    // A box that shrinks and whose text broke is as wide as there was room for, or as its longest word.
+    width = clamped(width ?? Math.max(limit, broken.widest));
+    lines = broken.lines;
+  }
+  const lineHeight = font.lineHeight === "normal" ? fontBox : parseFloat(font.lineHeight) || fontBox;
+  let height = sized("height", null, edges.y) ?? lines * lineHeight;
+  height = Math.max(sized("minHeight", null, edges.y) ?? 0, Math.min(sized("maxHeight", null, edges.y) ?? Infinity, height));
+  return { width: width + edges.x, height: height + edges.y, clientWidth: width + padding.x, clientHeight: height + padding.y };
+}
+
 
 // An element's layout box, as the observers (resize-observer.js, intersection-observer.js) measure it: a canvas's is its
 // CSS box -- `style.width` / `height` and its offsets as the composite places it, its own size when it has none -- which is
