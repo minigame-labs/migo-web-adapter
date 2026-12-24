@@ -94,3 +94,24 @@ test("a document made from text answers for itself", () => {
 });
 
 test("the screen", () => assert.deepEqual([screen.width, screen.colorDepth, screen.pixelDepth, screen instanceof EventTarget, screen.onchange], [720, 24, 24, true, null]));
+
+test("what a script cannot put in the window's members' place", () => {
+  // window-readonly-chromium.json: whether giving the window's member another value took (window-readonly-probe.js).
+  const members = JSON.parse(fs.readFileSync(new URL("./fixtures/window-readonly-chromium.json", import.meta.url), "utf8"));
+  const theirs = {}, own = {};
+  const give = new Function("name", "value", "globalThis[name] = value; return globalThis[name] === value;"); // a page's script: sloppy
+  for (const [name, member] of Object.entries(members)) {
+    if (member === null || member.replaced === undefined || !(name in globalThis)) continue;
+    theirs[name] = member.replaced;
+    const before = Object.getOwnPropertyDescriptor(globalThis, name);
+    own[name] = give(name, { mine: true });
+    Object.defineProperty(globalThis, name, before);
+  }
+  assert.ok(Object.keys(own).length > 25, `${Object.keys(own).length} asked about`);
+  assert.deepEqual(own, theirs);
+  assert.throws(() => { "use strict"; globalThis.navigator = {}; }, TypeError);
+  assert.equal(give("document", {}), false);
+  // Cordova's way: the page's navigator is still the browser's.
+  new Function(`function Mine() {} Mine.prototype = window.navigator; window.navigator = new Mine();`)();
+  assert.equal(typeof navigator.userAgent, "string");
+});

@@ -777,14 +777,15 @@ if (!globalThis.__migoWebAdapterInjected) {
     surface.createImageBitmap = wrapped;
   }
 
+  // Those a browser's window has with no way to set them, so that giving them something else does nothing: Cordova's script puts
+  // an object of its own, made from the navigator, in its place, and its `userAgent` is an illegal invocation.
+  const readOnly = new Set(["document", "navigator", "history", "localStorage", "sessionStorage", "crypto", "indexedDB", "customElements",
+    "speechSynthesis", "styleMedia", "frameElement", "closed", "isSecureContext", "crossOriginIsolated"]);
   for (const key of Object.keys(surface)) {
+    const value = surface[key];
     try {
-      Object.defineProperty(globalThis, key, {
-        value: surface[key],
-        writable: true,
-        enumerable: true,
-        configurable: true,
-      });
+      Object.defineProperty(globalThis, key, readOnly.has(key) ? { get: () => value, set: undefined, enumerable: true, configurable: true }
+        : { value, writable: true, enumerable: true, configurable: true });
     } catch {
       // some host-defined globals may be non-configurable; skip them.
     }
