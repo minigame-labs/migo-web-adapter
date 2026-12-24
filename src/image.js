@@ -14,40 +14,54 @@ import { HTMLImageElement, childNodeMembers, selectorMembers, setTabIndex, tabIn
 import { removeStyleAttribute, setStyleAttribute, styleAttribute, styleDeclaration } from "./css-style.js";
 import { blurElement, focusElement } from "./focus.js";
 import { declareHidden } from "./hidden-fields.js";
+import { hostHas, isJoined, joinInterface } from "./host-class.js";
 
 const packageSource = (url) => {
   const within = withinPackage(url);
   return within !== "" && kindOf(within) === "file" ? packagePath(within) : within;
 };
 
-function interceptBlobSources(image) {
-  const proto = Object.getPrototypeOf(image);
-  const descriptor = proto && Object.getOwnPropertyDescriptor(proto, "src");
-  if (!descriptor || typeof descriptor.set !== "function") return image;
-  let shown = null;
-  Object.defineProperty(image, "src", {
+// `src` as a page sets and reads it, over the runtime's: `host` is its descriptor. What was set reads back where the runtime
+// was given something else.
+const shownSources = new WeakMap();
+function pageSource(host) {
+  return {
     configurable: true,
     enumerable: false,
-    get() { return shown !== null ? shown : descriptor.get.call(this); },
-    set(value) {
+    get: function src() { return shownSources.get(this) ?? host.get.call(this); },
+    set: function src(value) {
       const url = String(value === undefined || value === null ? "" : value);
+      let given = value;
       if (url.startsWith("blob:")) {
-        shown = url;
-        const blob = resolveBlobURL(url);
         // A revoked or foreign blob URL loads nothing: the runtime is given a source it cannot open, and says so as an error.
-        descriptor.set.call(this, blob ? blobToDataURL(blob) : url);
+        const blob = resolveBlobURL(url);
+        given = blob ? blobToDataURL(blob) : url;
       } else if (packageSource(url) !== url) {
-        // The game's own origin (origin.js), a query, an escape: the runtime is given the package file it names, and `src`
-        // reads back as set. OpenFL names its images with one (`assets/images/48.png?47686`), and none of them loaded.
-        shown = url;
-        descriptor.set.call(this, packageSource(url));
-      } else {
-        shown = null;
-        descriptor.set.call(this, value);
+        // The game's own origin (origin.js), a query, an escape: the runtime is given the package file it names. OpenFL
+        // names its images with a query (`assets/images/48.png?47686`), and none of them loaded.
+        given = packageSource(url);
       }
+      if (given === value) shownSources.delete(this);
+      else shownSources.set(this, url);
+      host.set.call(this, given);
     },
-  });
-  return image;
+  };
+}
+
+// The runtime's images are HTMLImageElements (host-class.js), with the interface's own members on its prototype.
+const IMAGE_MEMBERS = ["width", "height", "naturalWidth", "naturalHeight", "decode"];
+function joinImage(image) {
+  if (isJoined(image)) return;
+  const host = Object.getPrototypeOf(image);
+  const source = Object.getOwnPropertyDescriptor(host, "src");
+  joinInterface(image, HTMLImageElement, IMAGE_MEMBERS);
+  if (!source || typeof source.set !== "function") return;
+  if (!isJoined(image)) {
+    Object.defineProperty(image, "src", pageSource(source));
+    return;
+  }
+  delete host.src;
+  Object.defineProperty(HTMLImageElement.prototype, "src", { ...pageSource(source), enumerable: true });
 }
 
 // What a browser's <img> has and the runtime's host image does not, defined only where missing: it is an element, with
@@ -57,7 +71,7 @@ function interceptBlobSources(image) {
 // properties; no other attribute is written to the host image, whose width and height are its own.
 function installElementMembers(image) {
   const define = (name, descriptor) => {
-    if (!(name in image)) Object.defineProperty(image, name, { configurable: true, ...descriptor });
+    if (!hostHas(image, name)) Object.defineProperty(image, name, { configurable: true, ...descriptor });
   };
   const attributes = new Map();
   define("nodeType", { value: 1, writable: true });
@@ -165,11 +179,18 @@ function installElementMembers(image) {
   return image;
 }
 
+/// Put the runtime's image class in its place before the page looks at the interface.
+export function joinHostImages() {
+  if (typeof migo.createImage === "function") joinImage(migo.createImage());
+}
+
 export default function Image(width, height) {
   if (typeof migo.createImage !== "function") {
     throw new Error("[migo-web-adapter] migo.createImage is not available");
   }
-  const image = installElementMembers(interceptBlobSources(migo.createImage(width, height)));
+  const image = migo.createImage(width, height);
+  joinImage(image);
+  installElementMembers(image);
   hostImages.add(image);
   return image;
 }

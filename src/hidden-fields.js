@@ -8,13 +8,15 @@
 // A member made here is non-enumerable; a field that is made later by assignment (`parentNode` when it is appended, `id`
 // when the page names it, the lazily made `dataset`) is declared first, so the assignment keeps it hidden.
 
+import { hostHas } from "./host-class.js";
+
 // `object[key] = value`, non-enumerable.
 export function setHidden(object, key, value) {
   Object.defineProperty(object, key, { value, writable: true, configurable: true, enumerable: false });
 }
 
 // Each of `fields` (name -> initial value) that `object` does not have yet declared on it, non-enumerable. One it has --
-// its own, or through its prototype -- is left as it is.
+// its own, or from the runtime's class -- is left as it is.
 export function declareHidden(object, fields) {
-  for (const [key, value] of Object.entries(fields)) if (!(key in object)) setHidden(object, key, value);
+  for (const [key, value] of Object.entries(fields)) if (!hostHas(object, key)) setHidden(object, key, value);
 }

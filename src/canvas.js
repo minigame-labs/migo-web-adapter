@@ -9,7 +9,7 @@ import { requestFullscreen } from "./fullscreen.js";
 import { installPointerCapture } from "./pointer.js";
 import { ClassList } from "./class-list.js";
 import { removeStyleAttribute, setStyleAttribute, styleAttribute, styleDeclaration } from "./css-style.js";
-import { childNodeMembers, clientRects, insertAdjacentMembers, parentNodeAccessors, parentNodeMembers, selectorMembers, setTabIndex, tabIndexOf, treeAccessors } from "./element.js";
+import { HTMLCanvasElement, childNodeMembers, clientRects, insertAdjacentMembers, parentNodeAccessors, parentNodeMembers, selectorMembers, setTabIndex, tabIndexOf, treeAccessors } from "./element.js";
 import { pointerLockMembers } from "./pointer-lock.js";
 import { boxOf, sizedByCss } from "./layout.js";
 import { blurElement, focusElement } from "./focus.js";
@@ -20,6 +20,7 @@ import { compileHandler, isElementHandlerName } from "./element-event-handlers.j
 import { cascadedValue, styleSheetsChanged } from "./style-sheets.js";
 import { installPageWebGLDefaults } from "./webgl-defaults.js";
 import { declareHidden } from "./hidden-fields.js";
+import { hostHas, isJoined, joinInterface } from "./host-class.js";
 import { canvasBlob } from "./canvas-blob.js";
 
 export default function Canvas() {
@@ -27,6 +28,7 @@ export default function Canvas() {
     throw new Error("[migo-web-adapter] migo.createCanvas is not available");
   }
   const c = migo.createCanvas();
+  joinCanvas(c);
   // A canvas element is 300 x 150 until the page sizes it (HTML). The runtime makes every canvas after the screen at
   // the screen's size, the mini-game platform's default; the screen itself -- the first, made by index.js before
   // there is a screen -- keeps the size the runtime gave it, which follows the surface until the page sizes it.
@@ -36,8 +38,7 @@ export default function Canvas() {
   }
   // A canvas is an EventTarget a page adds listeners to (touch, pointer, keyboard input) and dispatches events at.
   installEventTarget(c);
-  // Its WebGL contexts are a page's: antialiased unless the page says otherwise (webgl-defaults.js).
-  installPageWebGLDefaults(c);
+  if (!isJoined(c)) installPageWebGLDefaults(c);
   // Pointer capture is bookkeeping here (every event goes to the one canvas) but engines call it.
   installPointerCapture(c);
   installElementMembers(c);
@@ -166,16 +167,44 @@ function installEventTarget(c) {
     const document = globalThis.document;
     return this === theScreen() && document ? document.body || null : null;
   });
-  define("_runHandler", function _runHandler(event) { runEventHandler(this, event); });
+  // An `on<type>` of a joined canvas is every element's: a listener (element-event-handlers.js).
+  if (!isJoined(c)) define("_runHandler", function _runHandler(event) { runEventHandler(this, event); });
   define("requestFullscreen", requestFullscreen);
   if (kept) {
     for (const type of Object.keys(kept)) for (const listener of kept[type]) c.addEventListener(type, listener);
   }
 }
 
+// toBlob(callback, type, quality) (HTML): the pixels as they are now, encoded as toDataURL's are, handed to the callback as
+// a Blob in a task of its own -- null for a canvas with no pixels. An encoding that throws throws here, and the callback is
+// never called. Babylon.js's DumpTools encodes through it the textures a glTF export writes as images: without it an
+// export with a texture of raw pixels threw.
+function toBlob(callback, type, quality) {
+  if (arguments.length < 1) {
+    throw new TypeError("Failed to execute 'toBlob' on 'HTMLCanvasElement': 1 argument required, but only 0 present.");
+  }
+  if (typeof callback !== "function") {
+    throw new TypeError("Failed to execute 'toBlob' on 'HTMLCanvasElement': parameter 1 is not of type 'BlobCallback'.");
+  }
+  const blob = canvasBlob(this, type === undefined ? "image/png" : String(type), quality);
+  setTimeout(() => callback(blob), 0);
+}
+
+// The runtime's canvases are HTMLCanvasElements (host-class.js), with the interface's own members on its prototype.
+function joinCanvas(c) {
+  if (isJoined(c)) return;
+  joinInterface(c, HTMLCanvasElement, ["width", "height", "getContext", "toDataURL"], ["style"]);
+  if (!isJoined(c)) return;
+  // A page's WebGL contexts are antialiased unless it says otherwise (webgl-defaults.js).
+  installPageWebGLDefaults(HTMLCanvasElement.prototype);
+  for (const [name, value] of [["getContext", HTMLCanvasElement.prototype.getContext], ["toBlob", toBlob]]) {
+    Object.defineProperty(HTMLCanvasElement.prototype, name, { value, writable: true, configurable: true, enumerable: true });
+  }
+}
+
 function installElementMembers(c) {
   const define = (name, descriptor) => {
-    if (!(name in c)) Object.defineProperty(c, name, { configurable: true, ...descriptor });
+    if (!hostHas(c, name)) Object.defineProperty(c, name, { configurable: true, ...descriptor });
   };
   define("nodeType", { value: 1, writable: true });
   // What `Object.prototype.toString` calls it: Two.js takes a canvas as a texture's image only when it is an
@@ -216,23 +245,7 @@ function installElementMembers(c) {
   define("className", { value: "", writable: true });
   define("classList", { get() { return this._classList || (this._classList = new ClassList(this)); } });
   define("contains", { value(other) { return other === this; }, writable: true });
-  // toBlob(callback, type, quality) (HTML): the pixels as they are now, encoded as toDataURL's are, handed to the callback
-  // as a Blob in a task of its own -- null for a canvas with no pixels. An encoding that throws throws here, and the
-  // callback is never called. Babylon.js's DumpTools encodes through it the textures a glTF export writes as images:
-  // without it an export with a texture of raw pixels threw.
-  define("toBlob", {
-    value: function toBlob(callback, type, quality) {
-      if (arguments.length < 1) {
-        throw new TypeError("Failed to execute 'toBlob' on 'HTMLCanvasElement': 1 argument required, but only 0 present.");
-      }
-      if (typeof callback !== "function") {
-        throw new TypeError("Failed to execute 'toBlob' on 'HTMLCanvasElement': parameter 1 is not of type 'BlobCallback'.");
-      }
-      const blob = canvasBlob(this, type === undefined ? "image/png" : String(type), quality);
-      setTimeout(() => callback(blob), 0);
-    },
-    writable: true,
-  });
+  define("toBlob", { value: toBlob, writable: true });
   for (const [name, value] of Object.entries({ ...insertAdjacentMembers, ...parentNodeMembers, ...childNodeMembers, ...selectorMembers, ...pointerLockMembers() })) {
     define(name, { value, writable: true });
   }

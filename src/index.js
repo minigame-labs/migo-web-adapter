@@ -38,7 +38,7 @@ import { GamepadEvent, connectGamepadEvents } from "./gamepad.js";
 import { PromiseRejectionEvent, connectUnhandledRejections } from "./promise-rejection.js";
 import { reportException } from "./report.js";
 import { connectUncaughtErrors } from "./uncaught-errors.js";
-import Image from "./image.js";
+import Image, { joinHostImages } from "./image.js";
 import Canvas from "./canvas.js";
 import Audio from "./audio.js";
 import { Storage, localStorage, sessionStorage } from "./local-storage.js";
@@ -104,6 +104,7 @@ if (!globalThis.__migoWebAdapterInjected) {
   const canvas = new Canvas();
   canvas.id = "GameCanvas";
   setScreen(canvas);
+  joinHostImages();
   // Published as `window.canvas` for the engines that look for it there -- and it is the page's to name or replace, as a
   // browser's is: an element with id "canvas" is the bare identifier `canvas` (HTML, named access on the Window object), so a
   // page that writes `canvas.width` over its `<canvas id="canvas">` means that element, not the screen. The Khronos suite's
