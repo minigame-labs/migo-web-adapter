@@ -21,6 +21,7 @@ import { installNodeMembers, treeParent } from "./node-members.js";
 import { installReflectedAttributes } from "./reflect.js";
 import { requestFullscreen } from "./fullscreen.js";
 import { theScreen } from "./screen.js";
+import { holdDocument, whenParsed } from "./document-load.js";
 import { reportException } from "./report.js";
 import { readScript } from "./worker.js";
 import { datasetOf } from "./dataset.js";
@@ -164,6 +165,7 @@ function maybeLoadScript(node) {
   const kind = scriptKind(node);
   if (kind === null) return;
   node._migoLoaded = true;
+  const ran = holdDocument();
   Promise.resolve().then(() => {
     const src = withinPackage(String(node.src));
     // A script the page made -- `URL.createObjectURL` of its source, or a data: URL -- is read as a Worker's is, and runs
@@ -190,13 +192,15 @@ function maybeLoadScript(node) {
     } catch (e) {
       console.warn("[migo-web-adapter] the script " + src + " could not be loaded:", e);
       fireScriptEvent(node, "error", e);
+      ran();
       return;
     }
     enterPageScope();
     if (kind === "module") {
       // A module script (`type="module"`, how a Vite build loads its game): the runtime's module loader evaluates it --
       // its imports, import.meta, top-level await -- relative to the package root, where the entry this adapter runs in
-      // is. As HTML has it, `load` fires once the module ran, whether or not it threw, and what it threw is reported.
+      // is. As HTML has it, `load` fires once the module ran (`runModule`), whether or not it threw, and what it threw is
+      // reported.
       // A specifier the bundler cannot read: given `"./" + path` itself, esbuild bundles every file under src/ as the
       // modules that could match, and the import looks there instead of asking the runtime.
       //
@@ -210,13 +214,7 @@ function maybeLoadScript(node) {
       // one without them -- v0.9.22 and before -- the package path is the name it can load.
       let specifier = typeof evaluateScript === "function" ? BASE_URI + path : "./" + path;
       if (made) specifier = provideModule(src, code);
-      import(specifier).then(
-        () => fireScriptEvent(node, "load"),
-        (e) => {
-          reportException(e);
-          fireScriptEvent(node, "load");
-        },
-      );
+      runModule(specifier, ran, () => fireScriptEvent(node, "load"));
       return;
     }
     // While it runs, `document.currentScript` is this element (HTML: the classic script being executed; null for a
@@ -233,7 +231,41 @@ function maybeLoadScript(node) {
       if (doc) doc.currentScript = previous == null ? null : previous;
     }
     fireScriptEvent(node, "load");
+    ran();
   });
+}
+
+// Runs a module once the page's elements are there, reports what it throws, and then calls `loaded` and `ran`. A module has
+// run when its code and its imports' have, as far as their first top-level `await`, as HTML has it, and not when what they
+// await has come: a module may well await `load`, which waits for the module. `import()` answers only once all of it is done,
+// so the module is imported by one of the adapter's that first imports another, which says it runs: the loader has every file
+// by then and evaluates them in one go. A runtime that takes no modules from the page (v0.9.22 and before) cannot tell; the
+// document does not wait for the module there.
+const MODULE_RUNS = Symbol.for("migo.webAdapter.moduleRuns");
+const beginning = new Map();
+let modulesRun = 0;
+function runModule(specifier, ran, loaded = () => {}) {
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    loaded();
+    ran();
+  };
+  let entry = specifier;
+  if (typeof provideModule === "function") {
+    if (!(MODULE_RUNS in globalThis)) {
+      Object.defineProperty(globalThis, MODULE_RUNS, { value: (id) => { beginning.get(id)?.(); beginning.delete(id); } });
+    }
+    const id = ++modulesRun;
+    // In a task after it: what the module threw is reported first.
+    beginning.set(id, () => setTimeout(finish, 0));
+    const begins = provideModule(`https://game/#module-begins-${id}`, `globalThis[Symbol.for("migo.webAdapter.moduleRuns")](${id});`);
+    entry = provideModule(`https://game/#module-entry-${id}`, `import ${JSON.stringify(begins)};\nimport ${JSON.stringify(specifier)};`);
+  } else {
+    ran();
+  }
+  whenParsed(() => import(entry).catch(reportException).then(finish));
 }
 
 // A classic script in the global scope. HTML runs each one as a Script, so a top-level let, const or class of one is a
@@ -262,7 +294,7 @@ function runInlineModule(code) {
   }
   const url = provideModule(`${documentBaseURI()}#module-script-${++inlineModules}`, code);
   enterPageScope();
-  import(url).catch(reportException);
+  runModule(url, holdDocument());
 }
 
 /// An inline script. A classic one runs now in the global scope with `document.currentScript` the element, as the parser

@@ -4,6 +4,7 @@
 // `src` still reads back as the blob URL so the code that revokes it (Phaser does, after `load`) finds it.
 
 import { resolveBlobURL, blobToDataURL } from "./blob-url.js";
+import { noteImage } from "./document-load.js";
 import { withinPackage } from "./origin.js";
 import { kindOf, packagePath } from "./resource.js";
 import { hostImages } from "./image-registry.js";
@@ -236,6 +237,7 @@ export default function Image(width, height) {
   events.get(Object.getPrototypeOf(image))?.(image);
   installElementMembers(image);
   hostImages.add(image);
+  noteImage(image);
   return image;
 }
 

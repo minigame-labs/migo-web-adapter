@@ -10,6 +10,7 @@
 //
 // One-shot: idempotent on re-entry.
 
+import { walkDocument } from "./document-load.js";
 import * as bom from "./bom.js";
 import { getComputedStyle } from "./computed-style.js";
 import navigator from "./navigator.js";
@@ -791,40 +792,40 @@ if (!globalThis.__migoWebAdapterInjected) {
   globalThis.addEventListener("resize", requestResizeCheck);
   globalThis.addEventListener("resize", requestIntersectionCheck);
 
-  // 7. DOM lifecycle events. Browser-targeted engines commonly boot from
-  //    `window.addEventListener('load', ...)` or `DOMContentLoaded` (e.g.
-  //    Phaser's game entry is `window.addEventListener('load', () => new
-  //    Phaser.Game(cfg))`). A real browser fires these AFTER a `<script defer>`
-  //    game has run and registered its listeners. The adapter+game prelude runs
-  //    in one synchronous turn, so defer to a macrotask — by then the game's
-  //    top-level code has registered its listeners. readyState walks
-  //    "loading" → "interactive" (DOMContentLoaded) → "complete" (load),
-  //    matching the sequence a deferred script observes on the web. Fires once
-  //    (the whole block is guarded by `__migoWebAdapterInjected`).
+  // 7. The document's life: the readyState walk "loading" -> "interactive" -> "complete", DOMContentLoaded and `load`, each
+  //    when what it waits for is there (document-load.js). Browser engines boot from them: Phaser's game entry is
+  //    `window.addEventListener('load', () => new Phaser.Game(cfg))`. The adapter and the page's first script run in one
+  //    turn, so the walk begins in the next task (step 8). Once: the whole block is guarded by `__migoWebAdapterInjected`.
   const _setReadyState = (state) => {
     document.readyState = state;
     const ev = { type: "readystatechange", target: document, currentTarget: document };
     document.dispatchEvent(ev);
   };
   // Each step is a moment of `performance.timing` (navigation-timing.js).
-  const _fireDomLifecycle = () => {
-    // The document is ready from here: canvases engines create now (Phaser boots on DOMContentLoaded) are
-    // display candidates; the ones made while the script loaded were feature probes (document.js).
-    document._domReady = true;
-    noteDocumentMoment("domInteractive");
-    _setReadyState("interactive");
-    const domReady = { type: "DOMContentLoaded", target: document, currentTarget: document };
-    noteDocumentMoment("domContentLoadedEventStart");
-    document.dispatchEvent(domReady);
-    _winTarget.dispatchEvent(domReady); // some libs listen for it on window
-    noteDocumentMoment("domContentLoadedEventEnd");
-    noteDocumentMoment("domComplete");
-    _setReadyState("complete");
-    const load = { type: "load", target: globalThis, currentTarget: globalThis };
-    noteDocumentMoment("loadEventStart");
-    _winTarget.dispatchEvent(load);     // window 'load' listeners
-    document.dispatchEvent(load);        // and document, for engines that listen there
-    noteDocumentMoment("loadEventEnd");
+  const _documentSteps = {
+    interactive() {
+      // The document is ready from here: canvases engines create now (Phaser boots on DOMContentLoaded, a module makes its
+      // renderer as it runs) are display candidates; the ones made while the script loaded were feature probes (document.js).
+      document._domReady = true;
+      noteDocumentMoment("domInteractive");
+      _setReadyState("interactive");
+    },
+    content() {
+      const domReady = { type: "DOMContentLoaded", target: document, currentTarget: document };
+      noteDocumentMoment("domContentLoadedEventStart");
+      document.dispatchEvent(domReady);
+      _winTarget.dispatchEvent(domReady); // some libs listen for it on window
+      noteDocumentMoment("domContentLoadedEventEnd");
+    },
+    complete() {
+      noteDocumentMoment("domComplete");
+      _setReadyState("complete");
+      const load = { type: "load", target: globalThis, currentTarget: globalThis };
+      noteDocumentMoment("loadEventStart");
+      _winTarget.dispatchEvent(load);     // window 'load' listeners
+      document.dispatchEvent(load);        // and document, for engines that listen there
+      noteDocumentMoment("loadEventEnd");
+    },
   };
   // 7b. The members of every interface the global scope holds, enumerable as WebIDL has them (interfaces.js).
   exposeInterfaces(globalThis, ["CSSStyleDeclaration"]);
@@ -833,11 +834,7 @@ if (!globalThis.__migoWebAdapterInjected) {
   //    nothing the game defines from here on.
   settlePlatformNames();
 
-  // Defer past the current synchronous turn. Prefer a macrotask (matches the
-  // browser, where load is a task, not a microtask); fall back if unavailable.
-  if (typeof setTimeout === "function") setTimeout(_fireDomLifecycle, 0);
-  else if (typeof queueMicrotask === "function") queueMicrotask(_fireDomLifecycle);
-  else Promise.resolve().then(_fireDomLifecycle);
+  walkDocument(_documentSteps);
 }
 
 export default globalThis;
