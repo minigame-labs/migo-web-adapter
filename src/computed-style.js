@@ -14,10 +14,12 @@ const DEFAULTS = {
   paddingTop: "0px", paddingRight: "0px", paddingBottom: "0px", paddingLeft: "0px",
   borderTopWidth: "0px", borderRightWidth: "0px", borderBottomWidth: "0px", borderLeftWidth: "0px",
   marginTop: "0px", marginRight: "0px", marginBottom: "0px", marginLeft: "0px",
+  webkitBoxOrient: "horizontal", webkitFontSmoothing: "auto", webkitLineClamp: "none", webkitTapHighlightColor: "rgba(0, 0, 0, 0.18)",
+  webkitTextSecurity: "none", webkitTextStrokeWidth: "0px", webkitUserDrag: "auto", webkitUserModify: "read-only",
 };
 
-const camel = (name) => String(name).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
-const kebab = (name) => String(name).replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
+const camel = (name) => String(name).replace(/^-(?=(?:webkit|moz|ms)-)/, "").replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+const kebab = (name) => String(name).replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()).replace(/^(?=(?:webkit|moz|ms)-)/, "-");
 
 export function getComputedStyle(element) {
   const values = { ...DEFAULTS };
@@ -31,10 +33,14 @@ export function getComputedStyle(element) {
   // Width and height are the layout's, not the declaration's: `100%` or `100vw` computes to the px it fills.
   values.width = `${(element && element.clientWidth) || 0}px`;
   values.height = `${(element && element.clientHeight) || 0}px`;
+  // The names it answers for are its indexed properties (CSSOM 6.6.1). A page finds the browser's prefix in them,
+  // `[].slice.call(getComputedStyle(root)).join("").match(/-(moz|webkit|ms)-/)[1]`: OpenFL's DOM renderer threw on the null.
+  const names = Object.keys(values).map(kebab);
   const declaration = {
+    ...names,
     ...values,
-    get length() { return Object.keys(values).length; },
-    item(index) { const key = Object.keys(values)[index]; return key === undefined ? "" : kebab(key); },
+    get length() { return names.length; },
+    item(index) { return names[index] ?? ""; },
     getPropertyValue(name) { const value = values[camel(name)]; return value === undefined ? "" : value; },
     getPropertyPriority() { return ""; },
   };

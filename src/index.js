@@ -44,6 +44,7 @@ import Audio from "./audio.js";
 import { Storage, localStorage, sessionStorage } from "./local-storage.js";
 import { windowEventHandlers } from "./event-handlers.js";
 import { installNamedProperties } from "./named-properties.js";
+import "./frames.js";
 import { installPointerLock } from "./pointer-lock.js";
 import { HTMLCollection } from "./html-collection.js";
 import { NodeList } from "./node-list.js";

@@ -10,7 +10,7 @@
 // 2.6.1 has it -- and the members of its own. A tag with no interface is an HTMLUnknownElement; a name with a hyphen, a custom
 // element's, is an HTMLElement.
 
-import HTMLElement from "./element.js";
+import HTMLElement, { frameHooks } from "./element.js";
 import DOMException from "./dom-exception.js";
 import { DOMTokenList } from "./class-list.js";
 import { Event } from "./events.js";
@@ -428,8 +428,8 @@ defineElement({
   members: { start() {}, stop() {} },
 });
 
-// <iframe>: it embeds a document, and a mini-game has no document to put in one. Its `src` is read as written; nothing loads,
-// so there is no window or document inside it.
+// <iframe>: with nothing to load it has a window and a blank document of the page's origin (frames.js). Its `src` is read as
+// written; nothing loads, so there is no window or document inside one that names a page.
 defineElement({
   name: "HTMLIFrameElement",
   tags: ["iframe"],
@@ -446,8 +446,8 @@ defineElement({
     credentialless: reflect.boolean("credentialless"), allowPaymentRequest: reflect.boolean("allowpaymentrequest"),
   },
   members: {
-    get contentDocument() { return null; },
-    get contentWindow() { return null; },
+    get contentDocument() { return frameHooks.contentWindow(this)?.document ?? null; },
+    get contentWindow() { return frameHooks.contentWindow(this); },
     getSVGDocument() { return null; },
     get featurePolicy() { return { allowedFeatures: () => [], allowsFeature: () => false, features: () => [], getAllowlistForFeature: () => [] }; },
   },

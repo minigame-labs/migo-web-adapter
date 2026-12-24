@@ -58,13 +58,15 @@ function maybeSetBase(node) {
   if (!node || node.tagName !== "BASE" || (baseElement && baseElement !== node)) return;
   const href = typeof node.getAttribute === "function" ? node.getAttribute("href") : null;
   if (href == null) return;
+  // One in a frame's document is that document's.
+  if (node.ownerDocument && node.ownerDocument !== globalThis.document) return;
   baseElement = node;
   setDocumentBase(String(href));
 }
 
 // The package file a script's or a style sheet's URL names: its path without the query and the fragment, each escape the
 // character it stands for (`Celeste%20Classic.js` is the file "Celeste Classic.js"), as `packagePath` reads an image's.
-function packageFile(src) {
+export function packageFile(src) {
   const path = src.replace(/^\.?\//, "").split("#")[0].split("?")[0];
   try { return decodeURIComponent(path); } catch { return path; }
 }
@@ -95,6 +97,10 @@ function maybeLoadStyleSheet(node) {
   Promise.resolve().then(() => fireScriptEvent(node, failure ? "error" : "load", failure));
 }
 
+// What frames.js does for this module, which it is made on: the window of an <iframe>, what inserting one does, and the root
+// elements of the documents that are in one.
+export const frameHooks = { contentWindow: () => null, inserted() {}, roots: new WeakSet() };
+
 /// What an inserted node brings into the tree: its scripts run, a <base> sets the base URL, style sheets are read.
 ///
 /// HTML prepares every script element that becomes connected, in tree order: the inserted one and the scripts inside
@@ -108,6 +114,7 @@ function inserted(node) {
   maybeSetBase(node);
   const visit = (n, depth) => {
     maybeLoadStyleSheet(n);
+    if (n && n.tagName === "IFRAME" && n.isConnected) frameHooks.inserted(n);
     if (n !== node) prepareScript(n);
     if (depth < 64 && n && n.childNodes) for (const child of n.childNodes) if (child && child.nodeType !== 3) visit(child, depth + 1);
   };
@@ -119,7 +126,7 @@ function inserted(node) {
 
 // HTML's "prepare the script element" for one this adapter runs: connected and not started, it loads its file, or runs
 // its inline code: a classic script's now, a module's in a later step, as a browser has it.
-function prepareScript(node) {
+export function prepareScript(node) {
   if (!node || node.tagName !== "SCRIPT" || node._migoLoaded || !node.isConnected) return;
   if (node.src) {
     maybeLoadScript(node);
@@ -363,7 +370,7 @@ export class Node extends EventTarget {
     const doc = globalThis.document;
     if (!doc) return false;
     for (let node = this; node; node = node.parentNode) {
-      if (node === doc || node === doc.documentElement || node === doc.body || node === doc.head) return true;
+      if (node === doc || node === doc.documentElement || node === doc.body || node === doc.head || frameHooks.roots.has(node)) return true;
     }
     return false;
   }
