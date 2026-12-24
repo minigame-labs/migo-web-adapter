@@ -17,6 +17,7 @@ import DOMException from "./dom-exception.js";
 import { hostImages } from "./image-registry.js";
 import { pointerLockMembers } from "./pointer-lock.js";
 import { htmlCollection } from "./html-collection.js";
+import { readsStyleSheets } from "./cssom.js";
 import { BASE_URI, documentBaseURI, resolveAddress, setDocumentBase, withinPackage } from "./origin.js";
 import { parseHtmlFragment, serializeChildren, serializeNode } from "./html-fragment.js";
 import { installNodeMembers, rootOfTree, treeParent } from "./node-members.js";
@@ -83,6 +84,21 @@ export function packageFile(src) {
   try { return decodeURIComponent(path); } catch { return path; }
 }
 
+// A style sheet's text, from the package's file its address names.
+function styleSheetFile(href) {
+  const src = withinPackage(href);
+  if (/^(https?:)?\/\//i.test(src) || /^data:/i.test(src)) throw new Error("non-local style sheet blocked");
+  const path = packageFile(src);
+  const fs = typeof migo !== "undefined" && migo.getFileSystemManager && migo.getFileSystemManager();
+  if (!fs || typeof fs.readFileSync !== "function") throw new Error("no filesystem manager to read a local style sheet");
+  return String(fs.readFileSync(path, "utf8"));
+}
+// One an @import names, against the address of the sheet it is in, or the document's.
+readsStyleSheets((address, base) => {
+  const { href } = new URL(address, base ?? documentBaseURI());
+  return { href, text: styleSheetFile(href) };
+});
+
 // A style sheet <link> entering the document: its file read from the package now, so the rules apply before the
 // scripts after it run -- in the page it came from, a style sheet in the markup holds back the scripts that follow it --
 // and `load` (or `error`, for a file that cannot be had) fired after, as a browser fires it. style-sheets.js cascades
@@ -94,12 +110,7 @@ function maybeLoadStyleSheet(node) {
   node._styleSheetHref = href;
   let failure = null;
   try {
-    const src = withinPackage(String(href));
-    if (/^(https?:)?\/\//i.test(src) || /^data:/i.test(src)) throw new Error("non-local style sheet blocked");
-    const path = packageFile(src);
-    const fs = typeof migo !== "undefined" && migo.getFileSystemManager && migo.getFileSystemManager();
-    if (!fs || typeof fs.readFileSync !== "function") throw new Error("no filesystem manager to read a local style sheet");
-    node._styleSheetText = String(fs.readFileSync(path, "utf8"));
+    node._styleSheetText = styleSheetFile(String(href));
   } catch (e) {
     console.warn("[migo-web-adapter] the style sheet " + href + " could not be loaded:", e);
     node._styleSheetText = null;

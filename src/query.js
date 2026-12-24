@@ -649,6 +649,20 @@ export function isVolatile(chain) {
       (pseudo.list && pseudo.list.some(isVolatile))) || (!!compound.slotted && compound.slotted.some(isVolatile))));
 }
 
+/// The key of the elements a parsed chain can select, by its last compound -- `#id`, `.class`, a tag, or `*` where it names
+/// none of them or a pseudo-element, whose compound is of another element -- and `keysOf` an element, every key a chain that
+/// selects it can have. A style sheet asks of an element only the rules under its keys.
+export function keyOfChain(chain) {
+  const { compound } = chain[chain.length - 1];
+  if (compound === ANCHOR || compound.pseudoElement !== null) return "*";
+  if (compound.ids.length > 0) return `#${compound.ids[0]}`;
+  if (compound.classes.length > 0) return `.${compound.classes[0]}`;
+  return compound.tag ?? "*";
+}
+export function keysOf(element) {
+  return ["*", asciiLower(localName(element)), `#${idOf(element)}`, ...classesOf(element).map((name) => `.${name}`)];
+}
+
 /// A parsed chain's specificity as one comparable number: its ids, then its classes, attributes and pseudo-classes, then
 /// its types and pseudo-elements (Selectors 4, section 17), each counted in base 1000. `:is()`, `:not()` and `:has()`
 /// count as their most specific argument, `:where()` as nothing, `:nth-child(An+B of S)` as a pseudo-class and S's.
