@@ -568,6 +568,6 @@ export function fontFacesNow() {
     cssFaces.set(rule, { key: keyOfRule(rule), face });
     if (!face) continue;
     fonts._addConnected(face);
-    face.load().catch(() => { /* status "error" and loadingerror say it */ });
+    face._fetch().catch(() => { /* status "error" and loadingerror say it */ });
   }
 }
