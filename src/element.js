@@ -6,7 +6,7 @@
 import Audio from "./audio.js";
 import { domRect, domRectList } from "./dom-rect.js";
 import { renderedText, setInnerText } from "./inner-text.js";
-import { textBoxSize } from "./layout.js";
+import { givenBox, textBoxSize } from "./layout.js";
 import { CSSStyleDeclaration, removeStyleAttribute, setStyleAttribute, styleAttribute } from "./css-style.js";
 import { pointerCaptureMethods } from "./pointer.js";
 import { ClassList } from "./class-list.js";
@@ -887,7 +887,18 @@ function measureText(font, letterSpacing, text) {
   return { width: metrics.width || 0, height: (metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent) || 0 };
 }
 
-const textBox = (element) => textBoxSize(element, measureText);
+function boxOf(element) {
+  const text = textBoxSize(element, measureText);
+  if (text !== null) return { left: 0, top: 0, ...text };
+  const given = givenBox(element);
+  const width = globalThis.innerWidth || 0;
+  const height = globalThis.innerHeight || 0;
+  return {
+    left: given?.left ?? 0, top: given?.top ?? 0,
+    width: given?.width ?? width, height: given?.height ?? height,
+    clientWidth: given?.clientWidth ?? width, clientHeight: given?.clientHeight ?? height,
+  };
+}
 
 export default class HTMLElement extends Element {
   constructor(tagName = "") {
@@ -919,24 +930,12 @@ export default class HTMLElement extends Element {
     if (this.tagName === "SCRIPT" && this._migoLoaded) copy._migoLoaded = true;
   }
 
-  // A box that is its text is its text's size (layout.js's textBoxSize): what a page measures a web font by. Any other
-  // element is the window's.
-  get clientWidth() {
-    const box = textBox(this);
-    return box === null ? globalThis.innerWidth || 0 : Math.round(box.clientWidth);
-  }
-  get clientHeight() {
-    const box = textBox(this);
-    return box === null ? globalThis.innerHeight || 0 : Math.round(box.clientHeight);
-  }
-  get offsetWidth() {
-    const box = textBox(this);
-    return box === null ? this.clientWidth : Math.round(box.width);
-  }
-  get offsetHeight() {
-    const box = textBox(this);
-    return box === null ? this.clientHeight : Math.round(box.height);
-  }
+  // The size its style gives it, or its text's when it is as big as its text, which is what a page measures a web font by
+  // (layout.js's givenBox and textBoxSize); a size neither gives is the window's.
+  get clientWidth() { return Math.round(boxOf(this).clientWidth); }
+  get clientHeight() { return Math.round(boxOf(this).clientHeight); }
+  get offsetWidth() { return Math.round(boxOf(this).width); }
+  get offsetHeight() { return Math.round(boxOf(this).height); }
 
   // Where the element's box starts, in the box of the element it is placed against (CSSOM View 7.1): `offsetParent` is the
   // nearest ancestor that is positioned, else <body>, and null for an element that has no box (not in the document, or
@@ -1043,8 +1042,8 @@ export default class HTMLElement extends Element {
   hasAttributes() { return attributeNames(this).length > 0; }
 
   getBoundingClientRect() {
-    const box = textBox(this);
-    return box === null ? domRect(0, 0, this.clientWidth, this.clientHeight) : domRect(0, 0, box.width, box.height);
+    const { left, top, width, height } = boxOf(this);
+    return domRect(left, top, width, height);
   }
 
   // CSSOM View 7.1: the element's border boxes, a list with `item()`. There is one box here -- the bounding one -- and none for
