@@ -240,6 +240,9 @@ assert.deepEqual(layers, [
 // they are presented over the screen -- placed in the window, whatever box the screen had -- and the screen holds the
 // page's background, painted when it changes and not drawn into each frame.
 document.body.removeChild(scene);
+// A screen the page asked for and keeps is not painted into (display-page-buffer.test.mjs): from here on this one is the
+// screen of a page that made its canvases while its scripts loaded, which has none of it.
+document._screenHanded = false;
 frame();
 assert.deepEqual(backdrops.at(-1), [], "the screen out of the document has nothing beneath it: it holds the background");
 assert.deepEqual(layers, [

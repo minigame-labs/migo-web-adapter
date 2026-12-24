@@ -3,6 +3,7 @@ import { updateIntersectionObservations, setIntersectionRenderingUpdate } from "
 import { reportException } from "./report.js";
 import { borderBoxesOf, boxOf, isCanvas, placementOf, sizedByCss } from "./layout.js";
 import { theScreen } from "./screen.js";
+import Canvas from "./canvas.js";
 import { cascadedValue } from "./style-sheets.js";
 import { setHidden } from "./hidden-fields.js";
 import { runClassicScript } from "./element.js";
@@ -299,6 +300,45 @@ export function installDisplay(win, document) {
   let boxGiven = "";
   // What the screen was last painted with while the document's canvases are its layers: its background and size.
   let screenPainted = null;
+  // This adapter's own canvas over the whole window, painted in place of the screen while the page holds the screen.
+  let stage = null;
+
+  // What the document's canvases are shown on while the screen is not one of them: the screen, or `stage` where the page has
+  // the screen for a buffer of its own. The first canvas a page makes once it is ready is handed the screen (document.js),
+  // and in a page that then shows another it was a picture's (p5.js makes one for each `loadImage`, before the sketch's
+  // canvas) or one the page draws in WebGL and copies from: painted with the page's background, the picture was a blank.
+  // null where the page holds the screen and the runtime has no layers to show a stage as.
+  const shownOn = (screen) => {
+    const ours = screenContext !== null && stage === null; // the screen's context is the one taken here
+    if (document._screenHanded && screen._context && !ours) {
+      if (!stage) {
+        const made = new Canvas();
+        if (typeof made._presentAsLayer === "function") {
+          stage = made;
+          screenContext = stage.getContext("2d");
+          screenPainted = null;
+        }
+      }
+      if (stage) {
+        const ratio = win.devicePixelRatio || 1;
+        const width = Math.max(1, Math.round((win.innerWidth || screen.width) * ratio));
+        const height = Math.max(1, Math.round((win.innerHeight || screen.height) * ratio));
+        if (stage.width !== width) stage.width = width;
+        if (stage.height !== height) stage.height = height;
+        return stage;
+      }
+    } else if (stage) { // the page let the screen go
+      stage = null;
+      screenContext = null;
+      screenPainted = null;
+    }
+    if (!screenContext) {
+      // The screen is the page's only if nothing claimed it; one an engine draws into with WebGL is its own.
+      if ((screen._context && screen._contextKind !== "2d") || !(screenContext = screen.getContext("2d"))) return null;
+      setHidden(document, "_mainCanvasRouted", true);
+    }
+    return screen;
+  };
 
   // Present `above` -- the canvases stacked over the screen, lowest first -- as layers over the screen's frame, and
   // `below` -- those stacked under it, lowest first -- as layers under it, each over its CSS box in the screen's pixels;
@@ -333,7 +373,7 @@ export function installDisplay(win, document) {
       for (let order = 0; order < above.length; order++) {
         const canvas = above[order];
         if (typeof canvas._presentAsLayer !== "function") continue;
-        const box = boxOf(canvas, innerWidth, innerHeight);
+        const box = canvas === stage ? { left: 0, top: 0, width: innerWidth, height: innerHeight } : boxOf(canvas, innerWidth, innerHeight);
         canvas._presentAsLayer(order, (box.left - frame.left) * sx, (box.top - frame.top) * sy, box.width * sx,
           box.height * sy, opacityOf(canvas), smoothOf(canvas));
         now.add(canvas);
@@ -397,17 +437,15 @@ export function installDisplay(win, document) {
       presentLayers(above, screen, true, below);
       return;
     }
-    if (!screenContext) {
-      // The screen is the page's only if nothing claimed it; one an engine draws into with WebGL is its own.
-      if ((screen._context && screen._contextKind !== "2d") || !(screenContext = screen.getContext("2d"))) {
-        presentLayers([], screen, false);
-        return;
-      }
-      setHidden(document, "_mainCanvasRouted", true);
+    const target = shownOn(screen);
+    if (!target) {
+      presentLayers([], screen, false);
+      return;
     }
     const ctx = screenContext;
-    const innerWidth = win.innerWidth || screen.width;
-    const innerHeight = win.innerHeight || screen.height;
+    const beneath = target === stage ? [stage] : [];
+    const innerWidth = win.innerWidth || target.width;
+    const innerHeight = win.innerHeight || target.height;
     // With the runtime's layers, the screen holds the page's background alone -- painted when it changes -- and the
     // document's canvases are presented over it as layers, each over its box in the window, as for the canvases a
     // page stacks over its screen. They are then presented as a browser presents them: a frame that draws into none
@@ -422,39 +460,39 @@ export function installDisplay(win, document) {
     const places = canvases.map((canvas) => placementOf(canvas, innerWidth, innerHeight));
     const { fills, from } = viewportFills(ctx, document);
     const backgrounds = backgroundsUnder(ctx, canvases, from, innerWidth, innerHeight);
-    const sx = screen.width / innerWidth;
-    const sy = screen.height / innerHeight;
+    const sx = target.width / innerWidth;
+    const sy = target.height / innerHeight;
     if (canvases.every((canvas) => typeof canvas._presentAsLayer === "function")
       && places.every((place) => place.upright)
       && !backgrounds.some((own, i) => own.some(({ box }) => places.slice(0, i).some((place) => overlap(box, place))))) {
       const under = backgrounds.flat();
-      const painted = JSON.stringify([fills, screen.width, screen.height, innerWidth, innerHeight,
+      const painted = JSON.stringify([fills, target.width, target.height, innerWidth, innerHeight,
         under.map(({ colour, box, opacity }) => [colour, opacity, box.corners])]);
       if (painted !== screenPainted) {
         screenPainted = painted;
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.globalCompositeOperation = "source-over";
         ctx.globalAlpha = 1;
-        ctx.clearRect(0, 0, screen.width, screen.height);
+        ctx.clearRect(0, 0, target.width, target.height);
         for (const fill of fills) {
           ctx.fillStyle = fill;
-          ctx.fillRect(0, 0, screen.width, screen.height);
+          ctx.fillRect(0, 0, target.width, target.height);
         }
         paintBackgrounds(ctx, under, sx, sy);
       }
-      presentLayers(canvases, screen, false);
+      presentLayers([...beneath, ...canvases], screen, false);
       return;
     }
-    presentLayers([], screen, false);
+    presentLayers(beneath, screen, false);
     screenPainted = null;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = "source-over";
     ctx.globalAlpha = 1;
     ctx.imageSmoothingEnabled = true;
-    ctx.clearRect(0, 0, screen.width, screen.height);
+    ctx.clearRect(0, 0, target.width, target.height);
     for (const fill of fills) {
       ctx.fillStyle = fill;
-      ctx.fillRect(0, 0, screen.width, screen.height);
+      ctx.fillRect(0, 0, target.width, target.height);
     }
     for (let i = 0; i < canvases.length; i++) {
       const canvas = canvases[i];
