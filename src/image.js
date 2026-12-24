@@ -5,6 +5,7 @@
 
 import { resolveBlobURL, blobToDataURL } from "./blob-url.js";
 import { withinPackage } from "./origin.js";
+import { kindOf, packagePath } from "./resource.js";
 import { hostImages } from "./image-registry.js";
 import { datasetOf } from "./dataset.js";
 import { NamedNodeMap, forgetAttributeNode } from "./attributes.js";
@@ -13,6 +14,11 @@ import { childNodeMembers, selectorMembers, setTabIndex, tabIndexOf, treeAccesso
 import { removeStyleAttribute, setStyleAttribute, styleAttribute, styleDeclaration } from "./css-style.js";
 import { blurElement, focusElement } from "./focus.js";
 import { declareHidden } from "./hidden-fields.js";
+
+const packageSource = (url) => {
+  const within = withinPackage(url);
+  return within !== "" && kindOf(within) === "file" ? packagePath(within) : within;
+};
 
 function interceptBlobSources(image) {
   const proto = Object.getPrototypeOf(image);
@@ -30,10 +36,11 @@ function interceptBlobSources(image) {
         const blob = resolveBlobURL(url);
         // A revoked or foreign blob URL loads nothing: the runtime is given a source it cannot open, and says so as an error.
         descriptor.set.call(this, blob ? blobToDataURL(blob) : url);
-      } else if (withinPackage(url) !== url) {
-        // The game's own origin (origin.js): the runtime is given the package path, and `src` reads back as set.
+      } else if (packageSource(url) !== url) {
+        // The game's own origin (origin.js), a query, an escape: the runtime is given the package file it names, and `src`
+        // reads back as set. OpenFL names its images with one (`assets/images/48.png?47686`), and none of them loaded.
         shown = url;
-        descriptor.set.call(this, withinPackage(url));
+        descriptor.set.call(this, packageSource(url));
       } else {
         shown = null;
         descriptor.set.call(this, value);

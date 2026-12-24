@@ -6,6 +6,9 @@
 import EventTarget from "./event-target.js";
 import DOMException from "./dom-exception.js";
 import { withinPackage } from "./origin.js";
+import { decodeDataUrl, kindOf, packagePath } from "./resource.js";
+import { resolveBlobURL } from "./blob-url.js";
+import { holdFile, releaseFile } from "./held-file.js";
 
 // Browser <audio>/Audio is GC-managed: when the object becomes unreachable the
 // media resource is released. Our InnerAudioContext, by contrast, is pinned by
@@ -15,7 +18,8 @@ import { withinPackage } from "./origin.js";
 // spec; games wanting deterministic release can call destroy() directly.)
 const _audioFinalizer =
   typeof FinalizationRegistry === "function"
-    ? new FinalizationRegistry((ctx) => {
+    ? new FinalizationRegistry(({ ctx, source }) => {
+        if (source.held) releaseFile(source.held);
         try {
           if (ctx && typeof ctx.destroy === "function") ctx.destroy();
         } catch (_) {
@@ -24,14 +28,18 @@ const _audioFinalizer =
       })
     : null;
 
-// What the runtime's audio decoders accept (engine/crates/audio/src/decoder: wav.rs, mp3.rs, ogg.rs): PCM WAV, MP3 and Ogg
-// Vorbis. Nothing else -- not AAC/M4A, FLAC, Opus or WebM -- so `canPlayType` says so, and a library that picks a source by
-// asking (Howler.js tests `audio/mpeg`, `audio/ogg; codecs="vorbis"`, `audio/wav; codecs="1"`, ... and refused to load any
-// sound with "No codec support" while this method was missing) chooses one the engine can play.
+// What the runtime's audio decoders accept (engine/crates/audio/src/pcm_source.rs): PCM WAV, MP3, Ogg Vorbis, and AAC in an
+// ADTS stream or an MPEG-4 file. Nothing else -- not FLAC, Opus or WebM -- so `canPlayType` says so, and a library that picks a
+// source by asking (Howler.js tests `audio/mpeg`, `audio/ogg; codecs="vorbis"`, `audio/wav; codecs="1"`, ... and refused to
+// load any sound with "No codec support" while this method was missing) chooses one the engine can play.
+const AAC = ["mp4a.40.2", "mp4a.40.5", "mp4a.40.29"];
 const PLAYABLE = {
   "audio/mpeg": { codecs: ["mp3"], certain: true },
   "audio/mp3": { codecs: ["mp3"], certain: true },
   "audio/x-mpeg": { codecs: ["mp3"], certain: true },
+  "audio/aac": { codecs: AAC, certain: true },
+  "audio/mp4": { codecs: AAC, certain: false },
+  "audio/x-m4a": { codecs: AAC, certain: false },
   "audio/ogg": { codecs: ["vorbis"], certain: false },
   "application/ogg": { codecs: ["vorbis"], certain: false },
   "audio/wav": { codecs: ["1"], certain: false },
@@ -78,6 +86,9 @@ export default class Audio extends EventTarget {
       throw new Error("[migo-web-adapter] migo.createInnerAudioContext is not available");
     }
     this._ctx = migo.createInnerAudioContext();
+    this._src = "";
+    // The URL whose temporary file the runtime plays (held-file.js), released with the next source and with the element.
+    this._source = { held: null };
     this._readyState = 0; // 0 = HAVE_NOTHING
     this._ended = false;
     this._paused = true;
@@ -116,7 +127,7 @@ export default class Audio extends EventTarget {
     });
 
     // Release the native context when this wrapper is garbage-collected.
-    if (_audioFinalizer) _audioFinalizer.register(this, this._ctx, this);
+    if (_audioFinalizer) _audioFinalizer.register(this, { ctx: this._ctx, source: this._source }, this);
 
     if (src) this.src = src;
   }
@@ -141,11 +152,32 @@ export default class Audio extends EventTarget {
     this._readyState = 0;
     this._ended = false;
     this._error = null;
-    this._ctx.src = withinPackage(v);
+    this._src = v === undefined || v === null ? "" : String(v);
+    const before = this._source.held;
+    this._source.held = null;
+    this._ctx.src = this._hostSource(this._src);
+    if (before) releaseFile(before);
     if (v) Promise.resolve().then(() => this._fire("loadstart"));
   }
-  get src() { return this._ctx.src; }
-  get currentSrc() { return this._ctx.src || ""; }
+  get src() { return this._src; }
+  get currentSrc() { return this._src; }
+
+  // What the runtime is given for a URL: the package file it names, without its query and with its escapes read, as every
+  // other loader here names one; the bytes of a data: or an object URL as a file. One with none is given as it is, and
+  // the runtime reports the error.
+  _hostSource(url) {
+    const within = withinPackage(url);
+    const kind = kindOf(within);
+    if (kind === "file") return packagePath(within);
+    if (kind !== "data" && kind !== "blob") return within;
+    const path = holdFile(within, () => {
+      if (kind === "data") return decodeDataUrl(within)?.bytes;
+      return resolveBlobURL(within)?._bytes;
+    });
+    if (path === null) return within;
+    this._source.held = within;
+    return path;
+  }
 
   set loop(v) { this._ctx.loop = v; }
   get loop() { return this._ctx.loop; }
@@ -212,7 +244,7 @@ export default class Audio extends EventTarget {
   get ended() { return this._ended; }
   get error() { return this._error; }
   get readyState() { return this._readyState; }
-  get networkState() { return this._ctx.src ? (this._readyState >= 4 ? 1 : 2) : 0; }
+  get networkState() { return this._src ? (this._readyState >= 4 ? 1 : 2) : 0; }
 
   canPlayType(type) { return canPlayType(type); }
 
@@ -240,6 +272,8 @@ export default class Audio extends EventTarget {
   // the native context deterministically instead of waiting for GC.
   destroy() {
     if (_audioFinalizer) _audioFinalizer.unregister(this);
+    if (this._source.held) releaseFile(this._source.held);
+    this._source.held = null;
     if (this._ctx && typeof this._ctx.destroy === "function") this._ctx.destroy();
   }
 }

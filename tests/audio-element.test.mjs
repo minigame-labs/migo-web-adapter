@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 
 const contexts = [];
+const files = new Map(); // the runtime's temporary directory
 globalThis.migo = {
   getWindowInfo: () => ({ windowWidth: 390, windowHeight: 844, screenWidth: 390, screenHeight: 844, pixelRatio: 3 }),
   getSystemInfoSync: () => ({ platform: "android", system: "Android 14", language: "en", version: "1.0.0", screenWidth: 390, screenHeight: 844, pixelRatio: 3 }),
@@ -11,6 +12,11 @@ globalThis.migo = {
   createImage: () => ({}),
   createCanvas: () => ({ width: 0, height: 0, getContext: () => ({}), toDataURL: () => "data:," }),
   onTouchStart: () => {}, onTouchMove: () => {}, onTouchEnd: () => {}, onTouchCancel: () => {},
+  env: { TEMP_PATH: "/tmp" },
+  getFileSystemManager: () => ({
+    writeFileSync(path, data) { files.set(path, new Uint8Array(data)); },
+    unlinkSync(path) { files.delete(path); },
+  }),
   createInnerAudioContext: () => {
     const ctx = {
       src: "", loop: false, volume: 1, autoplay: false, currentTime: 0, duration: 0.25, paused: true, playbackRate: 1, handlers: {},
@@ -24,6 +30,8 @@ globalThis.migo = {
   },
 };
 await import("../src/index.js");
+const { Blob } = await import("../src/blob.js");
+const { createObjectURL } = await import("../src/blob-url.js");
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 const audio = new globalThis.Audio();
@@ -111,3 +119,39 @@ assert.equal(audio.readyState, 0);
 }
 
 console.log("audio-element tests: all passed");
+
+// A sound's URL names a package file by its path, as an image's does; the bytes of a data: or an object URL are given to
+// the runtime, which reads sounds by path, as a file: jsfxr plays each effect from a data: URL.
+{
+  const named = new globalThis.Audio("assets/a%20b.mp3?v=3");
+  assert.equal(contexts.at(-1).src, "assets/a b.mp3");
+  assert.equal(named.src, "assets/a%20b.mp3?v=3");
+
+  const effect = "data:audio/wav;base64,UklGRg==";
+  const first = new globalThis.Audio(effect);
+  const path = contexts.at(-1).src;
+  assert.deepEqual([...files.get(path)], [0x52, 0x49, 0x46, 0x46], "the runtime is given a file with the URL's bytes");
+  assert.equal(first.src, effect);
+  const second = new globalThis.Audio(effect);
+  assert.equal(contexts.at(-1).src, path, "one URL is one file");
+  const url = createObjectURL(new Blob([new Uint8Array([1, 2, 3])], { type: "audio/mpeg" }));
+  const third = new globalThis.Audio(url);
+  assert.deepEqual([...files.get(contexts.at(-1).src)], [1, 2, 3]);
+  assert.equal(third.src, url);
+  assert.equal(files.size, 2);
+
+  // Files no element has are kept, for the next Audio of the same URL, up to a bound; one an element has stays.
+  first.destroy();
+  for (let i = 0; i < 100; i++) new globalThis.Audio("data:audio/wav;base64," + btoa("sound " + i)).destroy();
+  assert.ok(files.size <= 35, `${files.size} files kept`);
+  assert.ok(files.has(path), "the second element still has its file");
+  second.destroy();
+
+  // A URL with no bytes is the runtime's to refuse.
+  new globalThis.Audio("blob:migo/none");
+  assert.equal(contexts.at(-1).src, "blob:migo/none");
+}
+assert.equal(audio.canPlayType('audio/mp4; codecs="mp4a.40.2"'), "probably", "the runtime decodes AAC in MPEG-4 files");
+assert.equal(audio.canPlayType("audio/aac"), "probably");
+assert.equal(audio.canPlayType("audio/x-m4a"), "maybe");
+assert.equal(audio.canPlayType('audio/mp4; codecs="flac"'), "");
