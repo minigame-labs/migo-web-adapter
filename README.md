@@ -164,7 +164,7 @@ adapter's code would otherwise find first. (The ESM entry has no such protection
 | `localStorage.{getItem, setItem, removeItem, clear}` (and a key as a property: `localStorage.score = 1`) | `migo.{get, set, remove, clear}StorageSync` |
 | `sessionStorage` | the process's memory; the same `Storage` interface |
 | `new XMLHttpRequest()` | `migo.request()` |
-| `new WebSocket(url)` | `migo.connectSocket()` |
+| `new WebSocket(url)` | `migo.connectSocket()` (`binaryType` is `"blob"` until set, `send` drops messages once the socket is closing, a failure is `error` then `close` 1006 -- as in a browser) |
 | `new FontFace(...).load()` / `document.fonts.load(font)` | `migo.loadFont()` |
 | `audioWorklet` / `AudioWorkletNode` | `AudioContext.createScriptProcessor()` |
 | `crypto.getRandomValues` / `crypto.randomUUID` | keyed once from `migo.getUserCryptoManager().getRandomValues()` |
@@ -229,7 +229,7 @@ Games that need live metrics should call `migo.getWindowInfo()` directly (e.g. o
 - **A full DOM**. We provide a base `Node`/`Element`/`HTMLElement` tree deep enough for what engines and their pages do with one -- `appendChild`, `parentNode` / `parentElement`, `firstChild` / `nextSibling` and their element-only kin (`firstElementChild`, `nextElementSibling`, `childElementCount`, ...), `setAttribute`, the lookups by tag, class, id, name and selector (Selectors Level 4 as a static page answers it: every combinator, the tree-structural and logical pseudo-classes with `:has()` and `:nth-child(An+B of S)`, `:scope`, `:checked` / `:disabled` / `:enabled` / `:focus`, attribute flags; `:hover` and the other pseudo-classes that need state the adapter does not track are a SyntaxError that says so), HTML fragments through `insertAdjacentHTML` -- with no layout engine behind it and no parser for a whole HTML document.
 - **A full browser networking stack**. `XMLHttpRequest`, `fetch` and `WebSocket` cover the common engine code paths but skip CORS and cookies, and a response arrives whole: its `body` stream is of bytes already received, not read off the network as they come.
 - **A full WebAudio**. `new Audio(src)` is bridged to `migo.createInnerAudioContext`. The `AudioContext` graph (oscillators, filters, etc.) is provided by the migo runtime directly under `globalThis.AudioContext`, not by this adapter.
-- **A real `FileReader`**. We support `readAsText`/`readAsArrayBuffer`/`readAsDataURL` of a `Blob`, an `ArrayBuffer` or a view. No `Blob` streaming, no `readAsBinaryString`.
+- **`Blob` streaming in `FileReader`**. A `Blob`'s bytes are in memory, so a read is one task with one `progress`; what is read must be a `Blob` or a `File`, as in a browser.
 
 If you need any of the above, extend the adapter — the source is small, ESM, and dependency-free.
 
@@ -257,7 +257,7 @@ src/
   local-storage.js  Storage, localStorage on top of migo.*StorageSync, sessionStorage
   xhr.js            XMLHttpRequest on top of migo.request
   websocket.js      WebSocket on top of migo.connectSocket
-  file-reader.js    FileReader simple impl
+  file-reader.js    FileReader over a Blob's bytes
   intl.js           minimal Intl polyfill (published only when globalThis.Intl is absent)
   dom-parser.js     DOMParser / XMLSerializer for XML (a well-formedness-checking parser; a parsererror document on failure)
 scripts/

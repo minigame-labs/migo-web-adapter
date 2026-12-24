@@ -1,19 +1,32 @@
-// XMLHttpRequest, over resource.js: the network (`migo.request`), data: URLs and the game package (a relative path is a
-// file in the package, the origin being the package). Asynchronous only -- there is no way to block a Migo script on I/O.
+// XMLHttpRequest (the XHR standard), over resource.js: the network (`migo.request`), data: URLs and the game package (a
+// relative path is a file in the package, the origin being the package). Asynchronous only -- there is no way to block a
+// Migo script on I/O.
 //
-// Events fire the way a browser's do, to both the `on<type>` property and the listeners: readystatechange at each state,
-// loadstart, progress, then load (or error / abort / timeout) and loadend. A response with a 404 status is a `load`: the
-// request completed and the status says what came back, which is what loaders check.
+// Its attributes are accessors on the prototype, read from what the request holds, as WebIDL has them, and not fields of
+// the object: a page asks the prototype what a browser can do and mends what it lacks. GameMaker's runner defines a
+// read-only `response` on XMLHttpRequest.prototype when `"response" in XMLHttpRequest.prototype` is false, for the
+// Internet Explorer that has none; with the attributes kept as fields the answer was false, and every request the game
+// made after that ended in "Cannot set property response of #<XMLHttpRequest> which has only a getter".
+//
+// The response is received whole and decoded when it is first read: a page that reads `response` as bytes pays for no
+// text, and one that asks twice gets the same object.
 
 import EventTarget from "./event-target.js";
 import DOMException from "./dom-exception.js";
-import { TextDecoder } from "./text-codec.js";
+import { Event, ProgressEvent } from "./events.js";
+import { markTrusted } from "./event-state.js";
+import { TextDecoder, TextEncoder } from "./text-codec.js";
 import { Blob } from "./blob.js";
 import { loadResource, statusText } from "./resource.js";
 import { FormData, encodeFormData } from "./form-data.js";
 import { DOMParser, parseXMLDocument } from "./dom-parser.js";
+import { defineConstants, defineHandlerAttributes } from "./handler-attributes.js";
 
 const UNSENT = 0, OPENED = 1, HEADERS_RECEIVED = 2, LOADING = 3, DONE = 4;
+const RESPONSE_TYPES = new Set(["", "arraybuffer", "blob", "document", "json", "text"]);
+// The methods whose name is upper-cased (Fetch, "normalize a method"); any other is sent as the page spelled it.
+const NORMALIZED = /^(delete|get|head|options|post|put)$/i;
+const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 
 const exception = (message, name) => new (globalThis.DOMException || DOMException)(message, name);
 
@@ -22,40 +35,41 @@ function charsetOf(contentType) {
   return match ? match[1] : "utf-8";
 }
 
-export default class XMLHttpRequest extends EventTarget {
+// Encoding's "decode": a byte order mark says the encoding, whatever the headers do.
+function decodeBytes(bytes, label) {
+  const view = new Uint8Array(bytes);
+  if (view[0] === 0xff && view[1] === 0xfe) label = "utf-16le";
+  else if (view[0] === 0xef && view[1] === 0xbb && view[2] === 0xbf) label = "utf-8";
+  try { return new TextDecoder(label).decode(view); } catch (_) { return new TextDecoder("utf-8").decode(view); }
+}
+
+export class XMLHttpRequestEventTarget extends EventTarget {}
+defineHandlerAttributes(XMLHttpRequestEventTarget.prototype, ["loadstart", "progress", "abort", "error", "load", "timeout", "loadend"]);
+
+export class XMLHttpRequestUpload extends XMLHttpRequestEventTarget {}
+
+const fireProgress = (target, type, loaded = 0, total = 0) =>
+  target.dispatchEvent(markTrusted(new ProgressEvent(type, { lengthComputable: total > 0, loaded, total })));
+
+export default class XMLHttpRequest extends XMLHttpRequestEventTarget {
+  #readyState = UNSENT;
+  #responseType = "";
   #timeout = 0;
+  #withCredentials = false;
+  #upload = new XMLHttpRequestUpload();
+  #method = "GET";
+  #url = "";
+  #headers = {};
+  #mimeOverride = null;
+  #sent = false;
+  #load = null; // the request in flight
+  #uploading = 0; // the bytes of a body whose upload the page has not been told the end of
+  #received = null; // what came back: { status, statusText, url, headers, body }, null for none and for a failure
+  #value = undefined; // the response as the page's response type has it, made when it is first read
+  #document = undefined;
 
-  constructor() {
-    super();
-    this._method = "GET";
-    this._url = "";
-    this._requestHeaders = {};
-    this._sent = false;
-    this._load = null;
-    this._responseHeaders = {};
-    this._mimeOverride = null;
-    this._received = null; // what the response is read from: its text and final MIME type, for responseXML
-    this._document = undefined; // the response as a Document, made when it is first read
-
-    this.readyState = UNSENT;
-    this.status = 0;
-    this.statusText = "";
-    this.response = "";
-    this.responseText = "";
-    this.responseURL = "";
-    this.responseType = ""; // "" | "text" | "arraybuffer" | "json" | "blob" | "document"
-    this.timeout = 0;
-    this.withCredentials = false;
-    this.upload = new EventTarget();
-    this.onreadystatechange = null;
-    this.onloadstart = null;
-    this.onprogress = null;
-    this.onload = null;
-    this.onerror = null;
-    this.ontimeout = null;
-    this.onabort = null;
-    this.onloadend = null;
-  }
+  get readyState() { return this.#readyState; }
+  get upload() { return this.#upload; }
 
   // `timeout` is a WebIDL unsigned long (`attribute unsigned long timeout`): what is assigned goes through ToUint32, so
   // Infinity and NaN are 0 -- no timeout -- and -1 is 4294967295. Galacean leaves it at Infinity, its requests' default,
@@ -64,89 +78,111 @@ export default class XMLHttpRequest extends EventTarget {
   get timeout() { return this.#timeout; }
   set timeout(value) { this.#timeout = Number(value) >>> 0; }
 
-  _fire(type, extra) {
-    const event = { type, target: this, currentTarget: this, lengthComputable: false, loaded: 0, total: 0, defaultPrevented: false, preventDefault() {}, stopPropagation() {}, ...extra };
-    const handler = this["on" + type];
-    if (typeof handler === "function") {
-      try { handler.call(this, event); } catch (e) { try { console.error(e); } catch (_) { /* best effort */ } }
-    }
-    this.dispatchEvent(event);
+  get withCredentials() { return this.#withCredentials; }
+  set withCredentials(value) {
+    if (this.#readyState > OPENED || this.#sent) throw exception("Failed to set the 'withCredentials' property on 'XMLHttpRequest': The value may only be set if the object's state is UNSENT or OPENED.", "InvalidStateError");
+    this.#withCredentials = !!value;
   }
 
-  _setReady(state) {
-    this.readyState = state;
-    this._fire("readystatechange");
+  get responseType() { return this.#responseType; }
+  set responseType(value) {
+    // An enumeration: a value that is none of its own is ignored.
+    const type = String(value);
+    if (!RESPONSE_TYPES.has(type)) return;
+    if (this.#readyState >= LOADING) throw exception("Failed to set the 'responseType' property on 'XMLHttpRequest': The response type cannot be set if the object's state is LOADING or DONE.", "InvalidStateError");
+    this.#responseType = type;
+  }
+
+  get status() { return this.#received ? this.#received.status : 0; }
+  get statusText() { return this.#received ? this.#received.statusText || statusText(this.#received.status) : ""; }
+  get responseURL() { return this.#received ? String(this.#received.url || "").split("#")[0] : ""; }
+
+  get response() {
+    const type = this.#responseType;
+    if (type === "" || type === "text") return this.#text();
+    if (this.#readyState !== DONE || !this.#received) return null;
+    if (this.#value === undefined) this.#value = this.#object(type);
+    return this.#value;
+  }
+
+  get responseText() {
+    if (this.#responseType !== "" && this.#responseType !== "text") {
+      throw exception(`Failed to read the 'responseText' property from 'XMLHttpRequest': The value is only accessible if the object's 'responseType' is '' or 'text' (was '${this.#responseType}').`, "InvalidStateError");
+    }
+    return this.#text();
+  }
+
+  get responseXML() {
+    if (this.#responseType !== "" && this.#responseType !== "document") {
+      throw exception(`Failed to read the 'responseXML' property from 'XMLHttpRequest': The value is only accessible if the object's 'responseType' is '' or 'document' (was '${this.#responseType}').`, "InvalidStateError");
+    }
+    return this.#readyState === DONE ? this.#responseDocument() : null;
   }
 
   open(method, url, async = true) {
-    if (async === false) {
+    if (arguments.length < 2) throw new TypeError(`Failed to execute 'open' on 'XMLHttpRequest': 2 arguments required, but only ${arguments.length} present.`);
+    method = String(method);
+    if (!TOKEN.test(method)) throw exception(`Failed to execute 'open' on 'XMLHttpRequest': '${method}' is not a valid HTTP method.`, "SyntaxError");
+    if (!async) {
       throw exception("Synchronous XMLHttpRequest is not supported: a script cannot block on I/O here.", "InvalidAccessError");
     }
-    if (this._load) { this._load.abort(); this._load = null; }
-    this._method = String(method).toUpperCase();
-    this._url = String(url);
-    this._requestHeaders = {};
-    this._responseHeaders = {};
-    this._sent = false;
-    this.status = 0;
-    this.statusText = "";
-    this.response = "";
-    this.responseText = "";
-    this.responseURL = "";
-    this._received = null;
-    this._document = undefined;
-    this._setReady(OPENED);
+    this.#cancel();
+    this.#method = NORMALIZED.test(method) ? method.toUpperCase() : method;
+    this.#url = String(url);
+    this.#headers = {};
+    this.#sent = false;
+    this.#forget();
+    if (this.#readyState !== OPENED) this.#setReady(OPENED);
   }
 
   setRequestHeader(name, value) {
-    if (this.readyState !== OPENED || this._sent) throw exception("The object's state must be OPENED.", "InvalidStateError");
+    if (this.#readyState !== OPENED || this.#sent) throw exception("Failed to execute 'setRequestHeader' on 'XMLHttpRequest': The object's state must be OPENED.", "InvalidStateError");
     const key = String(name);
     const lower = key.toLowerCase();
-    for (const existing of Object.keys(this._requestHeaders)) {
+    for (const existing of Object.keys(this.#headers)) {
       if (existing.toLowerCase() === lower) {
-        this._requestHeaders[existing] += ", " + String(value);
+        this.#headers[existing] += ", " + String(value);
         return;
       }
     }
-    this._requestHeaders[key] = String(value);
+    this.#headers[key] = String(value);
   }
 
-  overrideMimeType(type) { this._mimeOverride = String(type); }
+  overrideMimeType(type) {
+    if (this.#readyState >= LOADING) throw exception("Failed to execute 'overrideMimeType' on 'XMLHttpRequest': MimeType cannot be overridden when the state is LOADING or DONE.", "InvalidStateError");
+    this.#mimeOverride = String(type);
+  }
 
   getResponseHeader(name) {
-    if (this.readyState < HEADERS_RECEIVED) return null;
-    const value = this._responseHeaders[String(name).toLowerCase()];
+    const headers = this.#received && this.#received.headers;
+    const value = headers ? headers[String(name).toLowerCase()] : undefined;
     return value === undefined ? null : value;
   }
 
   getAllResponseHeaders() {
-    if (this.readyState < HEADERS_RECEIVED) return "";
-    return Object.keys(this._responseHeaders).map((key) => `${key}: ${this._responseHeaders[key]}\r\n`).join("");
+    const headers = this.#received && this.#received.headers;
+    return headers ? Object.keys(headers).sort().map((key) => `${key}: ${headers[key]}\r\n`).join("") : "";
   }
 
   abort() {
-    const pending = this._sent && this.readyState !== DONE && this._load;
-    if (pending) {
-      this._load.abort();
-      this._load = null;
-      this._sent = false;
-      this.status = 0;
-      this.statusText = "";
-      this._setReady(DONE);
-      this._fire("abort");
-      this._fire("loadend");
+    if (this.#load) {
+      this.#cancel();
+      this.#fail("abort");
     }
-    this.readyState = UNSENT;
+    if (this.#readyState === DONE) {
+      this.#readyState = UNSENT;
+      this.#forget();
+    }
   }
 
   send(body) {
-    if (this.readyState !== OPENED || this._sent) throw exception("The object's state must be OPENED.", "InvalidStateError");
-    this._sent = true;
-    const method = this._method;
-    let sendBody = method === "GET" || method === "HEAD" ? undefined : body;
+    if (this.#readyState !== OPENED || this.#sent) throw exception("Failed to execute 'send' on 'XMLHttpRequest': The object's state must be OPENED.", "InvalidStateError");
+    this.#sent = true;
+    const method = this.#method;
+    let sendBody = method === "GET" || method === "HEAD" || body === null ? undefined : body;
     // XMLHttpRequest's send(): the body extracted as Fetch extracts one, and its type the Content-Type unless the page
     // set one -- a FormData's multipart boundary is only known here.
-    const headers = { ...this._requestHeaders };
+    const headers = { ...this.#headers };
     let type = null;
     if (sendBody instanceof FormData) {
       const encoded = encodeFormData(sendBody);
@@ -157,103 +193,130 @@ export default class XMLHttpRequest extends EventTarget {
       type = "application/x-www-form-urlencoded;charset=UTF-8";
     } else if (sendBody instanceof Blob) {
       type = sendBody.type || null;
-    } else if (typeof sendBody === "string") {
+    } else if (sendBody !== undefined && !(sendBody instanceof ArrayBuffer) && !ArrayBuffer.isView(sendBody)) {
+      sendBody = String(sendBody);
       type = "text/plain;charset=UTF-8";
     }
     if (type !== null && !Object.keys(headers).some((key) => key.toLowerCase() === "content-type")) headers["Content-Type"] = type;
-    this._fire("loadstart");
-    const load = loadResource({ url: this._url, method, headers, body: sendBody, timeout: this.timeout });
-    this._load = load;
+    const load = this.#load = loadResource({ url: this.#url, method, headers, body: sendBody, timeout: this.#timeout });
     load.promise.then(
-      (res) => { if (this._load === load) this._complete(res); },
-      (failure) => { if (this._load === load) this._fail(failure); },
+      (received) => { if (this.#load === load) this.#complete(load, received); },
+      (failure) => {
+        if (this.#load !== load) return;
+        this.#load = null;
+        this.#fail(failure && (failure.kind === "timeout" || failure.kind === "abort") ? failure.kind : "error");
+      },
     );
+    fireProgress(this, "loadstart");
+    if (this.#load !== load || sendBody === undefined) return;
+    this.#uploading = typeof sendBody === "string" ? new TextEncoder().encode(sendBody).length : sendBody.byteLength ?? sendBody.size;
+    if (this.#uploading > 0) fireProgress(this.#upload, "loadstart", 0, this.#uploading);
   }
 
-  _complete(res) {
-    this._load = null;
-    this.status = res.status;
-    this.statusText = res.statusText || statusText(res.status);
-    this.responseURL = res.url;
-    this._responseHeaders = res.headers;
-    this._setReady(HEADERS_RECEIVED);
-    this._setReady(LOADING);
-    const total = res.body.byteLength;
-    this._fire("progress", { lengthComputable: true, loaded: total, total });
-    this._decode(res);
-    this._setReady(DONE);
-    this._fire("load", { lengthComputable: true, loaded: total, total });
-    this._fire("loadend", { lengthComputable: true, loaded: total, total });
+  #setReady(state) {
+    this.#readyState = state;
+    this.dispatchEvent(markTrusted(new Event("readystatechange")));
   }
 
-  _decode(res) {
-    const contentType = this._mimeOverride || res.headers["content-type"] || "";
-    const decodeText = () => {
-      let label = charsetOf(contentType);
-      try { return new TextDecoder(label).decode(res.body); } catch (_) { return new TextDecoder("utf-8").decode(res.body); }
-    };
-    const mime = contentType.split(";")[0].trim().toLowerCase();
-    // The "final MIME type" of the XHR standard: the override or the Content-Type, text/xml when there is neither.
-    this._received = { text: decodeText, mime: mime || "text/xml" };
-    switch (this.responseType) {
-      case "arraybuffer":
-        this.response = res.body;
-        this.responseText = "";
-        break;
-      case "blob":
-        this.response = new Blob([res.body], { type: contentType.split(";")[0].trim() });
-        this.responseText = "";
-        break;
-      case "json": {
-        this.responseText = "";
-        try { this.response = JSON.parse(decodeText()); } catch (_) { this.response = null; }
-        break;
+  #cancel() {
+    const load = this.#load;
+    this.#load = null;
+    if (load) load.abort();
+  }
+
+  #forget() {
+    this.#received = null;
+    this.#value = undefined;
+    this.#document = undefined;
+  }
+
+  // The response is here, whole. A handler may abort the request or open the object again at any of these events, and the
+  // rest of them are then no longer its own.
+  #complete(load, received) {
+    const current = () => this.#load === load;
+    if (this.#uploading > 0) {
+      const total = this.#uploading;
+      this.#uploading = 0;
+      for (const type of ["progress", "load", "loadend"]) {
+        fireProgress(this.#upload, type, total, total);
+        if (!current()) return;
       }
-      case "document":
-        this.responseText = "";
-        this.response = this._responseDocument();
-        break;
+    }
+    this.#received = received;
+    this.#setReady(HEADERS_RECEIVED);
+    if (!current()) return;
+    const total = received.body.byteLength;
+    if (total > 0) {
+      this.#setReady(LOADING);
+      if (!current()) return;
+      fireProgress(this, "progress", total, total);
+      if (!current()) return;
+    }
+    this.#load = null;
+    this.#sent = false;
+    this.#setReady(DONE);
+    if (this.#received !== received) return;
+    fireProgress(this, "load", total, total);
+    if (this.#received !== received || this.#readyState !== DONE) return;
+    fireProgress(this, "loadend", total, total);
+  }
+
+  // The XHR standard's "request error steps".
+  #fail(type) {
+    this.#sent = false;
+    this.#forget();
+    this.#setReady(DONE);
+    if (this.#readyState !== DONE) return;
+    if (this.#uploading > 0) {
+      this.#uploading = 0;
+      fireProgress(this.#upload, type);
+      fireProgress(this.#upload, "loadend");
+    }
+    fireProgress(this, type);
+    if (this.#readyState !== DONE) return;
+    fireProgress(this, "loadend");
+  }
+
+  #contentType() {
+    return this.#mimeOverride || (this.#received && this.#received.headers["content-type"]) || "";
+  }
+
+  #text() {
+    if (this.#readyState < LOADING || !this.#received) return "";
+    if (this.#value === undefined) this.#value = decodeBytes(this.#received.body, charsetOf(this.#contentType()));
+    return this.#value;
+  }
+
+  #object(type) {
+    const { body } = this.#received;
+    switch (type) {
+      case "arraybuffer":
+        return body;
+      case "blob":
+        return new Blob([body], { type: this.#contentType() });
+      case "json":
+        try { return JSON.parse(decodeBytes(body, "utf-8")); } catch (_) { return null; }
       default:
-        this.responseText = decodeText();
-        this.response = this.responseText;
+        return this.#responseDocument();
     }
   }
 
   // The response as a Document (XHR standard, "document response"): the bytes parsed as XML when the final MIME type is an
   // XML one (text/xml, application/xml, or one ending in +xml), null when the XML is not well-formed; as HTML when it is
-  // text/html and the page asked for a document -- with the default response type the standard answers null for HTML.
-  _responseDocument() {
-    if (this._document !== undefined) return this._document;
-    const received = this._received;
+  // text/html and the page asked for a document -- with the default response type the standard answers null for HTML. The
+  // final MIME type is the override or the Content-Type, text/xml when there is neither.
+  #responseDocument() {
+    if (this.#document !== undefined) return this.#document;
     let document = null;
-    if (received && /^(text\/xml|application\/xml|[^\s;]+\+xml)$/.test(received.mime)) {
-      document = parseXMLDocument(received.text(), received.mime);
-    } else if (received && received.mime === "text/html" && this.responseType === "document") {
-      document = new DOMParser().parseFromString(received.text(), "text/html");
+    if (this.#received) {
+      const contentType = this.#contentType();
+      const mime = contentType.split(";")[0].trim().toLowerCase() || "text/xml";
+      const text = () => decodeBytes(this.#received.body, charsetOf(contentType));
+      if (/^(text\/xml|application\/xml|[^\s;]+\+xml)$/.test(mime)) document = parseXMLDocument(text(), mime);
+      else if (mime === "text/html" && this.#responseType === "document") document = new DOMParser().parseFromString(text(), "text/html");
     }
-    return (this._document = document);
-  }
-
-  get responseXML() {
-    if (this.responseType !== "" && this.responseType !== "document") {
-      throw exception(`Failed to read the 'responseXML' property from 'XMLHttpRequest': The value is only accessible if the object's 'responseType' is '' or 'document' (was '${this.responseType}').`, "InvalidStateError");
-    }
-    return this.readyState === DONE ? this._responseDocument() : null;
-  }
-
-  _fail(failure) {
-    this._load = null;
-    this.status = 0;
-    this.statusText = "";
-    this._setReady(DONE);
-    const kind = failure && failure.kind;
-    if (kind === "timeout") this._fire("timeout");
-    else if (kind === "abort") this._fire("abort");
-    else this._fire("error", { error: failure && failure.error });
-    this._fire("loadend");
+    return (this.#document = document);
   }
 }
-for (const [name, value] of [["UNSENT", UNSENT], ["OPENED", OPENED], ["HEADERS_RECEIVED", HEADERS_RECEIVED], ["LOADING", LOADING], ["DONE", DONE]]) {
-  Object.defineProperty(XMLHttpRequest, name, { value, enumerable: true });
-  Object.defineProperty(XMLHttpRequest.prototype, name, { value, enumerable: true });
-}
+defineHandlerAttributes(XMLHttpRequest.prototype, ["readystatechange"]);
+defineConstants(XMLHttpRequest, { UNSENT, OPENED, HEADERS_RECEIVED, LOADING, DONE });

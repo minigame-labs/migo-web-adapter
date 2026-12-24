@@ -31,7 +31,7 @@ import { CharacterData, Comment, Text } from "./character-data.js";
 import { HTMLFormElement, HTMLInputElement, HTMLTextAreaElement } from "./text-control.js";
 import EventTarget, { runEventHandler, setWindowTarget } from "./event-target.js";
 import { markTrusted } from "./event-state.js";
-import { Event, UIEvent, TouchEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, CompositionEvent, DeviceMotionEvent, DeviceOrientationEvent, ProgressEvent, CustomEvent, ErrorEvent, FocusEvent, InputEvent, SubmitEvent, keyCharCode } from "./events.js";
+import { Event, UIEvent, TouchEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, CompositionEvent, DeviceMotionEvent, DeviceOrientationEvent, ProgressEvent, CustomEvent, ErrorEvent, CloseEvent, FocusEvent, InputEvent, SubmitEvent, keyCharCode } from "./events.js";
 import { MessageChannel, MessagePort, MessageEvent } from "./message-channel.js";
 import { OffscreenCanvas } from "./offscreen-canvas.js";
 import { GamepadEvent, connectGamepadEvents } from "./gamepad.js";
@@ -49,7 +49,7 @@ import { HTMLCollection } from "./html-collection.js";
 import { NodeList } from "./node-list.js";
 import { DOMRectList } from "./dom-rect.js";
 import { installPrefixedAliases } from "./prefixed-aliases.js";
-import XMLHttpRequest from "./xhr.js";
+import XMLHttpRequest, { XMLHttpRequestEventTarget, XMLHttpRequestUpload } from "./xhr.js";
 import WebSocket from "./websocket.js";
 import FileReader from "./file-reader.js";
 import Intl from "./intl.js";
@@ -557,7 +557,7 @@ if (!globalThis.__migoWebAdapterInjected) {
     FocusEvent, InputEvent, SubmitEvent, PopStateEvent, HashChangeEvent,
     Image, Audio,
     UserActivation, MediaDevices, Clipboard,
-    XMLHttpRequest, WebSocket, FileReader,
+    XMLHttpRequest, XMLHttpRequestEventTarget, XMLHttpRequestUpload, WebSocket, FileReader,
     Storage, localStorage, sessionStorage,
     // window EventTarget surface (touch/resize/etc.). Games commonly do
     // `window.addEventListener('touchstart', ...)`.
@@ -599,7 +599,7 @@ if (!globalThis.__migoWebAdapterInjected) {
   // Attr and NamedNodeMap: what `element.attributes` holds (attributes.js). PerformanceTiming and PerformanceNavigation:
   // what `performance.timing` and `performance.navigation` are (navigation-timing.js).
   // The CSSOM's interfaces: a page adds a rule -- most often an @font-face -- through a <style>'s sheet (cssom.js).
-  const standard = { Attr, NamedNodeMap, HTMLCollection, NodeList, DOMRectList, PerformanceTiming, PerformanceNavigation, CSSStyleDeclaration, StyleSheet, CSSStyleSheet, StyleSheetList, CSSRuleList, CSSRule, CSSStyleRule, CSSGroupingRule, CSSMediaRule, CSSFontFaceRule, MediaList, TextEncoder, TextDecoder, Blob, File, FormData, AbortController, AbortSignal, Headers, Request, Response, fetch, DOMParser, XMLSerializer, NodeFilter, NodeIterator, TreeWalker, Worker, FontFace, FontFaceSet, FontFaceSetLoadEvent, ReadableStream, ReadableStreamDefaultReader, WritableStream, WritableStreamDefaultWriter, TransformStream, CompressionStream, DecompressionStream, ProgressEvent, ScreenOrientation, ResizeObserver, ResizeObserverEntry, ResizeObserverSize, IntersectionObserver, IntersectionObserverEntry, MutationObserver, MutationRecord, CustomEvent, ErrorEvent, PromiseRejectionEvent, MessageChannel, MessagePort, MessageEvent, OffscreenCanvas };
+  const standard = { Attr, NamedNodeMap, HTMLCollection, NodeList, DOMRectList, PerformanceTiming, PerformanceNavigation, CSSStyleDeclaration, StyleSheet, CSSStyleSheet, StyleSheetList, CSSRuleList, CSSRule, CSSStyleRule, CSSGroupingRule, CSSMediaRule, CSSFontFaceRule, MediaList, TextEncoder, TextDecoder, Blob, File, FormData, AbortController, AbortSignal, Headers, Request, Response, fetch, DOMParser, XMLSerializer, NodeFilter, NodeIterator, TreeWalker, Worker, FontFace, FontFaceSet, FontFaceSetLoadEvent, ReadableStream, ReadableStreamDefaultReader, WritableStream, WritableStreamDefaultWriter, TransformStream, CompressionStream, DecompressionStream, ProgressEvent, ScreenOrientation, ResizeObserver, ResizeObserverEntry, ResizeObserverSize, IntersectionObserver, IntersectionObserverEntry, MutationObserver, MutationRecord, CustomEvent, ErrorEvent, CloseEvent, PromiseRejectionEvent, MessageChannel, MessagePort, MessageEvent, OffscreenCanvas };
   for (const name of Object.keys(standard)) {
     if (typeof globalThis[name] === "undefined") surface[name] = standard[name];
   }

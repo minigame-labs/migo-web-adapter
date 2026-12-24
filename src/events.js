@@ -325,6 +325,16 @@ export class ErrorEvent extends Event {
   }
 }
 
+// CloseEvent: how a WebSocket's connection ended -- the code and the reason of the close, and whether both ends agreed to it.
+export class CloseEvent extends Event {
+  constructor(type, init = {}) {
+    super(type, init);
+    this.wasClean = !!init.wasClean;
+    this.code = init.code & 0xffff;
+    this.reason = init.reason === undefined ? "" : String(init.reason);
+  }
+}
+
 export class DeviceMotionEvent extends Event {
   constructor(type, init = {}) {
     super(type, init);
