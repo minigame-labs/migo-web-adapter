@@ -361,6 +361,39 @@ eventAttributes(SubmitEvent, "submitter");
 
 // CustomEvent: an event carrying `detail`, what a page dispatches between its own parts (three.js's examples, any
 // game's event bus); ErrorEvent: an error as a window or worker reports it (Pixi 8 makes one for a failed asset).
+/// What a CSS animation tells its element (CSS Animations 1, 4): `animationstart`, `animationiteration`, `animationend`,
+/// `animationcancel`.
+export class AnimationEvent extends Event {
+  constructor(type, init = {}) {
+    super(type, init);
+    this.animationName = String(init.animationName ?? "");
+    this.elapsedTime = Number(init.elapsedTime ?? 0);
+    this.pseudoElement = String(init.pseudoElement ?? "");
+  }
+}
+eventAttributes(AnimationEvent, "animationName elapsedTime pseudoElement");
+
+/// What a CSS transition does (CSS Transitions 1, 6): `transitionrun`, `transitionstart`, `transitionend`, `transitioncancel`.
+export class TransitionEvent extends Event {
+  constructor(type, init = {}) {
+    super(type, init);
+    this.propertyName = String(init.propertyName ?? "");
+    this.elapsedTime = Number(init.elapsedTime ?? 0);
+    this.pseudoElement = String(init.pseudoElement ?? "");
+  }
+}
+eventAttributes(TransitionEvent, "propertyName elapsedTime pseudoElement");
+
+/// What an Animation does (Web Animations 1, 6.7): `finish`, `cancel`, `remove`.
+export class AnimationPlaybackEvent extends Event {
+  constructor(type, init = {}) {
+    super(type, init);
+    this.currentTime = init.currentTime ?? null;
+    this.timelineTime = init.timelineTime ?? null;
+  }
+}
+eventAttributes(AnimationPlaybackEvent, "currentTime timelineTime");
+
 export class CustomEvent extends Event {
   constructor(type, init = {}) {
     super(type, init);

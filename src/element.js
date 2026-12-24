@@ -17,6 +17,9 @@ import DOMException from "./dom-exception.js";
 import { hostImages } from "./image-registry.js";
 import { pointerLockMembers } from "./pointer-lock.js";
 import { htmlCollection } from "./html-collection.js";
+import { classNameOf, setClass } from "./animated-values.js";
+import { elementAnimations, ownStyle } from "./css-animations.js";
+import { animate } from "./web-animations.js";
 import { readsStyleSheets } from "./cssom.js";
 import { BASE_URI, documentBaseURI, resolveAddress, setDocumentBase, withinPackage } from "./origin.js";
 import { parseHtmlFragment, serializeChildren, serializeNode } from "./html-fragment.js";
@@ -36,7 +39,7 @@ import {
 import { classOf, noteClass, reflects, reflectsAttribute } from "./interface-registry.js";
 import { noteAttribute, noteChildList } from "./mutation-observer.js";
 import { blurElement, focusElement, moveFocus } from "./focus.js";
-import { adoptedOf, cascadedValue, isStyleSheetLink, sheetFor, sheetsOfShadow, styleSheetsChanged } from "./style-sheets.js";
+import { adoptedOf, attributeChanged as attributeStyled, cascadedValue, isStyleSheetLink, sheetFor, sheetsOfShadow, styleSheetsChanged } from "./style-sheets.js";
 import { defineElementEventHandlers, isElementHandlerName, setHandler, setHandlerAttribute } from "./element-event-handlers.js";
 import { Event, MouseEvent } from "./events.js";
 import {
@@ -916,8 +919,8 @@ export class Element extends Node {
   constructor() {
     super();
     Object.defineProperty(this, STYLE, { value: new CSSStyleDeclaration() });
+    ownStyle(this, this[STYLE]);
     this.classList = new ClassList(this);
-    this.className = "";
     this.id = "";
     this.scrollLeft = 0;
     this.scrollTop = 0;
@@ -1229,8 +1232,8 @@ export default class HTMLElement extends Element {
     const old = attributeValue(this, key);
     (this._attrs || (this._attrs = new Map())).set(key, text);
     noteAttribute(this, key, old);
-    styleSheetsChanged();
-    if (key === "class") this.className = text;
+    attributeStyled(key);
+    if (key === "class") setClass(this, text);
     else if (key === "id") this.id = text;
     else if (key === "style") setStyleAttribute(this, text);
     else if (isElementHandlerName(key)) setHandlerAttribute(this, key.slice(2), text);
@@ -1260,8 +1263,8 @@ export default class HTMLElement extends Element {
     forgetAttributeNamespace(this, key);
     if (this._attrs) this._attrs.delete(key);
     if (old !== null) noteAttribute(this, key, old);
-    styleSheetsChanged();
-    if (key === "class") this.className = "";
+    attributeStyled(key);
+    if (key === "class") setClass(this, "");
     else if (key === "id") this.id = "";
     else if (key === "style") removeStyleAttribute(this);
     else if (isElementHandlerName(key)) setHandler(this, key.slice(2), null);
@@ -1302,10 +1305,10 @@ export default class HTMLElement extends Element {
   // control threw "getClientRects is not a function".
   getClientRects() { return clientRects(this); }
 
-  // Web Animations' `getAnimations()`: the animations running on the element (and with `{ subtree: true }`, on its
-  // descendants). The adapter runs no CSS animation or transition and has no `animate()`, so there are none. Kuzushi's
-  // loading overlay waits for the ones its stylesheet starts before it removes itself, and threw.
-  getAnimations() { return []; }
+  // Web Animations 6.8 (web-animations.js): the animations and transitions of the element, and with `{ subtree: true }` of what
+  // is in it, and one of its own.
+  getAnimations(options = {}) { return elementAnimations(this, options); }
+  animate(keyframes, options) { return animate(this, keyframes, options); }
 
   // Focus decides where key events go (index.js, "Physical keyboard"): the element focused, else <body> (focus.js).
   focus() { focusElement(this); }
@@ -1321,6 +1324,10 @@ export default class HTMLElement extends Element {
 installReflectedAttributes(HTMLElement);
 for (const [name, { get }] of Object.entries(offsetAccessors)) Object.defineProperty(HTMLElement.prototype, name, { get, enumerable: true, configurable: true });
 reflects(Element, ["part"]);
+Object.defineProperty(Element.prototype, "className", classNameOf((element, old, text) => {
+  noteAttribute(element, "class", old === "" && !element._attrs?.has("class") ? null : old);
+  noteAttributeChanged(element, "class", old, text);
+}));
 // The methods that end by telling the custom elements what they did ([CEReactions]).
 giveReactions(Node.prototype, ["appendChild", "insertBefore", "removeChild", "replaceChild", "cloneNode", "textContent"]);
 giveReactions(HTMLElement.prototype, ["innerHTML", "outerHTML", "innerText", "outerText", "setAttribute", "removeAttribute", "toggleAttribute"]);

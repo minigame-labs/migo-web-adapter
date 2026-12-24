@@ -16,6 +16,7 @@
 // through the declaration is the attribute's value when it is next read, and removing the attribute empties it.
 // styleAttribute / setStyleAttribute / removeStyleAttribute are that, for element.js and canvas.js.
 
+import { styleChanges } from "./animated-values.js";
 import { CSS_PROPERTIES } from "./css-properties.js";
 import { canonicalValue } from "./css-value.js";
 
@@ -95,6 +96,7 @@ export const stylePriorityGeneration = () => priorityGeneration;
 const descriptors = new Map();
 // What a declaration does to its private values, for the accessors and functions outside the class.
 let valueOf, declare, undeclare;
+export let withDeclarations;
 
 function declaredProperty(key) {
   let descriptor = descriptors.get(key);
@@ -126,6 +128,7 @@ export class CSSStyleDeclaration {
   static {
     valueOf = (style, key) => style.#values.get(key) ?? "";
     undeclare = (style, key) => {
+      if (key in style) styleChanges(style, key, style.#values.get(key) ?? style[key]);
       style.#values.delete(key);
       delete style[key];
       style.#onChange?.();
@@ -138,9 +141,25 @@ export class CSSStyleDeclaration {
       changed.add(style);
       if (priorities.get(style)?.delete(key)) priorityGeneration++;
       if (text === "") { undeclare(style, key); return; }
-      if (!style.#values.has(key)) Object.defineProperty(style, key, declaredProperty(key));
+      const old = style.#values.get(key);
+      if (old !== text) styleChanges(style, key, old ?? "");
+      if (old === undefined) Object.defineProperty(style, key, declaredProperty(key));
       style.#values.set(key, text);
       style.#onChange?.();
+    };
+    // Runs `read` with the declarations `olds` as they were: key -> value, "" for one that was not there.
+    withDeclarations = (style, olds, read) => {
+      const put = (values) => {
+        for (const [key, text] of values) {
+          if (text === "") { style.#values.delete(key); delete style[key]; continue; }
+          if (!(key in CSSStyleDeclaration.prototype)) { style[key] = text; continue; } // as setProperty keeps one
+          if (!style.#values.has(key)) Object.defineProperty(style, key, declaredProperty(key));
+          style.#values.set(key, text);
+        }
+      };
+      const current = [...olds.keys()].map((key) => [key, style.#values.get(key) ?? style[key] ?? ""]);
+      put(olds);
+      try { return read(); } finally { put(current); }
     };
   }
 
@@ -149,6 +168,7 @@ export class CSSStyleDeclaration {
     const key = keyOf(name);
     const text = value === null || value === undefined ? "" : String(value);
     if (text.trim() === "") { this.removeProperty(name); return; }
+    if (!(key in CSSStyleDeclaration.prototype)) styleChanges(this, key, this[key] ?? "");
     this[key] = text;
     changed.add(this);
     // One no browser has, a custom property most often, is kept as the page wrote it.

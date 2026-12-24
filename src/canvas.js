@@ -3,6 +3,9 @@
 // height, toDataURL). migo.createCanvas() already does that, so we just
 // expose a constructor wrapper for the `new Canvas()` form.
 
+import { noteAttribute } from "./mutation-observer.js";
+import { classNameOf, setClass } from "./animated-values.js";
+import { ownStyle } from "./css-animations.js";
 import { attributeValue, keepAttributeMethods, setAttributeValue } from "./own-attributes.js";
 import { domRect } from "./dom-rect.js";
 import EventTarget, { runEventHandler } from "./event-target.js";
@@ -51,6 +54,7 @@ export default function Canvas() {
   // And assigning a string to it sets its declarations, as `[PutForwards=cssText]` does on any element (element.js).
   try {
     const declaration = styleDeclaration(c.style);
+    ownStyle(c, declaration);
     Object.defineProperty(c, "style", {
       configurable: true,
       enumerable: false,
@@ -86,7 +90,7 @@ function reflectAttributes(c) {
       const key = String(name).toLowerCase();
       const text = String(value);
       if (key === "id") this.id = text;
-      else if (key === "class") this.className = text;
+      else if (key === "class") setClass(this, text);
       else if (key === "style") setStyleAttribute(this, text);
       else if (isElementHandlerName(key)) this[key] = compileHandler(text);
       set.call(this, name, value);
@@ -115,7 +119,7 @@ function reflectAttributes(c) {
         const key = String(name).toLowerCase();
         forgetAttributeNode(this, key, attributeValue(this, key));
         if (key === "id") this.id = "";
-        else if (key === "class") this.className = "";
+        else if (key === "class") setClass(this, "");
         else if (key === "style") removeStyleAttribute(this);
         else if (isElementHandlerName(key)) this[key] = null;
         remove.call(this, name);
@@ -242,7 +246,7 @@ function installElementMembers(c) {
     writable: true,
   });
   define("dataset", { get() { return this._dataset || (this._dataset = datasetOf(this)); } });
-  define("className", { value: "", writable: true });
+  define("className", classNameOf((element, old) => noteAttribute(element, "class", old === "" ? null : old)));
   define("classList", { get() { return this._classList || (this._classList = new ClassList(this)); } });
   define("contains", { value(other) { return other === this; }, writable: true });
   define("toBlob", { value: toBlob, writable: true });

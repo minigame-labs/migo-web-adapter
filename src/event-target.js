@@ -85,6 +85,14 @@ export default class EventTarget {
       try { this._runListeners(event, state, capturing, self); } finally { event.type = "wheel"; }
       return;
     }
+    // And one that hears the end of an animation under its older name alone (DOM 2.9, "inner invoke").
+    const older = event.isTrusted ? OLDER_NAMES[event.type] : undefined;
+    if (older !== undefined && !(list && list.length > 0)) {
+      const { type } = event;
+      event.type = older;
+      try { this._runListeners(event, state, capturing, self); } finally { event.type = type; }
+      return;
+    }
     if (list && list.length > 0) this._callListeners(list, event, state, capturing, self);
     // The `on<type>` property of the window and of a document is the last of the listeners of the pass that is not capturing.
     if (!capturing && !state.stopImmediate && typeof this._runHandler === "function") this._runHandler(event, self);
@@ -161,6 +169,11 @@ export default class EventTarget {
     reportException(error);
   }
 }
+
+const OLDER_NAMES = {
+  __proto__: null, animationstart: "webkitAnimationStart", animationiteration: "webkitAnimationIteration", animationend: "webkitAnimationEnd",
+  transitionend: "webkitTransitionEnd",
+};
 
 // The nodes an event at `target` passes through, from it up.
 function pathFrom(target, event) {

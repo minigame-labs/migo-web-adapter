@@ -34,6 +34,7 @@
 //
 // Laid out against Chromium 159, the canvases of 400 js13k games (a sample of every seventh, 344 canvases in no-quirks
 // pages) land where Chromium puts them, but for those a box beside their ancestors in a block moves: a heading above.
+import { animatedValues, updateStyles } from "./animated-values.js";
 import { attributeValue } from "./own-attributes.js";
 import { cascadedValue, cascadesAreVolatile, cascadeVersion, withCascadePass } from "./style-sheets.js";
 import { CSSStyleDeclaration, stylePriorityGeneration } from "./css-style.js";
@@ -103,8 +104,9 @@ function pixelsOf(n, unit, basis, view, fontSize) {
 const MATH_TOKEN = /\s*(?:([a-z-]+)\(|((?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)(%|[a-z]+)?|([()+\-*/,]))/iy;
 
 /// A math function -- `calc()`, `min()`, `max()`, `clamp()`, nested -- as { length } (px) or { number }, or null when it
-/// is not one the layout can resolve: a unit it does not know, a percentage of nothing, a type error.
-function mathOf(text, basis, view, fontSize) {
+/// is not one that can be resolved: a unit `dimension` does not know, a percentage of nothing, a type error. `dimension`
+/// has the number of what the function is a length of, px or another, for so many of a unit.
+function mathOf(text, dimension) {
   const tokens = [];
   MATH_TOKEN.lastIndex = 0;
   const source = String(text);
@@ -116,9 +118,9 @@ function mathOf(text, basis, view, fontSize) {
     else if (m[2] !== undefined) {
       if (m[3] === undefined) tokens.push({ number: Number(m[2]) });
       else {
-        const px = pixelsOf(Number(m[2]), m[3], basis, view, fontSize);
-        if (px === null) return null;
-        tokens.push({ length: px });
+        const length = dimension(Number(m[2]), m[3]);
+        if (length === null) return null;
+        tokens.push({ length });
       }
     } else tokens.push({ op: m[4] });
   }
@@ -194,7 +196,7 @@ function lengthOf(value, basis, view, fontSize) {
   if (value === undefined || value === null || value === "") return null;
   if (typeof value === "number") return Number.isFinite(value) ? value : null;
   if (MATH_FUNCTION.test(String(value))) {
-    const v = mathOf(value, basis, view, fontSize);
+    const v = mathOf(value, (n, unit) => pixelsOf(n, unit, basis, view, fontSize));
     if (!v) return null;
     return v.length !== undefined ? v.length : v.number === 0 ? 0 : null;
   }
@@ -210,6 +212,19 @@ export function lengthIn(element, text, basis = null) {
   return lengthOf(text, basis, view, parseFloat(computedFont(element).fontSize) || 16);
 }
 
+const TIME_UNITS = { ms: 1, s: 1000 };
+const CSS_TIME = new RegExp(String.raw`^\s*${NUMBER}(ms|s)\s*$`, "i");
+
+/// `text`, a CSS time or a math function giving one, in milliseconds; null where it is none.
+export function timeIn(text) {
+  if (MATH_FUNCTION.test(text)) {
+    const v = mathOf(text, (n, unit) => (unit.toLowerCase() in TIME_UNITS ? n * TIME_UNITS[unit.toLowerCase()] : null));
+    return v && v.length !== undefined ? v.length : null;
+  }
+  const match = CSS_TIME.exec(text);
+  return match === null ? null : Number(match[1]) * TIME_UNITS[match[2].toLowerCase()];
+}
+
 /// `text`, a CSS number or a math function giving one, on `element`; null where it is none.
 export function numberIn(element, text) {
   return numberOf(text, { width: +globalThis.innerWidth || 0, height: +globalThis.innerHeight || 0, rootFontSize: 16 }, parseFloat(computedFont(element).fontSize) || 16);
@@ -219,7 +234,7 @@ export function numberIn(element, text) {
 function numberOf(value, view, fontSize) {
   const text = String(value).trim();
   if (MATH_FUNCTION.test(text)) {
-    const v = mathOf(text, null, view, fontSize);
+    const v = mathOf(text, (n, unit) => pixelsOf(n, unit, null, view, fontSize));
     return v && v.number !== undefined ? v.number : null;
   }
   const n = text.endsWith("%") ? Number(text.slice(0, -1)) / 100 : Number(text);
@@ -1441,6 +1456,7 @@ const laidOut = (canvas, innerWidth, innerHeight) => keptOr(keptBoxes, canvas, i
 
 // What `lay` answers of `element` in this window, or what it answered last (in `boxes`) while nothing it reads has changed.
 function keptOr(boxes, element, innerWidth, innerHeight, lay) {
+  updateStyles();
   const stamp = stampOf(element, innerWidth, innerHeight);
   const kept = stamp !== null ? boxes.get(element) : undefined;
   if (kept !== undefined && sameStamp(kept.stamp, stamp) && (kept.beside === null || sameStamp(kept.besideStamp, stampOfAll(kept.beside)))) return kept.box;
@@ -1491,7 +1507,7 @@ function stampOf(canvas, innerWidth, innerHeight) {
 function stampElement(stamp, node) {
   const style = node.style;
   if (!(style instanceof CSSStyleDeclaration)) return false;
-  stamp.push(node.id, node.className);
+  stamp.push(node.id, node.className, animatedValues(node));
   for (const key of Object.keys(style)) stamp.push(key, style[key]);
   stamp.push(END_OF_ELEMENT);
   return true;

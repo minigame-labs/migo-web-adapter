@@ -1,3 +1,6 @@
+import { updateStyles } from "./animated-values.js";
+import { setStyleWake } from "./css-animations.js";
+import { advance, animationsWaiting, nextWake, sendEvents, setAnimationWake } from "./web-animations.js";
 import { attributeValue } from "./own-attributes.js";
 import { deliverResizeObservations, setRenderingUpdate } from "./resize-observer.js";
 import { updateIntersectionObservations, setIntersectionRenderingUpdate } from "./intersection-observer.js";
@@ -5,7 +8,7 @@ import { reportException } from "./report.js";
 import { borderBoxesOf, boxOf, isCanvas, placementOf, sizedByCss } from "./layout.js";
 import { theScreen } from "./screen.js";
 import Canvas from "./canvas.js";
-import { cascadedValue } from "./style-sheets.js";
+import { cascadedValue, cascadeVersion, withCascadePass } from "./style-sheets.js";
 import { setHidden } from "./hidden-fields.js";
 import { runClassicScript } from "./element.js";
 import { flatChildren, flatParent } from "./shadow-tree.js";
@@ -62,12 +65,17 @@ import { flatChildren, flatParent } from "./shadow-tree.js";
 export { boxOf };
 
 
-// Each from the cascade of the element's style attribute and the page's style sheets (style-sheets.js).
-function hidden(node) {
-  if (!node || typeof node !== "object" || node.nodeType === 3) return false;
-  const opacity = cascadedValue(node, "opacity");
-  return cascadedValue(node, "display") === "none" || cascadedValue(node, "visibility") === "hidden"
-    || opacity === "0" || opacity === 0;
+// Whether `canvas` is shown: it and everything it is in is displayed and not wholly transparent, and the nearest of them to
+// say so has it visible. Each from the cascade of the element's style attribute and the page's style sheets (style-sheets.js).
+function isShown(canvas) {
+  let visibility = "";
+  for (let node = canvas; node && node.nodeType !== 9; node = flatParent(node)) {
+    if (cascadedValue(node, "display") === "none") return false;
+    if (visibility === "") visibility = String(cascadedValue(node, "visibility") ?? "").trim().toLowerCase();
+    const opacity = cascadedValue(node, "opacity");
+    if (opacity !== "" && Number(opacity) <= 0) return false;
+  }
+  return visibility !== "hidden" && visibility !== "collapse";
 }
 
 // Where CSS stacks a canvas among the others: `z-index` orders the positioned ones, an integer above or below the
@@ -81,22 +89,25 @@ function stackLevel(canvas) {
   return Number.isFinite(level) ? level : 0;
 }
 
+// The canvases under `root` in document order, found again when the tree has changed: a page of a few hundred elements was
+// gone through, and each asked whether it was shown, for every frame.
+let found = { root: null, version: -1, canvases: [] };
+function canvasesIn(root) {
+  if (found.root === root && found.version === cascadeVersion()) return found.canvases;
+  const canvases = [];
+  const visit = (node, depth) => {
+    if (isCanvas(node)) { canvases.push(node); return; }
+    if (depth < 512) for (const child of flatChildren(node)) if (child.nodeType !== 3) visit(child, depth + 1);
+  };
+  visit(root, 0);
+  found = { root, version: cascadeVersion(), canvases };
+  return canvases;
+}
+
 /// The canvases `root` shows, bottom to top: every canvas under it in document order, leaving out a subtree that is not
 /// displayed (`display: none` on it or an ancestor) and a canvas that is not visible, stacked by `z-index`.
 export function shownCanvases(root) {
-  const shown = [];
-  const visit = (node, depth) => {
-    if (!node || depth > 64 || hidden(node)) return;
-    if (isCanvas(node)) {
-      shown.push(node);
-      return;
-    }
-    const children = flatChildren(node);
-    if (children && typeof children.length === "number") {
-      for (let i = 0; i < children.length; i++) visit(children[i], depth + 1);
-    }
-  };
-  visit(root, 0);
+  const shown = withCascadePass(() => canvasesIn(root).filter(isShown));
   if (shown.length < 2) return shown;
   const levels = new Map(shown.map((canvas) => [canvas, stackLevel(canvas)]));
   return shown.sort((a, b) => levels.get(a) - levels.get(b));
@@ -222,7 +233,7 @@ function backgroundsUnder(ctx, canvases, from, innerWidth, innerHeight) {
       painted.add(box.element);
       const colour = backgroundOf(ctx, box.element);
       if (colour && box.width > 0 && box.height > 0) {
-        backgrounds.push({ colour, box, opacity: box.element === canvas ? opacityOf(canvas) : 1 });
+        backgrounds.push({ colour, box, opacity: opacityOf(box.element) });
       }
     }
     return backgrounds;
@@ -267,11 +278,15 @@ function smoothOf(canvas) {
   return !NEAREST.has(String(value).trim().toLowerCase());
 }
 
-function opacityOf(canvas) {
-  const value = cascadedValue(canvas, "opacity");
-  if (value === undefined || value === null || value === "") return 1;
-  const n = Number(value);
-  return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 1;
+// How opaque an element is drawn: as it is, in what it is in.
+function opacityOf(element) {
+  let opacity = 1;
+  for (let node = element; node && node.nodeType !== 9; node = flatParent(node)) {
+    const value = cascadedValue(node, "opacity");
+    const n = value === undefined || value === null || value === "" ? 1 : String(value).trim().endsWith("%") ? parseFloat(value) / 100 : Number(value);
+    if (Number.isFinite(n)) opacity *= Math.min(1, Math.max(0, n));
+  }
+  return opacity;
 }
 
 
@@ -279,6 +294,7 @@ function opacityOf(canvas) {
 export function installDisplay(win, document) {
   const hostRequest = win.requestAnimationFrame;
   const hostCancel = win.cancelAnimationFrame;
+  const hostTimeout = win.setTimeout;
   if (typeof hostRequest !== "function") return null;
 
   let callbacks = new Map();
@@ -518,8 +534,33 @@ export function installDisplay(win, document) {
     ctx.globalAlpha = 1;
   };
 
+  // What the page's animations do in a frame comes before its callbacks, in callbacks of the host's own: they are moved on,
+  // then the promises they keep are heard, then the events they have are sent.
+  let animating = false;
+  const requestFrame = () => {
+    if (animationsWaiting()) {
+      animating = true;
+      hostRequest.call(win, advance);
+      hostRequest.call(win, sendEvents);
+    }
+    pending = hostRequest.call(win, runFrame);
+  };
+  let waking = null;
+  const wakeForAnimations = () => {
+    const wait = nextWake();
+    if (wait === null || pending !== null) return;
+    // Rather a frame late than one early, which has nothing to tell yet.
+    if (wait <= 16) { requestFrame(); return; }
+    const at = win.performance.now() + wait;
+    if (waking !== null && waking.at <= at + 1) return;
+    if (waking !== null) win.clearTimeout(waking.id);
+    waking = { at, id: hostTimeout.call(win, () => { waking = null; if (pending === null) requestFrame(); }, Math.min(wait, 0x7fffffff)) };
+  };
+
   const runFrame = (time) => {
     pending = null;
+    if (!animating && animationsWaiting()) { advance(time); sendEvents(); }
+    animating = false;
     const due = callbacks;
     callbacks = new Map();
     running = due;
@@ -531,6 +572,8 @@ export function installDisplay(win, document) {
       }
     }
     running = null;
+    // The styles are what the callbacks left: what that starts, starts here.
+    updateStyles();
     // The resize step comes after the frame's callbacks and before it is painted (resize-observer.js).
     deliverResizeObservations();
     // Then whether observed elements are in the viewport (intersection-observer.js).
@@ -540,12 +583,15 @@ export function installDisplay(win, document) {
     } catch (error) {
       reportException(error);
     }
+    wakeForAnimations();
   };
 
   // A frame with no callbacks of its own, for a resize observation to be checked in.
   const requestRenderingUpdate = () => {
-    if (pending === null) pending = hostRequest.call(win, runFrame);
+    if (pending === null) requestFrame();
   };
+  setAnimationWake(requestRenderingUpdate);
+  setStyleWake(requestRenderingUpdate);
   setRenderingUpdate(requestRenderingUpdate);
   setIntersectionRenderingUpdate(requestRenderingUpdate);
 
@@ -599,13 +645,13 @@ export function installDisplay(win, document) {
     }
     const id = nextId++;
     callbacks.set(id, callback);
-    if (pending === null) pending = hostRequest.call(win, runFrame);
+    if (pending === null) requestFrame();
     return id;
   };
   win.cancelAnimationFrame = function cancelAnimationFrame(id) {
     callbacks.delete(id);
     if (running !== null) running.delete(id);
-    if (callbacks.size === 0 && pending !== null && typeof hostCancel === "function") {
+    if (callbacks.size === 0 && pending !== null && !animationsWaiting() && typeof hostCancel === "function") {
       hostCancel.call(win, pending);
       pending = null;
     }

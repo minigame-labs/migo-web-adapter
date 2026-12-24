@@ -15,9 +15,10 @@
 //
 // Not done: the pseudo-elements' own rules -- one answers as one no rule makes -- and the shorthands of what no page reads
 // (`grid`, `mask`, ...), which answer what was written.
-import { customPropertiesOf, customPropertyOf, declaredValue } from "./style-sheets.js";
+import { updateStyles } from "./animated-values.js";
+import { customPropertiesOf, customPropertyOf, declaredValue, valueSaid } from "./style-sheets.js";
 import { computedFont } from "./computed-font.js";
-import { isCanvas, lengthIn, numberIn, usedEdges } from "./layout.js";
+import { givenBox, isCanvas, lengthIn, numberIn, timeIn, usedEdges } from "./layout.js";
 import { insetsOf } from "./offsets.js";
 import { INHERITED, INITIAL_VALUES, LONGHANDS, PREFIXED } from "./computed-properties.js";
 import { computedColour, isColour } from "./css-colour.js";
@@ -33,8 +34,17 @@ const CORNERS = ["TopLeft", "TopRight", "BottomRight", "BottomLeft"];
 const words = (text) => splitTopLevel(text, " ").filter((word) => word !== "");
 const items = (text) => splitTopLevel(text, ",").map((item) => item.trim()).filter((item) => item !== "");
 
-// A length as a computed style writes it: Chromium lays out in 64ths of a px and writes six significant digits.
-const px = (length) => `${Number((Math.trunc(length * 64) / 64).toPrecision(6))}px`;
+// A length as a computed style writes it: Chromium lays out in 64ths of a px and writes six significant digits, the last one
+// even where it is as near to two.
+const px = (length) => {
+  const size = Math.trunc(length * 64) / 64;
+  const written = size.toPrecision(6);
+  // A 64th has six decimals: `exact` is all of it, and a tie is a 5 with nothing after it.
+  const exact = size.toFixed(6);
+  const decimals = (written.split(".")[1] ?? "").length;
+  const tie = decimals < 6 && /^50*$/.test(exact.slice(exact.length - 6 + decimals));
+  return `${Number(tie && Number(written.at(-1)) % 2 !== 0 ? exact.slice(0, exact.length - 6 + decimals) : written)}px`;
+};
 // Four sides' values as their shorthand writes them, its repeated ones left out.
 const shorthandOf = ([top, right, bottom, left]) => (
   right !== left ? [top, right, bottom, left] : top !== bottom ? [top, right, bottom] : top !== right ? [top, right] : [top]).join(" ");
@@ -46,7 +56,8 @@ const ofFour = (text, index) => {
 // ---- a longhand's part of the shorthand it was written in ---------------------------------------------------------------
 
 const LINE_STYLES = /^(?:none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset|auto)$/i;
-const TIME = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:ms|s)$/i;
+const MATH = /^(?:calc|min|max|clamp)\(/i;
+const isTime = (word) => timeIn(word) !== null;
 const EASING = /^(?:ease|linear|ease-in|ease-out|ease-in-out|step-start|step-end|(?:cubic-bezier|steps|linear)\(.*\))$/i;
 const LENGTH = /^(?:[+-]?(?:\d+\.?\d*|\.\d+)(?:[a-z]+|%)?|thin|medium|thick|(?:calc|min|max|clamp)\(.*\))$/i;
 const colourIn = (text) => words(text).find(isColour);
@@ -54,23 +65,23 @@ const styleIn = (text) => words(text).find((word) => LINE_STYLES.test(word));
 const widthIn = (text) => words(text).find((word) => LENGTH.test(word) && !isColour(word));
 
 const EACH = {
-  transitionDuration: (parts) => parts.filter((word) => TIME.test(word))[0] ?? "0s",
-  transitionDelay: (parts) => parts.filter((word) => TIME.test(word))[1] ?? "0s",
+  transitionDuration: (parts) => parts.filter((word) => isTime(word))[0] ?? "0s",
+  transitionDelay: (parts) => parts.filter((word) => isTime(word))[1] ?? "0s",
   transitionTimingFunction: (parts) => parts.find((word) => EASING.test(word)) ?? "ease",
-  transitionProperty: (parts) => parts.find((word) => !TIME.test(word) && !EASING.test(word) && !/^(?:normal|allow-discrete)$/i.test(word)) ?? "all",
+  transitionProperty: (parts) => parts.find((word) => !isTime(word) && !EASING.test(word) && !/^(?:normal|allow-discrete)$/i.test(word)) ?? "all",
 };
 EACH.animationDuration = EACH.transitionDuration;
 EACH.animationDelay = EACH.transitionDelay;
 EACH.animationTimingFunction = EACH.transitionTimingFunction;
 const ANIMATION_WORDS = {
-  animationIterationCount: [/^(?:infinite|\d+\.?\d*|\.\d+)$/i, "1"],
-  animationDirection: [/^(?:normal|reverse|alternate|alternate-reverse)$/i, "normal"],
-  animationFillMode: [/^(?:none|forwards|backwards|both)$/i, "none"],
-  animationPlayState: [/^(?:running|paused)$/i, "running"],
+  animationIterationCount: [(word) => /^(?:infinite|\d+\.?\d*|\.\d+)$/i.test(word) || (MATH.test(word) && !isTime(word)), "1"],
+  animationDirection: [(word) => /^(?:normal|reverse|alternate|alternate-reverse)$/i.test(word), "normal"],
+  animationFillMode: [(word) => /^(?:none|forwards|backwards|both)$/i.test(word), "none"],
+  animationPlayState: [(word) => /^(?:running|paused)$/i.test(word), "running"],
 };
-for (const [key, [pattern, initial]] of Object.entries(ANIMATION_WORDS)) EACH[key] = (parts) => parts.find((word) => pattern.test(word)) ?? initial;
-EACH.animationName = (parts) => parts.find((word) => !TIME.test(word) && !EASING.test(word)
-  && !Object.values(ANIMATION_WORDS).some(([pattern]) => pattern.test(word))) ?? "none";
+for (const [key, [is, initial]] of Object.entries(ANIMATION_WORDS)) EACH[key] = (parts) => parts.find(is) ?? initial;
+EACH.animationName = (parts) => parts.find((word) => !isTime(word) && !EASING.test(word)
+  && !Object.values(ANIMATION_WORDS).some(([is]) => is(word))) ?? "none";
 const eachOf = (key) => (text) => items(text).map((item) => EACH[key](words(item))).join(", ");
 
 const POSITION = /^(?:left|right|top|bottom|center|[+-]?(?:\d+\.?\d*|\.\d+)(?:[a-z]+|%)?|calc\(.*\))$/i;
@@ -241,7 +252,7 @@ const colourOf = (element, text) => (/^currentcolor$/i.test(text.trim()) ? compu
 
 // `text` with its lengths in px.
 function lengthsIn(element, text) {
-  if (/^(?:calc|min|max|clamp)\(/i.test(text) && !text.includes("%")) {
+  if (MATH.test(text) && !text.includes("%")) {
     const length = lengthIn(element, text);
     if (length !== null) return `${numberText(length)}px`;
     const number = numberIn(element, text);
@@ -312,7 +323,8 @@ function computed(element, key, text) {
   }
   const value = canonicalValue(key, text);
   if (key in COMPUTE) return COMPUTE[key](element, value);
-  if (TIMES.has(key)) return items(value).map((time) => (/ms$/i.test(time) ? `${numberText(parseFloat(time) / 1000)}s` : time)).join(", ");
+  if (TIMES.has(key)) return items(value).map((time) => { const ms = timeIn(time); return ms === null ? (key === "animationDuration" && /^auto$/i.test(time) ? "auto" : "0s") : `${numberText(ms / 1000)}s`; }).join(", ");
+  if (key === "animationIterationCount") return items(value).map((count) => (MATH.test(count) ? numberText(Math.max(0, numberIn(element, count) ?? 1)) : count.toLowerCase())).join(", ");
   if (NAMES.test(key)) return value;
   if (DEFAULT_CASE.test(value)) return value.toLowerCase();
   const coloured = HOLDS_COLOURS.has(key)
@@ -322,7 +334,7 @@ function computed(element, key, text) {
 }
 
 /// The value of `key` as it computes on `element`, before the layout has used it.
-function computedValue(element, key) {
+export function computedValue(element, key) {
   if (FONT.has(key)) return computedFont(element)[key];
   const inherits = INHERITED.has(key);
   let text = declaredValue(element, key, inherits);
@@ -347,6 +359,39 @@ function computedValue(element, key) {
   if ((key === "overflowX" || key === "overflowY") && isCanvas(element)) return "clip"; // the user agent's style sheet
   const initial = INITIAL_VALUES.get(key) ?? "";
   return initial === "currentcolor" ? computedValue(element, "color") : key in COMPUTE ? COMPUTE[key](element, initial) : initial;
+}
+
+// ---- as an animation moves it ------------------------------------------------------------------------------------------------
+
+/// The value of `key` a keyframe that says `text` gives `element`, or, of null, the element's own: as it computes, but a
+/// transform, which is still its functions.
+export function animationText(element, key, text) {
+  if (key.startsWith("--")) return text === null ? customPropertyOf(element, key) : valueSaid(element, key, text, true);
+  const inherits = INHERITED.has(key);
+  if (text === null && key !== "transform") return computedValue(element, key);
+  const said = text === null ? declaredValue(element, key, inherits) : valueSaid(element, key, text, inherits);
+  const parent = flatParent(element);
+  const above = parent && parent.nodeType === 1 ? parent : null;
+  if (said === "inherit" && above !== null) return animationText(above, key, null);
+  if (said === "" || said === "inherit" || said === "initial") {
+    return key === "transform" ? "none" : key === "color" ? "rgb(0, 0, 0)" : INITIAL_VALUES.get(key) ?? "";
+  }
+  if (key === "transform") return lengthsIn(element, said);
+  if (key === "fontSize") {
+    const size = above !== null ? parseFloat(computedFont(above).fontSize) : 16;
+    const relative = /^([\d.]+)(em|%)$/i.exec(said);
+    return relative ? `${numberText(Number(relative[1]) * (relative[2] === "%" ? size / 100 : size))}px` : lengthsIn(element, said);
+  }
+  if (key === "fontWeight") return { normal: "400", bold: "700" }[said.toLowerCase()] ?? said;
+  if (key === "lineHeight" || key === "fontFamily" || key === "fontStyle") return lengthsIn(element, said);
+  return computed(element, key, said) ?? "";
+}
+
+/// The six numbers of `transform`'s matrix on `element`, or null for one that is not in the plane.
+export function transformOf(element, transform) {
+  if (/^none$/i.test(transform)) return [1, 0, 0, 1, 0, 0];
+  const matrix = /^matrix\((.*)\)$/.exec(COMPUTE.transform(element, transform));
+  return matrix === null ? null : matrix[1].split(",").map(Number);
 }
 
 // ---- as the layout uses it ------------------------------------------------------------------------------------------------
@@ -377,7 +422,7 @@ function resolvedValue(element, key) {
       const { padding, border } = edges;
       if (edges.display === "none" && element.isConnected) return computedValue(element, key);
       const [client, a, b] = key === "width" ? ["clientWidth", "left", "right"] : ["clientHeight", "top", "bottom"];
-      const size = element[client] || 0;
+      const size = givenBox(element)?.[client] ?? (element[client] || 0); // `clientWidth` is in whole pixels
       if (!edges.box) return `${size}px`;
       return px(Math.max(0, edges.boxSizing === "border-box" ? size + border[a] + border[b] : size - padding[a] - padding[b]));
     }
@@ -418,6 +463,7 @@ function listedNames(subject) {
 
 function valueOf(subject, key) {
   if (!answers(subject)) return "";
+  updateStyles();
   const { element, pseudo } = subject;
   if (!pseudo) return resolvedValue(element, key);
   // No box is made for a pseudo-element: it has what its element gives it, and nothing of its own.
