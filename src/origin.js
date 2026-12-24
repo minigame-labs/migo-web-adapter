@@ -22,6 +22,12 @@ export function documentBaseURI() {
   return BASE_URI + baseDirectory;
 }
 
+/// What a URL attribute's property answers (HTML 2.6.1, reflecting a URL): the address resolved against the document's
+/// base, or the text as written when it is not one.
+export function resolveAddress(text) {
+  try { return new URL(text, documentBaseURI()).href; } catch { return text; }
+}
+
 function normalize(path) {
   const out = [];
   for (const segment of path.split("/")) {

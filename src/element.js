@@ -16,7 +16,7 @@ import DOMException from "./dom-exception.js";
 import { hostImages } from "./image-registry.js";
 import { pointerLockMembers } from "./pointer-lock.js";
 import { htmlCollection } from "./html-collection.js";
-import { BASE_URI, documentBaseURI, setDocumentBase, withinPackage } from "./origin.js";
+import { BASE_URI, documentBaseURI, resolveAddress, setDocumentBase, withinPackage } from "./origin.js";
 import { parseHtmlFragment, serializeChildren, serializeNode } from "./html-fragment.js";
 import { installNodeMembers, treeParent } from "./node-members.js";
 import { installReflectedAttributes } from "./reflect.js";
@@ -1160,7 +1160,9 @@ export class HTMLTemplateElement extends HTMLElement {
 // type="x-shader/x-vertex">` -- and reads them by id; mguinea's js13k games read `getElementById("vertex-shader-static").text`
 // and stopped on `undefined`. `supports(type)` is what a page asks before using a script type: the two this adapter runs.
 export class HTMLScriptElement extends HTMLElement {
-  // `src` and `type` are the element's own attributes, reflected: the empty string while there is none, not undefined. A
+  // `src` and `type` are the element's own attributes, reflected: the empty string while there is none, not undefined, and
+  // `src` as the address it names. SystemJS resolves an import map's entries against its script's `src`: against the
+  // relative one written in the page, `./../cocos-js/cc.js` named nothing, and no Cocos Creator 3 web build started. A
   // page walks `getElementsByTagName("script")` reading `script.src.length` to find where its scripts live (the Khronos WebGL
   // suite's `finishTest`), and a script element that holds a shader has no src.
   // `noModule` is how a page asks whether modules run at all: Construct 3's support check looks for the name on the
@@ -1169,7 +1171,7 @@ export class HTMLScriptElement extends HTMLElement {
 
   constructor() { super("script"); }
 
-  get src() { const value = this.getAttribute("src"); return value === null ? "" : value; }
+  get src() { const value = this.getAttribute("src"); return value ? resolveAddress(value) : ""; }
 
   set src(value) { this.setAttribute("src", value); }
 

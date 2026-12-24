@@ -15,13 +15,10 @@ import DOMException from "./dom-exception.js";
 import { DOMTokenList } from "./class-list.js";
 import { Event } from "./events.js";
 import { htmlCollection } from "./html-collection.js";
+import { resolveAddress } from "./origin.js";
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Reflecting attributes. Each kind answers a descriptor for the property and names the attribute it reads.
-
-const resolveAddress = (text) => {
-  try { return new URL(text, globalThis.document.baseURI).href; } catch { return text; }
-};
 
 const INTEGER = /^[\t\n\f\r ]*([+-]?\d+)/;
 const LONG_MIN = -2147483648;

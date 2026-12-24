@@ -32,11 +32,25 @@ const { createObjectURL, revokeObjectURL } = await import("../src/blob-url.js");
   assert.equal(parsed.src.length, 0, "what the suite reads");
 }
 
+// The address is resolved against the document's base; one that is absolute, or not an address, stays as written. SystemJS
+// takes an import map's `./../cocos-js/cc.js` from its script's `src`, which every Cocos Creator 3 web build starts with.
+{
+  const script = document.createElement("script");
+  script.setAttribute("src", "src/import-map.json");
+  assert.equal(new URL("./../cocos-js/cc.js", script.src).href, "https://game/cocos-js/cc.js");
+  for (const [written, read] of [["/x y.js", "https://game/x%20y.js"], ["//cdn.example/a.js", "https://cdn.example/a.js"],
+    ["data:text/javascript,1", "data:text/javascript,1"], ["https://[", "https://["], ["", ""]]) {
+    script.src = written;
+    assert.equal(script.src, read);
+    assert.equal(script.getAttribute("src"), written);
+  }
+}
+
 // The property and the attribute are one.
 {
   const script = document.createElement("script");
   script.setAttribute("src", "a/b.js");
-  assert.equal(script.src, "a/b.js");
+  assert.equal(script.src, "https://game/a/b.js", "the address it names, as a browser has it");
   assert.equal(script.getAttribute("src"), "a/b.js");
   script.removeAttribute("src");
   assert.equal(script.src, "", "removing the attribute empties the property");
@@ -55,7 +69,7 @@ const { createObjectURL, revokeObjectURL } = await import("../src/blob-url.js");
   globalThis.migo.getFileSystemManager = () => ({ readFileSync: (path) => { read.push(path); return "globalThis.__loaded = (globalThis.__loaded || 0) + 1;"; } });
   const script = document.createElement("script");
   script.src = "js/one.js";
-  assert.equal(script.src, "js/one.js");
+  assert.equal(script.src, "https://game/js/one.js");
   document.body.appendChild(script);
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.deepEqual(read, ["js/one.js"]);
