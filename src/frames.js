@@ -13,6 +13,7 @@
 // `document` is the page's: one that is a page of its own, not a part of this one, does not find itself.
 //
 // A frame with a `src` to load, or a `srcdoc`, has nothing in it here: `contentWindow` and `contentDocument` are null.
+import { attributeValue, removeAttributeValue } from "./own-attributes.js";
 import { createInertDocument } from "./document.js";
 import { frameHooks, packageFile, prepareScript } from "./element.js";
 import EventTarget from "./event-target.js";
@@ -23,8 +24,8 @@ import { documentBaseURI, withinPackage } from "./origin.js";
 const contexts = new WeakMap();
 
 function isBlank(frame) {
-  if (frame.getAttribute("srcdoc") !== null) return false;
-  const src = String(frame.getAttribute("src") ?? "").trim();
+  if (attributeValue(frame, "srcdoc") !== null) return false;
+  const src = String(attributeValue(frame, "src") ?? "").trim();
   return src === "" || /^about:blank(?:[?#]|$)/i.test(src) || /^javascript:/i.test(src);
 }
 
@@ -54,7 +55,7 @@ function frameDocument(frame, window) {
   };
   const open = () => {
     for (const element of [doc.documentElement, doc.head, doc.body]) {
-      for (const name of element.getAttributeNames()) element.removeAttribute(name);
+      for (const name of element.getAttributeNames()) removeAttributeValue(element, name);
       for (const child of [...element.childNodes]) if (child !== doc.head && child !== doc.body) element.removeChild(child);
     }
     written = "";
@@ -130,7 +131,7 @@ function frameLocation(frame, navigated) {
 function frameWindow(frame) {
   const events = new EventTarget();
   const own = Object.assign(Object.create(null), {
-    parent: globalThis, top: globalThis, frameElement: frame, name: frame.getAttribute("name") ?? "", closed: false, length: 0,
+    parent: globalThis, top: globalThis, frameElement: frame, name: attributeValue(frame, "name") ?? "", closed: false, length: 0,
     addEventListener: (...args) => events.addEventListener(...args),
     removeEventListener: (...args) => events.removeEventListener(...args),
     dispatchEvent: (event) => events.dispatchEvent(event),
@@ -167,6 +168,6 @@ frameHooks.inserted = (frame) => {
   contexts.delete(frame);
   if (!isBlank(frame)) return;
   const loaded = () => frame.dispatchEvent(new Event("load"));
-  if (/^\s*javascript:/i.test(frame.getAttribute("src") ?? "")) setTimeout(loaded, 0);
+  if (/^\s*javascript:/i.test(attributeValue(frame, "src") ?? "")) setTimeout(loaded, 0);
   else loaded();
 };

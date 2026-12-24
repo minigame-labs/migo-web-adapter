@@ -8,6 +8,7 @@
 //
 // As in a browser, a <script> that arrives as markup is marked already started and never runs, wherever it is inserted.
 
+import { attributeValue, setAttributeValue } from "./own-attributes.js";
 import { leftToUpgrade } from "./custom-elements.js";
 
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
@@ -35,7 +36,7 @@ const tagOf = (node) => (node && typeof node.tagName === "string" ? node.tagName
 
 function setAttribute(element, name, value) {
   if (typeof element.setAttribute === "function") {
-    element.setAttribute(name, value);
+    setAttributeValue(element, name, value);
   } else if (name === "id") {
     element.id = value;
   } else if (name === "class") {
@@ -191,7 +192,7 @@ export function parseHtmlDocument(html, document) {
   let at = "before html";
   const beforeHead = () => at === "before html" || at === "before head";
   const merge = (element, attributes) => {
-    for (const [name, value] of attributes) if (!element.hasAttribute(name)) setAttribute(element, name, value);
+    for (const [name, value] of attributes) if (attributeValue(element, name) === null) setAttribute(element, name, value);
   };
   parseHtmlFragment(html, document, undefined, null, {
     append(node) {
@@ -244,7 +245,7 @@ const escapeAttribute = (text) => String(text).replace(/&/g, "&amp;").replace(/"
 // runtime canvas's and image's own -- else the ones it was given.
 function attributesOf(element) {
   if (typeof element.getAttributeNames === "function" && typeof element.getAttribute === "function") {
-    return element.getAttributeNames().map((name) => ` ${name}="${escapeAttribute(element.getAttribute(name) ?? "")}"`).join("");
+    return element.getAttributeNames().map((name) => ` ${name}="${escapeAttribute(attributeValue(element, name) ?? "")}"`).join("");
   }
   const pairs = element._attrs instanceof Map ? [...element._attrs] : [];
   const named = new Set(pairs.map(([name]) => name));

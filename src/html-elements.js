@@ -10,6 +10,7 @@
 // 2.6.1 has it -- and the members of its own. A tag with no interface is an HTMLUnknownElement; a name with a hyphen, a custom
 // element's, is an HTMLElement.
 
+import { attributeValue, removeAttributeValue, setAttributeValue } from "./own-attributes.js";
 import HTMLElement, { frameHooks } from "./element.js";
 import DOMException from "./dom-exception.js";
 import { createDefined } from "./custom-elements.js";
@@ -29,45 +30,45 @@ const LONG_MAX = 2147483647;
 export const reflect = {
   string: (attribute, fallback = "") => ({
     attribute,
-    get() { const value = this.getAttribute(attribute); return value === null ? fallback : value; },
-    set(value) { this.setAttribute(attribute, value); },
+    get() { const value = attributeValue(this, attribute); return value === null ? fallback : value; },
+    set(value) { setAttributeValue(this, attribute, value); },
   }),
 
   boolean: (attribute) => ({
     attribute,
-    get() { return this.hasAttribute(attribute); },
-    set(value) { if (value) this.setAttribute(attribute, ""); else this.removeAttribute(attribute); },
+    get() { return attributeValue(this, attribute) !== null; },
+    set(value) { if (value) setAttributeValue(this, attribute, ""); else removeAttributeValue(this, attribute); },
   }),
 
   // A keyword attribute: the keyword it names, lower-cased; `missing` when it is not there, `invalid` when it is none of them.
   enumerated: (attribute, keywords, missing = "", invalid = missing) => ({
     attribute,
     get() {
-      const value = this.getAttribute(attribute);
+      const value = attributeValue(this, attribute);
       if (value === null) return missing;
       const keyword = value.toLowerCase();
       return keywords.includes(keyword) ? keyword : invalid;
     },
-    set(value) { this.setAttribute(attribute, value); },
+    set(value) { setAttributeValue(this, attribute, value); },
   }),
 
   // A URL attribute: the address resolved against the document's base, or the text as written when it is not one.
   url: (attribute) => ({
     attribute,
-    get() { const value = this.getAttribute(attribute); return value === null ? "" : value === "" ? "" : resolveAddress(value); },
-    set(value) { this.setAttribute(attribute, value); },
+    get() { const value = attributeValue(this, attribute); return value === null ? "" : value === "" ? "" : resolveAddress(value); },
+    set(value) { setAttributeValue(this, attribute, value); },
   }),
 
   // `long`: the integer the attribute begins with, within a long's range, else `fallback`.
   long: (attribute, fallback = 0) => ({
     attribute,
     get() {
-      const match = INTEGER.exec(this.getAttribute(attribute) ?? "");
+      const match = INTEGER.exec(attributeValue(this, attribute) ?? "");
       if (!match) return fallback;
       const number = Number(match[1]);
       return number >= LONG_MIN && number <= LONG_MAX ? number : fallback;
     },
-    set(value) { this.setAttribute(attribute, String(Number(value) | 0)); },
+    set(value) { setAttributeValue(this, attribute, String(Number(value) | 0)); },
   }),
 
   // `unsigned long`, between `min` and `max` (a value outside them reads as `fallback`); a setter given 0 where the limit is
@@ -75,7 +76,7 @@ export const reflect = {
   unsigned: (attribute, fallback = 0, { min = 0, max = 2147483647, throwsBelow = false } = {}) => ({
     attribute,
     get() {
-      const match = /^[\t\n\f\r ]*\+?(\d+)/.exec(this.getAttribute(attribute) ?? "");
+      const match = /^[\t\n\f\r ]*\+?(\d+)/.exec(attributeValue(this, attribute) ?? "");
       if (!match) return fallback;
       const number = Number(match[1]);
       return number >= min && number <= max ? number : number > max ? max : fallback;
@@ -85,18 +86,18 @@ export const reflect = {
       if (throwsBelow && number < min) {
         throw new DOMException(`Failed to set the '${attribute}' property: The value provided (${number}) is less than the minimum bound (${min}).`, "IndexSizeError");
       }
-      this.setAttribute(attribute, String(number));
+      setAttributeValue(this, attribute, String(number));
     },
   }),
 
   double: (attribute, fallback = 0) => ({
     attribute,
     get() {
-      const text = (this.getAttribute(attribute) ?? "").trim();
+      const text = (attributeValue(this, attribute) ?? "").trim();
       const number = text === "" ? NaN : Number(text);
       return Number.isFinite(number) ? number : fallback;
     },
-    set(value) { this.setAttribute(attribute, String(Number(value))); },
+    set(value) { setAttributeValue(this, attribute, String(Number(value))); },
   }),
 
   // A DOMTokenList over the attribute, always the same object (`relList`, `sandbox`); setting it sets the attribute.
@@ -108,7 +109,7 @@ export const reflect = {
       if (list === undefined) lists.set(attribute, list = new DOMTokenList(this, attribute, supported));
       return list;
     },
-    set(value) { this.setAttribute(attribute, value); },
+    set(value) { setAttributeValue(this, attribute, value); },
   }),
 };
 
@@ -210,7 +211,7 @@ export const HTMLUnknownElement = defineElement({ name: "HTMLUnknownElement", ta
 // HTMLHyperlinkElementUtils (HTML 4.6.3): the parts of the address an <a> or <area> holds, read from `href` and written back
 // into it. With no `href`, or one that is no address, they are empty (and the protocol ":").
 function parsedAddress(element) {
-  const value = element.getAttribute("href");
+  const value = attributeValue(element, "href");
   if (value === null) return null;
   try { return new URL(value, globalThis.document.baseURI); } catch { return null; }
 }
@@ -221,7 +222,7 @@ const addressPart = (part, empty = "") => ({
     const address = parsedAddress(this);
     if (address === null) return;
     try { address[part] = String(value); } catch { return; }
-    this.setAttribute("href", address.href);
+    setAttributeValue(this, "href", address.href);
   },
   enumerable: true,
   configurable: true,
@@ -229,10 +230,10 @@ const addressPart = (part, empty = "") => ({
 
 const hyperlinkMembers = {
   get href() {
-    const value = this.getAttribute("href");
+    const value = attributeValue(this, "href");
     return value === null ? "" : resolveAddress(value);
   },
-  set href(value) { this.setAttribute("href", value); },
+  set href(value) { setAttributeValue(this, "href", value); },
   get origin() { const address = parsedAddress(this); return address === null ? "" : address.origin; },
   toString() { return this.href; },
 };
@@ -479,33 +480,33 @@ defineElement({
   members: {
     get returnValue() { return this._returnValue === undefined ? "" : this._returnValue; },
     set returnValue(value) { Object.defineProperty(this, "_returnValue", { value: String(value), writable: true, configurable: true }); },
-    get closedBy() { return this.getAttribute("closedby") ?? "auto"; },
-    set closedBy(value) { this.setAttribute("closedby", value); },
+    get closedBy() { return attributeValue(this, "closedby") ?? "auto"; },
+    set closedBy(value) { setAttributeValue(this, "closedby", value); },
     show() {
-      if (this.hasAttribute("open")) {
+      if (attributeValue(this, "open") !== null) {
         if (this._modal) throw new DOMException("Failed to execute 'show' on 'HTMLDialogElement': The dialog is already open as a modal dialog, and therefore cannot be opened as a non-modal dialog.", "InvalidStateError");
         return;
       }
-      this.setAttribute("open", "");
+      setAttributeValue(this, "open", "");
     },
     showModal() {
-      if (this.hasAttribute("open")) {
+      if (attributeValue(this, "open") !== null) {
         if (this._modal) return;
         throw new DOMException("Failed to execute 'showModal' on 'HTMLDialogElement': The element already has an 'open' attribute, and therefore cannot be opened modally.", "InvalidStateError");
       }
       if (!this.isConnected) throw new DOMException("Failed to execute 'showModal' on 'HTMLDialogElement': The element is not in a Document.", "InvalidStateError");
-      this.setAttribute("open", "");
+      setAttributeValue(this, "open", "");
       Object.defineProperty(this, "_modal", { value: true, writable: true, configurable: true });
     },
     close(returnValue) {
-      if (!this.hasAttribute("open")) return;
-      this.removeAttribute("open");
+      if (attributeValue(this, "open") === null) return;
+      removeAttributeValue(this, "open");
       if (this._modal) this._modal = false;
       if (returnValue !== undefined) this.returnValue = returnValue;
       queueEvent(this, new Event("close"));
     },
     requestClose(returnValue) {
-      if (!this.hasAttribute("open")) return;
+      if (attributeValue(this, "open") === null) return;
       const cancel = new Event("cancel", { cancelable: true });
       queueMicrotask(() => { if (this.dispatchEvent(cancel)) this.close(returnValue); });
     },
@@ -525,20 +526,20 @@ defineElement({
   tags: ["progress"],
   members: {
     get value() {
-      const number = Number(this.getAttribute("value"));
-      if (this.getAttribute("value") === null || !Number.isFinite(number) || number < 0) return 0;
+      const number = Number(attributeValue(this, "value"));
+      if (attributeValue(this, "value") === null || !Number.isFinite(number) || number < 0) return 0;
       return Math.min(number, this.max);
     },
-    set value(value) { this.setAttribute("value", String(Math.max(0, Number(value)))); },
+    set value(value) { setAttributeValue(this, "value", String(Math.max(0, Number(value)))); },
     get max() {
-      const number = Number(this.getAttribute("max"));
-      return this.getAttribute("max") !== null && Number.isFinite(number) && number > 0 ? number : 1;
+      const number = Number(attributeValue(this, "max"));
+      return attributeValue(this, "max") !== null && Number.isFinite(number) && number > 0 ? number : 1;
     },
     set max(value) {
-      if (Number(value) > 0) this.setAttribute("max", String(Number(value)));
+      if (Number(value) > 0) setAttributeValue(this, "max", String(Number(value)));
     },
     get position() {
-      const text = this.getAttribute("value");
+      const text = attributeValue(this, "value");
       const number = Number(text);
       if (text === null || !Number.isFinite(number) || number < 0) return -1;
       return Math.min(number, this.max) / this.max;
@@ -548,23 +549,23 @@ defineElement({
 
 // <meter> (HTML 4.10.14): a value in a range, between `min` and `max`, with the `low`, `high` and `optimum` marks.
 const meterNumber = (element, name, fallback) => {
-  const text = element.getAttribute(name);
+  const text = attributeValue(element, name);
   const number = text === null ? NaN : Number(text);
   return Number.isFinite(number) ? number : fallback;
 };
 const meterMembers = {
   get min() { return meterNumber(this, "min", 0); },
-  set min(value) { this.setAttribute("min", String(Number(value))); },
+  set min(value) { setAttributeValue(this, "min", String(Number(value))); },
   get max() { return Math.max(this.min, meterNumber(this, "max", 1)); },
-  set max(value) { this.setAttribute("max", String(Number(value))); },
+  set max(value) { setAttributeValue(this, "max", String(Number(value))); },
   get value() { return Math.min(Math.max(meterNumber(this, "value", 0), this.min), this.max); },
-  set value(value) { this.setAttribute("value", String(Number(value))); },
+  set value(value) { setAttributeValue(this, "value", String(Number(value))); },
   get low() { return Math.min(Math.max(meterNumber(this, "low", this.min), this.min), this.max); },
-  set low(value) { this.setAttribute("low", String(Number(value))); },
+  set low(value) { setAttributeValue(this, "low", String(Number(value))); },
   get high() { return Math.min(Math.max(meterNumber(this, "high", this.max), this.low), this.max); },
-  set high(value) { this.setAttribute("high", String(Number(value))); },
+  set high(value) { setAttributeValue(this, "high", String(Number(value))); },
   get optimum() { return Math.min(Math.max(meterNumber(this, "optimum", (this.min + this.max) / 2), this.min), this.max); },
-  set optimum(value) { this.setAttribute("optimum", String(Number(value))); },
+  set optimum(value) { setAttributeValue(this, "optimum", String(Number(value))); },
 };
 defineElement({ name: "HTMLMeterElement", tags: ["meter"], members: meterMembers });
 

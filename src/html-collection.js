@@ -5,6 +5,8 @@
 // node, text included, answered `children[0]` with the whitespace before the first tag, and `children.length` with the
 // number of nodes.
 
+import { attributeValue } from "./own-attributes.js";
+
 const CREATE = Symbol("create an HTMLCollection");
 // The function that gives each collection its elements, read at every access.
 const sources = new WeakMap();
@@ -16,7 +18,7 @@ const elementsOf = (collection, method) => {
 };
 
 const isIndex = (name) => typeof name === "string" && /^(0|[1-9][0-9]*)$/.test(name) && Number(name) < 4294967295;
-const nameOf = (element, attribute) => (typeof element.getAttribute === "function" ? element.getAttribute(attribute) : null);
+const nameOf = (element, attribute) => (typeof element.getAttribute === "function" ? attributeValue(element, attribute) : null);
 const named = (elements, wanted) => {
   if (wanted === "") return null;
   for (const element of elements) {

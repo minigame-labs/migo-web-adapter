@@ -6,6 +6,7 @@
 // The map holds nothing itself: every read goes to the element's attributes, through its own getAttribute, setAttribute,
 // removeAttribute and getAttributeNames -- the adapter's elements, its images and the host's canvas each keep theirs. An
 // element without getAttributeNames (the host's canvas) answers every name, and lists none.
+import { attributeValue, removeAttributeValue, setAttributeValue } from "./own-attributes.js";
 import DOMException from "./dom-exception.js";
 
 // "a hyphen followed by an ASCII lower alpha" is what a name may not contain: it has no camel-cased form.
@@ -21,14 +22,14 @@ function attributeNames(element) {
 
 export function datasetOf(element) {
   const read = (name) => {
-    const value = element.getAttribute(toAttribute(name));
+    const value = attributeValue(element, toAttribute(name));
     return value === null || value === undefined ? undefined : String(value);
   };
   const write = (name, value) => {
     if (UNREPRESENTABLE.test(name)) {
       throw new DOMException(`Failed to set a named property '${name}' on 'DOMStringMap': '${name}' is not a valid property name.`, "SyntaxError");
     }
-    element.setAttribute(toAttribute(name), String(value));
+    setAttributeValue(element, toAttribute(name), String(value));
     return true;
   };
   return new Proxy(Object.create(null), {
@@ -43,7 +44,7 @@ export function datasetOf(element) {
       return typeof name === "string" && "value" in descriptor ? write(name, descriptor.value) : false;
     },
     deleteProperty(target, name) {
-      if (typeof name === "string" && !UNREPRESENTABLE.test(name)) element.removeAttribute(toAttribute(name));
+      if (typeof name === "string" && !UNREPRESENTABLE.test(name)) removeAttributeValue(element, toAttribute(name));
       return true;
     },
     has(target, name) {

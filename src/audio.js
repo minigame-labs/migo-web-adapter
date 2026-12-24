@@ -3,6 +3,7 @@
 // it wires to a media element's. It was an object of its own that only looked like one: a page's `<audio id="theme">` was in
 // no tree, so `getElementById("theme")` was null, and putting it in one threw and took the markup after it along.
 
+import { attributeValue, keepAttributeMethods, removeAttributeValue, setAttributeValue } from "./own-attributes.js";
 import { HTMLMediaElement, MEDIA_ERR_SRC_NOT_SUPPORTED } from "./element.js";
 import { Event } from "./events.js";
 import { reflects } from "./interface-registry.js";
@@ -141,8 +142,8 @@ export class HTMLAudioElement extends HTMLMediaElement {
   }
 
   // `src` is the attribute (HTML 4.8.11.2): setting either loads it.
-  set src(v) { this.setAttribute("src", text(v)); }
-  get src() { return this.getAttribute("src") ?? ""; }
+  set src(v) { setAttributeValue(this, "src", text(v)); }
+  get src() { return attributeValue(this, "src") ?? ""; }
   get currentSrc() { return this._src; }
 
   _load(url) {
@@ -163,8 +164,8 @@ export class HTMLAudioElement extends HTMLMediaElement {
     const sources = this.childNodes.filter((child) => child.tagName === "SOURCE");
     this._candidate = null;
     for (const source of sources.slice(sources.indexOf(last) + 1)) {
-      const url = source.getAttribute("src");
-      const type = source.getAttribute("type");
+      const url = attributeValue(source, "src");
+      const type = attributeValue(source, "type");
       if (!url || (type && canPlayType(type) === "")) continue;
       this._candidate = source;
       this._load(url);
@@ -176,11 +177,11 @@ export class HTMLAudioElement extends HTMLMediaElement {
   // A <source> was put in it (element.js). The parser puts them in one by one, and a script may set what one says after: the
   // choice is made when the script that did it is done.
   _sourceInserted() {
-    if (this._choosing || this._src || this.hasAttribute("src")) return;
+    if (this._choosing || this._src || attributeValue(this, "src") !== null) return;
     this._choosing = true;
     Promise.resolve().then(() => {
       this._choosing = false;
-      if (!this._src && !this.hasAttribute("src")) this._selectSource();
+      if (!this._src && attributeValue(this, "src") === null) this._selectSource();
     });
   }
 
@@ -204,20 +205,20 @@ export class HTMLAudioElement extends HTMLMediaElement {
   // Attributes (HTML 4.8.11): `src`, `preload`, `crossorigin` and the booleans `loop`, `autoplay` and `controls`, whose
   // presence is true, are the properties; `muted` sets the property as the element is made. Pac-Man (daleharvey/pacman)
   // loads each sound with setAttribute("src", ...) on an <audio> it makes.
-  get loop() { return this.hasAttribute("loop"); }
+  get loop() { return attributeValue(this, "loop") !== null; }
   set loop(v) { this.toggleAttribute("loop", !!v); }
-  get autoplay() { return this.hasAttribute("autoplay"); }
+  get autoplay() { return attributeValue(this, "autoplay") !== null; }
   set autoplay(v) { this.toggleAttribute("autoplay", !!v); }
-  get controls() { return this.hasAttribute("controls"); }
+  get controls() { return attributeValue(this, "controls") !== null; }
   set controls(v) { this.toggleAttribute("controls", !!v); }
-  get defaultMuted() { return this.hasAttribute("muted"); }
+  get defaultMuted() { return attributeValue(this, "muted") !== null; }
   set defaultMuted(v) { this.toggleAttribute("muted", !!v); }
-  get preload() { return this.getAttribute("preload") ?? "auto"; }
-  set preload(v) { this.setAttribute("preload", String(v)); }
-  get crossOrigin() { return this.getAttribute("crossorigin"); }
+  get preload() { return attributeValue(this, "preload") ?? "auto"; }
+  set preload(v) { setAttributeValue(this, "preload", String(v)); }
+  get crossOrigin() { return attributeValue(this, "crossorigin"); }
   set crossOrigin(v) {
-    if (v === null || v === undefined) this.removeAttribute("crossorigin");
-    else this.setAttribute("crossorigin", String(v));
+    if (v === null || v === undefined) removeAttributeValue(this, "crossorigin");
+    else setAttributeValue(this, "crossorigin", String(v));
   }
 
   setAttribute(name, value) {
@@ -225,7 +226,7 @@ export class HTMLAudioElement extends HTMLMediaElement {
     const key = String(name).toLowerCase();
     if (key === "src") {
       this._candidate = null;
-      this._load(this.getAttribute("src"));
+      this._load(attributeValue(this, "src"));
     } else if (key === "loop" || key === "autoplay") this._ctx[key] = true;
     else if (key === "muted") this.muted = true;
   }
@@ -312,6 +313,7 @@ export class HTMLAudioElement extends HTMLMediaElement {
     if (this._ctx && typeof this._ctx.destroy === "function") this._ctx.destroy();
   }
 }
+keepAttributeMethods(HTMLAudioElement.prototype);
 
 /// `new Audio(src)`: the named constructor of HTMLAudioElement (HTML 4.8.9), which `class Sound extends Audio` extends too.
 export default function Audio(src) {
@@ -319,7 +321,7 @@ export default function Audio(src) {
     throw new TypeError("Failed to construct 'Audio': Please use the 'new' operator, this DOM object constructor cannot be called as a function.");
   }
   const element = Reflect.construct(HTMLAudioElement, [], new.target);
-  element.setAttribute("preload", "auto");
+  setAttributeValue(element, "preload", "auto");
   if (src !== undefined && src !== null && src !== "") element.src = src;
   return element;
 }

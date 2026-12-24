@@ -12,6 +12,7 @@
 // the canvas under it, index.js). A page focuses its field with focus(), or from its own handler on the canvas. There
 // is no constraint validation (`checkValidity` and its UI), and no navigation when a form is submitted: a mini-game has
 // no page to go to, and a page that submits handles `submit` itself.
+import { attributeValue, removeAttributeValue, setAttributeValue } from "./own-attributes.js";
 import HTMLElement from "./element.js";
 import { reflects } from "./interface-registry.js";
 import DOMException from "./dom-exception.js";
@@ -141,27 +142,27 @@ class TextControl extends HTMLElement {
   #selectionEnd = 0;
   #selectionDirection = "none";
 
-  get disabled() { return this.hasAttribute("disabled"); }
+  get disabled() { return attributeValue(this, "disabled") !== null; }
   set disabled(value) { this.toggleAttribute("disabled", !!value); }
-  get readOnly() { return this.hasAttribute("readonly"); }
+  get readOnly() { return attributeValue(this, "readonly") !== null; }
   set readOnly(value) { this.toggleAttribute("readonly", !!value); }
-  get required() { return this.hasAttribute("required"); }
+  get required() { return attributeValue(this, "required") !== null; }
   set required(value) { this.toggleAttribute("required", !!value); }
-  get autofocus() { return this.hasAttribute("autofocus"); }
+  get autofocus() { return attributeValue(this, "autofocus") !== null; }
   set autofocus(value) { this.toggleAttribute("autofocus", !!value); }
-  get name() { return this.getAttribute("name") ?? ""; }
-  set name(value) { this.setAttribute("name", value); }
-  get placeholder() { return this.getAttribute("placeholder") ?? ""; }
-  set placeholder(value) { this.setAttribute("placeholder", value); }
-  get autocomplete() { return this.getAttribute("autocomplete") ?? ""; }
-  set autocomplete(value) { this.setAttribute("autocomplete", value); }
-  get inputMode() { return this.getAttribute("inputmode") ?? ""; }
-  set inputMode(value) { this.setAttribute("inputmode", value); }
-  get enterKeyHint() { return this.getAttribute("enterkeyhint") ?? ""; }
-  set enterKeyHint(value) { this.setAttribute("enterkeyhint", value); }
-  get maxLength() { return nonNegativeInteger(this.getAttribute("maxlength")) ?? -1; }
+  get name() { return attributeValue(this, "name") ?? ""; }
+  set name(value) { setAttributeValue(this, "name", value); }
+  get placeholder() { return attributeValue(this, "placeholder") ?? ""; }
+  set placeholder(value) { setAttributeValue(this, "placeholder", value); }
+  get autocomplete() { return attributeValue(this, "autocomplete") ?? ""; }
+  set autocomplete(value) { setAttributeValue(this, "autocomplete", value); }
+  get inputMode() { return attributeValue(this, "inputmode") ?? ""; }
+  set inputMode(value) { setAttributeValue(this, "inputmode", value); }
+  get enterKeyHint() { return attributeValue(this, "enterkeyhint") ?? ""; }
+  set enterKeyHint(value) { setAttributeValue(this, "enterkeyhint", value); }
+  get maxLength() { return nonNegativeInteger(attributeValue(this, "maxlength")) ?? -1; }
   set maxLength(value) { this.#setLimit("maxLength", "maxlength", value); }
-  get minLength() { return nonNegativeInteger(this.getAttribute("minlength")) ?? -1; }
+  get minLength() { return nonNegativeInteger(attributeValue(this, "minlength")) ?? -1; }
   set minLength(value) { this.#setLimit("minLength", "minlength", value); }
 
   get form() { return ownerForm(this); }
@@ -230,7 +231,7 @@ class TextControl extends HTMLElement {
     if (n < 0) {
       throw new DOMException(`Failed to set the '${member}' property on '${this.constructor.name}': The value provided (${n}) is not positive or 0.`, "IndexSizeError");
     }
-    this.setAttribute(attribute, String(n));
+    setAttributeValue(this, attribute, String(n));
   }
 
   focus() {
@@ -297,25 +298,25 @@ export class HTMLInputElement extends TextControl {
   constructor() { super("input"); }
 
   get type() {
-    const type = (this.getAttribute("type") || "").toLowerCase();
+    const type = (attributeValue(this, "type") || "").toLowerCase();
     return INPUT_TYPES.has(type) ? type : "text";
   }
-  set type(value) { this.setAttribute("type", value); }
+  set type(value) { setAttributeValue(this, "type", value); }
 
-  get defaultValue() { return this.getAttribute("value") ?? ""; }
-  set defaultValue(value) { this.setAttribute("value", value); }
+  get defaultValue() { return attributeValue(this, "value") ?? ""; }
+  set defaultValue(value) { setAttributeValue(this, "value", value); }
 
   get value() {
     switch (VALUE_MODE[this.type]) {
       case "default": return this.defaultValue;
-      case "default/on": return this.getAttribute("value") ?? "on";
+      case "default/on": return attributeValue(this, "value") ?? "on";
       case "filename": return "";
       default: return sanitize(this.type, super.value);
     }
   }
   set value(value) {
     switch (VALUE_MODE[this.type]) {
-      case "default": case "default/on": this.setAttribute("value", value); return;
+      case "default": case "default/on": setAttributeValue(this, "value", value); return;
       case "filename":
         if (nullToEmpty(value) !== "") {
           throw new DOMException("Failed to set the 'value' property on 'HTMLInputElement': This input element accepts a filename, which may only be programmatically set to the empty string.", "InvalidStateError");
@@ -327,7 +328,7 @@ export class HTMLInputElement extends TextControl {
   _defaultText() { return this.defaultValue; }
   _stored(text) { return sanitize(this.type, text); }
 
-  get defaultChecked() { return this.hasAttribute("checked"); }
+  get defaultChecked() { return attributeValue(this, "checked") !== null; }
   set defaultChecked(value) { this.toggleAttribute("checked", !!value); }
   get checked() { return this.#checked ?? this.defaultChecked; }
   set checked(value) { this.#checked = !!value; }
@@ -338,15 +339,15 @@ export class HTMLInputElement extends TextControl {
     copy.#checked = this.#checked;
   }
 
-  get min() { return this.getAttribute("min") ?? ""; }
-  set min(value) { this.setAttribute("min", value); }
-  get max() { return this.getAttribute("max") ?? ""; }
-  set max(value) { this.setAttribute("max", value); }
-  get step() { return this.getAttribute("step") ?? ""; }
-  set step(value) { this.setAttribute("step", value); }
-  get pattern() { return this.getAttribute("pattern") ?? ""; }
-  set pattern(value) { this.setAttribute("pattern", value); }
-  get multiple() { return this.hasAttribute("multiple"); }
+  get min() { return attributeValue(this, "min") ?? ""; }
+  set min(value) { setAttributeValue(this, "min", value); }
+  get max() { return attributeValue(this, "max") ?? ""; }
+  set max(value) { setAttributeValue(this, "max", value); }
+  get step() { return attributeValue(this, "step") ?? ""; }
+  set step(value) { setAttributeValue(this, "step", value); }
+  get pattern() { return attributeValue(this, "pattern") ?? ""; }
+  set pattern(value) { setAttributeValue(this, "pattern", value); }
+  get multiple() { return attributeValue(this, "multiple") !== null; }
   set multiple(value) { this.toggleAttribute("multiple", !!value); }
 
   _selectable() { return SELECTABLE.has(this.type); }
@@ -400,19 +401,19 @@ export class HTMLTextAreaElement extends TextControl {
   set value(value) { super.value = value; }
   _defaultText() { return this.defaultValue; }
 
-  get rows() { return nonNegativeInteger(this.getAttribute("rows")) || 2; }
+  get rows() { return nonNegativeInteger(attributeValue(this, "rows")) || 2; }
   set rows(value) { this.#setPositive("rows", value); }
-  get cols() { return nonNegativeInteger(this.getAttribute("cols")) || 20; }
+  get cols() { return nonNegativeInteger(attributeValue(this, "cols")) || 20; }
   set cols(value) { this.#setPositive("cols", value); }
-  get wrap() { return this.getAttribute("wrap") ?? ""; }
-  set wrap(value) { this.setAttribute("wrap", value); }
+  get wrap() { return attributeValue(this, "wrap") ?? ""; }
+  set wrap(value) { setAttributeValue(this, "wrap", value); }
 
   #setPositive(name, value) {
     const n = unsignedLong(value);
     if (n === 0) {
       throw new DOMException(`Failed to set the '${name}' property on 'HTMLTextAreaElement': The value provided is 0, which is an invalid size.`, "IndexSizeError");
     }
-    this.setAttribute(name, String(n <= MAX_LONG ? n : name === "rows" ? 2 : 20));
+    setAttributeValue(this, name, String(n <= MAX_LONG ? n : name === "rows" ? 2 : 20));
   }
 
   _keyboardOptions() {
@@ -422,7 +423,7 @@ export class HTMLTextAreaElement extends TextControl {
 
 // ---- <form> -------------------------------------------------------------------------------------------------------------
 const isSubmitButton = (node) => !!node && node.nodeType === 1 && (
-  (node.tagName === "BUTTON" && !["button", "reset"].includes(String(node.getAttribute("type") || "submit").toLowerCase()))
+  (node.tagName === "BUTTON" && !["button", "reset"].includes(String(attributeValue(node, "type") || "submit").toLowerCase()))
   || (node instanceof HTMLInputElement && (node.type === "submit" || node.type === "image")));
 
 function submit(form, submitter) {
@@ -435,7 +436,7 @@ function implicitlySubmit(form) {
   const nodes = descendants(form);
   const button = nodes.find(isSubmitButton);
   if (button) {
-    if (button.hasAttribute("disabled")) return;
+    if (attributeValue(button, "disabled") !== null) return;
     if (fire(button, new MouseEvent("click", { bubbles: true, cancelable: true }))) submit(form, button);
     return;
   }
@@ -447,7 +448,7 @@ function implicitlySubmit(form) {
 /// The form owner of `control` (HTML 4.10.18.3): the form its `form` attribute names -- which counts only once the control
 /// is in the document, and then names a form or nothing -- else the nearest form it is in.
 export function ownerForm(control) {
-  const id = control.getAttribute("form");
+  const id = attributeValue(control, "form");
   if (id !== null && control.isConnected) {
     const found = globalThis.document.getElementById(id);
     return found instanceof HTMLFormElement ? found : null;
@@ -461,21 +462,21 @@ export class HTMLFormElement extends HTMLElement {
 
   constructor() { super("form"); }
 
-  get name() { return this.getAttribute("name") ?? ""; }
-  set name(value) { this.setAttribute("name", value); }
-  get action() { return this.getAttribute("action") ?? ""; }
-  set action(value) { this.setAttribute("action", value); }
-  get target() { return this.getAttribute("target") ?? ""; }
-  set target(value) { this.setAttribute("target", value); }
+  get name() { return attributeValue(this, "name") ?? ""; }
+  set name(value) { setAttributeValue(this, "name", value); }
+  get action() { return attributeValue(this, "action") ?? ""; }
+  set action(value) { setAttributeValue(this, "action", value); }
+  get target() { return attributeValue(this, "target") ?? ""; }
+  set target(value) { setAttributeValue(this, "target", value); }
   get method() {
-    const method = String(this.getAttribute("method") || "").toLowerCase();
+    const method = String(attributeValue(this, "method") || "").toLowerCase();
     return method === "post" || method === "dialog" ? method : "get";
   }
-  set method(value) { this.setAttribute("method", value); }
-  get noValidate() { return this.hasAttribute("novalidate"); }
+  set method(value) { setAttributeValue(this, "method", value); }
+  get noValidate() { return attributeValue(this, "novalidate") !== null; }
   set noValidate(value) {
-    if (value) this.setAttribute("novalidate", "");
-    else this.removeAttribute("novalidate");
+    if (value) setAttributeValue(this, "novalidate", "");
+    else removeAttributeValue(this, "novalidate");
   }
 
   // Its controls, in tree order.

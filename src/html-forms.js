@@ -7,6 +7,7 @@
 // Nothing here is drawn, so the validity message a browser shows beside an invalid control is never shown: `reportValidity()`
 // says what `checkValidity()` does, and both fire `invalid` at a control that is not.
 
+import { attributeValue, setAttributeValue } from "./own-attributes.js";
 import HTMLElement from "./element.js";
 import DOMException from "./dom-exception.js";
 import { Event } from "./events.js";
@@ -57,12 +58,12 @@ const customMessage = (control) => (control._customValidity === undefined ? "" :
 
 /// Whether the control is one that is validated (HTML 4.10.15.2: not disabled, not barred from it by its kind).
 export function willValidate(control) {
-  if (control.hasAttribute("disabled") || control.hasAttribute("readonly") && !tagIs(control, "SELECT", "BUTTON")) return false;
+  if (attributeValue(control, "disabled") !== null || attributeValue(control, "readonly") !== null && !tagIs(control, "SELECT", "BUTTON")) return false;
   if (tagIs(control, "OUTPUT", "FIELDSET", "OBJECT")) return false;
   if (tagIs(control, "BUTTON")) return control.type === "submit";
   if (tagIs(control, "INPUT") && ["hidden", "reset", "button"].includes(control.type)) return false;
   for (let node = control.parentNode; node; node = node.parentNode) {
-    if (tagIs(node, "FIELDSET") && node.hasAttribute("disabled")) {
+    if (tagIs(node, "FIELDSET") && attributeValue(node, "disabled") !== null) {
       // A control in the fieldset's first <legend> is not disabled by it.
       const legend = node.childNodes.find((child) => tagIs(child, "LEGEND"));
       let inLegend = false;
@@ -79,32 +80,32 @@ function compute(control) {
   if (!willValidate(control)) return flags;
   const tag = control.tagName;
   if (tag === "SELECT") {
-    flags.valueMissing = control.hasAttribute("required") && !control.multiple
+    flags.valueMissing = attributeValue(control, "required") !== null && !control.multiple
       && (control.selectedIndex === -1 || (control.selectedIndex === 0 && control.value === "" && control.options.length > 0 && control.size <= 1));
     return flags;
   }
   if (tag !== "INPUT" && tag !== "TEXTAREA") return flags;
   const type = tag === "INPUT" ? control.type : "textarea";
   const value = control.value;
-  const required = control.hasAttribute("required");
+  const required = attributeValue(control, "required") !== null;
   if (type === "checkbox") flags.valueMissing = required && !control.checked;
   else if (type === "radio") {
-    const name = control.getAttribute("name");
-    const group = name ? [...globalThis.document.getElementsByTagName("input")].filter((other) => other.type === "radio" && other.getAttribute("name") === name && ownerForm(other) === ownerForm(control)) : [control];
+    const name = attributeValue(control, "name");
+    const group = name ? [...globalThis.document.getElementsByTagName("input")].filter((other) => other.type === "radio" && attributeValue(other, "name") === name && ownerForm(other) === ownerForm(control)) : [control];
     flags.valueMissing = required && !group.some((other) => other.checked);
   } else if (type === "file") flags.valueMissing = required && !(control.files && control.files.length);
   else if (!["range", "color", "hidden", "submit", "reset", "button", "image"].includes(type)) flags.valueMissing = required && value === "";
   if (value === "") return flags;
   if (type === "email") flags.typeMismatch = !(control.multiple ? value.split(",").every((part) => EMAIL.test(part.trim())) : EMAIL.test(value));
   if (type === "url") { try { new URL(value); } catch { flags.typeMismatch = true; } }
-  const pattern = control.getAttribute("pattern");
+  const pattern = attributeValue(control, "pattern");
   if (pattern !== null && ["text", "search", "tel", "url", "email", "password", "textarea"].includes(type) && type !== "textarea") {
     try { flags.patternMismatch = !new RegExp(`^(?:${pattern})$`, "v").test(value); } catch { /* a pattern that is no expression is ignored */ }
   }
   if (type === "number" || type === "range") {
     const number = Number(value);
-    const min = control.getAttribute("min");
-    const max = control.getAttribute("max");
+    const min = attributeValue(control, "min");
+    const max = attributeValue(control, "max");
     if (min !== null && Number.isFinite(Number(min)) && number < Number(min)) flags.rangeUnderflow = true;
     if (max !== null && Number.isFinite(Number(max)) && number > Number(max)) flags.rangeOverflow = true;
   }
@@ -135,8 +136,8 @@ const validationMembers = {
     if (flags.valueMissing) return "Please fill out this field.";
     if (flags.typeMismatch) return this.type === "email" ? "Please enter an email address." : "Please enter a URL.";
     if (flags.patternMismatch) return "Please match the requested format.";
-    if (flags.rangeUnderflow) return `Value must be greater than or equal to ${this.getAttribute("min")}.`;
-    if (flags.rangeOverflow) return `Value must be less than or equal to ${this.getAttribute("max")}.`;
+    if (flags.rangeUnderflow) return `Value must be greater than or equal to ${attributeValue(this, "min")}.`;
+    if (flags.rangeOverflow) return `Value must be less than or equal to ${attributeValue(this, "max")}.`;
     return "";
   },
   checkValidity() {
@@ -189,7 +190,7 @@ export class RadioNodeList extends NodeList {
 export class HTMLFormControlsCollection extends HTMLCollection {
   _named(name) {
     if (name === "") return null;
-    const matches = () => [...this].filter((element) => element.id === name || element.getAttribute("name") === name);
+    const matches = () => [...this].filter((element) => element.id === name || attributeValue(element, "name") === name);
     const found = matches();
     if (found.length === 0) return null;
     if (found.length === 1) return found[0];
@@ -273,18 +274,18 @@ const selectOf = (option) => {
   return null;
 };
 
-const optionDisabled = (option) => option.hasAttribute("disabled") || (tagIs(option.parentNode, "OPTGROUP") && option.parentNode.hasAttribute("disabled"));
+const optionDisabled = (option) => attributeValue(option, "disabled") !== null || (tagIs(option.parentNode, "OPTGROUP") && attributeValue(option.parentNode, "disabled") !== null);
 
 // Which options a select has selected. An option's selectedness is what a script gave it (`_sel`) or, until one did, whether it
 // has the `selected` attribute; a select with one choice that has none selected shows its first option that is not disabled.
 function selectedOptions(select) {
   const options = optionsOf(select);
-  const state = (option) => (option._sel !== undefined ? option._sel : option.hasAttribute("selected"));
-  if (select.hasAttribute("multiple")) return options.filter(state);
+  const state = (option) => (option._sel !== undefined ? option._sel : attributeValue(option, "selected") !== null);
+  if (attributeValue(select, "multiple") !== null) return options.filter(state);
   let chosen = null;
   // An option a script chose wins; of those the markup chose, the last.
   for (const option of options) if (option._sel === true) chosen = option;
-  if (chosen === null) for (const option of options) if (option._sel === undefined && option.hasAttribute("selected")) chosen = option;
+  if (chosen === null) for (const option of options) if (option._sel === undefined && attributeValue(option, "selected") !== null) chosen = option;
   if (chosen === null && !select._cleared && (select.size <= 1)) chosen = options.find((option) => !optionDisabled(option)) || null;
   return chosen === null ? [] : [chosen];
 }
@@ -297,12 +298,12 @@ function chooseOnly(select, chosen) {
 const selectedness = {
   get selected() {
     const select = selectOf(this);
-    if (select === null) return this._sel !== undefined ? this._sel : this.hasAttribute("selected");
+    if (select === null) return this._sel !== undefined ? this._sel : attributeValue(this, "selected") !== null;
     return selectedOptions(select).includes(this);
   },
   set selected(value) {
     const select = selectOf(this);
-    if (select === null || select.hasAttribute("multiple")) {
+    if (select === null || attributeValue(select, "multiple") !== null) {
       Object.defineProperty(this, "_sel", { value: !!value, writable: true, configurable: true });
       if (select) select._cleared = false;
       return;
@@ -323,13 +324,13 @@ export const HTMLOptionElement = defineElement({
     defaultSelected: reflect.boolean("selected"),
     label: {
       attribute: "label",
-      get() { const label = this.getAttribute("label"); return label !== null && label !== "" ? label : tokenText(this); },
-      set(value) { this.setAttribute("label", value); },
+      get() { const label = attributeValue(this, "label"); return label !== null && label !== "" ? label : tokenText(this); },
+      set(value) { setAttributeValue(this, "label", value); },
     },
     value: {
       attribute: "value",
-      get() { const value = this.getAttribute("value"); return value !== null ? value : tokenText(this); },
-      set(value) { this.setAttribute("value", value); },
+      get() { const value = attributeValue(this, "value"); return value !== null ? value : tokenText(this); },
+      set(value) { setAttributeValue(this, "value", value); },
     },
   },
   members: Object.defineProperties({
@@ -344,8 +345,8 @@ export const HTMLOptionElement = defineElement({
 export function Option(text = "", value, defaultSelected = false, selected = false) {
   const option = new HTMLOptionElement("option");
   if (arguments.length >= 1 && text !== "") option.appendChild(globalThis.document.createTextNode(String(text)));
-  if (value !== undefined) option.setAttribute("value", String(value));
-  if (defaultSelected) option.setAttribute("selected", "");
+  if (value !== undefined) setAttributeValue(option, "value", String(value));
+  if (defaultSelected) setAttributeValue(option, "selected", "");
   if (selected) Object.defineProperty(option, "_sel", { value: true, writable: true, configurable: true });
   return option;
 }
@@ -399,7 +400,7 @@ export const HTMLSelectElement = defineElement({
   },
   reflected: ["form"],
   members: Object.defineProperties({
-    get type() { return this.hasAttribute("multiple") ? "select-multiple" : "select-one"; },
+    get type() { return attributeValue(this, "multiple") !== null ? "select-multiple" : "select-one"; },
     get options() {
       if (!this._options) Object.defineProperty(this, "_options", { value: optionsCollection(this), configurable: true });
       return this._options;
@@ -414,7 +415,7 @@ export const HTMLSelectElement = defineElement({
       } else for (let i = options.length - 1; i >= wanted; i--) options[i].remove();
     },
     item(index) { return optionsOf(this)[index >>> 0] ?? null; },
-    namedItem(name) { return optionsOf(this).find((option) => option.id === String(name) || option.getAttribute("name") === String(name)) ?? null; },
+    namedItem(name) { return optionsOf(this).find((option) => option.id === String(name) || attributeValue(option, "name") === String(name)) ?? null; },
     add(element, before = null) { insertOption(this, element, before); },
     remove(...args) {
       if (args.length === 0) return Object.getPrototypeOf(HTMLSelectElement.prototype).remove.call(this);
@@ -427,7 +428,7 @@ export const HTMLSelectElement = defineElement({
     set selectedIndex(index) {
       const options = optionsOf(this);
       const at = Number(index) | 0;
-      if (this.hasAttribute("multiple")) {
+      if (attributeValue(this, "multiple") !== null) {
         options.forEach((option, position) => { option._sel = position === at; });
         this._cleared = at < 0 || at >= options.length;
       } else chooseOnly(this, options[at] ?? null);
@@ -436,7 +437,7 @@ export const HTMLSelectElement = defineElement({
     set value(value) {
       const wanted = String(value);
       const match = optionsOf(this).find((option) => option.value === wanted) ?? null;
-      if (this.hasAttribute("multiple")) { for (const option of optionsOf(this)) option._sel = option === match; this._cleared = match === null; } else chooseOnly(this, match);
+      if (attributeValue(this, "multiple") !== null) { for (const option of optionsOf(this)) option._sel = option === match; this._cleared = match === null; } else chooseOnly(this, match);
     },
     showPicker() {},
   }, Object.getOwnPropertyDescriptors(formAssociated)),
@@ -453,7 +454,7 @@ defineElement({
   members: {
     get form() { const control = this.control; return control === null ? null : ownerForm(control); },
     get control() {
-      const target = this.getAttribute("for");
+      const target = attributeValue(this, "for");
       if (target !== null) {
         const found = globalThis.document.getElementById(target);
         return labelable(found) ? found : null;

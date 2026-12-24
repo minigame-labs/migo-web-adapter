@@ -3,6 +3,8 @@
 // Node.ELEMENT_NODE` -- how the jQuery family, Vue and the markup-walking libraries tell an element from text -- compared with
 // `undefined`, and a library that put nodes in document order with `compareDocumentPosition` threw.
 
+import { attributeValue } from "./own-attributes.js";
+
 export const NODE_CONSTANTS = {
   ELEMENT_NODE: 1,
   ATTRIBUTE_NODE: 2,
@@ -52,7 +54,7 @@ const attributesEqual = (a, b) => {
   const namesA = typeof a.getAttributeNames === "function" ? a.getAttributeNames() : [];
   const namesB = typeof b.getAttributeNames === "function" ? b.getAttributeNames() : [];
   if (namesA.length !== namesB.length) return false;
-  for (const name of namesA) if (a.getAttribute(name) !== b.getAttribute(name)) return false;
+  for (const name of namesA) if (attributeValue(a, name) !== attributeValue(b, name)) return false;
   return true;
 };
 

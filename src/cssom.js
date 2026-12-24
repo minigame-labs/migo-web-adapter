@@ -19,6 +19,7 @@
 // A sheet's text is read once, when the sheet is made: `insertRule` changes the sheet and not the element's text, and
 // new text (a <style>'s `textContent`, a <link>'s new file) makes a new sheet, as in a browser.
 
+import { attributeValue, setAttributeValue } from "./own-attributes.js";
 import DOMException from "./dom-exception.js";
 import { parse as parseSelector, specificityOf } from "./query.js";
 import { CSSStyleDeclaration, parseDeclarations } from "./css-style.js";
@@ -441,7 +442,7 @@ export class CSSStyleSheet extends StyleSheet {
   get parentStyleSheet() { return null; }
 
   get title() {
-    const title = this._owner && typeof this._owner.getAttribute === "function" ? this._owner.getAttribute("title") : null;
+    const title = this._owner && typeof this._owner.getAttribute === "function" ? attributeValue(this._owner, "title") : null;
     return title === null || title === undefined || title === "" ? null : String(title);
   }
 
@@ -502,11 +503,11 @@ export function ownedSheet(owner, text, href) {
   sheet._href = href;
   sheet._source = text;
   const attribute = () => {
-    const value = typeof owner.getAttribute === "function" ? owner.getAttribute("media") : null;
+    const value = typeof owner.getAttribute === "function" ? attributeValue(owner, "media") : null;
     return value === null || value === undefined ? (typeof owner.media === "string" ? owner.media : "") : String(value);
   };
   sheet._media = new MediaList(attribute, (value) => {
-    if (typeof owner.setAttribute === "function") owner.setAttribute("media", value);
+    if (typeof owner.setAttribute === "function") setAttributeValue(owner, "media", value);
     edited(sheet);
   });
   const rules = parseRules(withoutComments(String(text)));

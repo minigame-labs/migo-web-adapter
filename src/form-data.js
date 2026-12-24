@@ -5,6 +5,7 @@
 // No page has a form to read here: `new FormData(form)` takes the entries the form's own controls would submit -- each
 // named input, select and textarea under it that is not disabled, a checkbox or radio only when checked, buttons never.
 
+import { attributeValue } from "./own-attributes.js";
 import { Blob, File } from "./blob.js";
 import { TextEncoder, TextDecoder } from "./text-codec.js";
 
@@ -47,7 +48,7 @@ function arity(method, count, needed) {
 function state(element, name) {
   const value = element[name];
   if (typeof value === "boolean") return value;
-  return typeof element.hasAttribute === "function" && element.hasAttribute(name);
+  return typeof element.hasAttribute === "function" && attributeValue(element, name) !== null;
 }
 
 function textOf(value) {
@@ -56,7 +57,7 @@ function textOf(value) {
 
 // A select's value: its value property if a page set one, else the first selected option's, else the first option's.
 function selectValue(select) {
-  if (typeof select.value === "string" && !(typeof select.hasAttribute === "function" && select.hasAttribute("value"))) {
+  if (typeof select.value === "string" && !(typeof select.hasAttribute === "function" && attributeValue(select, "value") !== null)) {
     return select.value;
   }
   const options = [];
@@ -69,7 +70,7 @@ function selectValue(select) {
   collect(select);
   const chosen = options.find((option) => state(option, "selected")) || options[0];
   if (!chosen) return null;
-  const value = chosen.getAttribute("value");
+  const value = attributeValue(chosen, "value");
   return value !== null ? value : String(chosen.textContent || "");
 }
 
@@ -79,16 +80,16 @@ function formEntries(form) {
     for (const child of node.childNodes || []) {
       if (child.nodeType !== 1) continue;
       const tag = String(child.tagName || "").toUpperCase();
-      const name = typeof child.getAttribute === "function" ? child.getAttribute("name") : null;
+      const name = typeof child.getAttribute === "function" ? attributeValue(child, "name") : null;
       if (name && !state(child, "disabled")) {
         if (tag === "INPUT") {
-          const type = String(child.getAttribute("type") || "text").toLowerCase();
+          const type = String(attributeValue(child, "type") || "text").toLowerCase();
           if (type === "checkbox" || type === "radio") {
-            if (state(child, "checked")) out.push({ name, value: textOf(child.getAttribute("value")) ?? "on" });
+            if (state(child, "checked")) out.push({ name, value: textOf(attributeValue(child, "value")) ?? "on" });
           } else if (type === "file") {
             out.push({ name, value: new File([], "", { type: "application/octet-stream" }) });
           } else if (!["button", "submit", "reset", "image"].includes(type)) {
-            out.push({ name, value: textOf(child.value) ?? textOf(child.getAttribute("value")) ?? "" });
+            out.push({ name, value: textOf(child.value) ?? textOf(attributeValue(child, "value")) ?? "" });
           }
         } else if (tag === "SELECT") {
           const value = selectValue(child);

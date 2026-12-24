@@ -17,6 +17,7 @@
 // `svg.setAttributeNS("http://www.w3.org/1999/xlink", "xlink:href", ...)`, and the Viewer's constructor threw on it.
 // Two attributes of one qualified name and different namespaces are one here, the second setting the first's value.
 
+import { attributeValue, removeAttributeValue, setAttributeValue } from "./own-attributes.js";
 import DOMException from "./dom-exception.js";
 
 const INDEX = /^(?:0|[1-9]\d*)$/;
@@ -88,11 +89,11 @@ export function setAttributeNS(element, namespace, qualifiedName, value) {
   const { ns, prefix, local } = validateAndExtract("setAttributeNS", namespace, qualifiedName);
   const existing = keyFor(element, ns, local);
   if (existing !== null) {
-    element.setAttribute(existing, value);
+    setAttributeValue(element, existing, value);
     return;
   }
   const key = String(qualifiedName).toLowerCase();
-  element.setAttribute(key, value);
+  setAttributeValue(element, key, value);
   if (ns !== null || prefix !== null) {
     let records = namespaced.get(element);
     if (!records) namespaced.set(element, (records = new Map()));
@@ -103,7 +104,7 @@ export function setAttributeNS(element, namespace, qualifiedName, value) {
 export function getAttributeNS(element, namespace, localName) {
   const ns = namespace === null || namespace === undefined || namespace === "" ? null : String(namespace);
   const key = keyFor(element, ns, localName);
-  return key === null ? null : element.getAttribute(key);
+  return key === null ? null : attributeValue(element, key);
 }
 
 export function hasAttributeNS(element, namespace, localName) {
@@ -114,7 +115,7 @@ export function hasAttributeNS(element, namespace, localName) {
 export function removeAttributeNS(element, namespace, localName) {
   const ns = namespace === null || namespace === undefined || namespace === "" ? null : String(namespace);
   const key = keyFor(element, ns, localName);
-  if (key !== null) element.removeAttribute(key);
+  if (key !== null) removeAttributeValue(element, key);
 }
 
 /// An element's attribute names, in the order the map lists them; `style` last when only a change through the element's
@@ -122,9 +123,9 @@ export function removeAttributeNS(element, namespace, localName) {
 export function attributeNames(element) {
   const names = element._attrs ? [...element._attrs.keys()] : [];
   for (const reflected of ["class", "id"]) {
-    if (!names.includes(reflected) && element.getAttribute(reflected) !== null) names.unshift(reflected);
+    if (!names.includes(reflected) && attributeValue(element, reflected) !== null) names.unshift(reflected);
   }
-  if (!names.includes("style") && typeof element.getAttribute === "function" && element.getAttribute("style") !== null) {
+  if (!names.includes("style") && typeof element.getAttribute === "function" && attributeValue(element, "style") !== null) {
     names.push("style");
   }
   return names;
@@ -153,12 +154,12 @@ export class Attr {
 
   get value() {
     if (!this._element) return this._value;
-    const value = this._element.getAttribute(this._name);
+    const value = attributeValue(this._element, this._name);
     return value === null || value === undefined ? "" : String(value);
   }
 
   set value(value) {
-    if (this._element) this._element.setAttribute(this._name, value);
+    if (this._element) setAttributeValue(this._element, this._name, value);
     else this._value = String(value);
   }
 
@@ -175,7 +176,7 @@ const isPageAttr = (attr) => Function.prototype[Symbol.hasInstance].call(Attr, a
 /// The Attr of an element's attribute `name`, made once; null when it has no such attribute.
 export function attributeNode(element, name) {
   const key = String(name).toLowerCase();
-  if (element.getAttribute(key) === null) return null;
+  if (attributeValue(element, key) === null) return null;
   const nodes = element._attrNodes || (element._attrNodes = new Map());
   let node = nodes.get(key);
   if (!node) {
@@ -201,7 +202,7 @@ export function setAttributeNode(element, attr, method = "setAttributeNode") {
   if (old) detach(element, old);
   attr._element = element;
   (element._attrNodes || (element._attrNodes = new Map())).set(key, attr);
-  element.setAttribute(key, value);
+  setAttributeValue(element, key, value);
   return old;
 }
 
@@ -227,7 +228,7 @@ export function removeAttributeNode(element, attr, method = "removeAttributeNode
   }
   const key = attr.name.toLowerCase();
   detach(element, attr);
-  element.removeAttribute(key);
+  removeAttributeValue(element, key);
   return attr;
 }
 
