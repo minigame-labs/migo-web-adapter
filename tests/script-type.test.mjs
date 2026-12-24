@@ -89,6 +89,21 @@ for (const [attributes, kind] of [
   assert.deepEqual(globalThis.__ran, ["js/two.js", "js/three.js"]);
 }
 
+// The file a script and a style sheet name is their URL's path, its escapes decoded: a page GameMaker exports names its game
+// `html5game/Celeste%20Classic.js?YPYXB=1955931523`. The file was looked for by the escaped name.
+{
+  const read = [];
+  globalThis.migo.getFileSystemManager = () => ({ readFileSync: (path) => { read.push(path); return ""; } });
+  document.body.appendChild(script({ src: "html5game/Celeste%20Classic.js?YPYXB=1955931523#x%20y" }));
+  document.body.appendChild(script({ src: "100%.js" }));
+  const sheet = document.createElement("link");
+  sheet.setAttribute("rel", "stylesheet");
+  sheet.setAttribute("href", "my%20style.css?v=1");
+  document.head.appendChild(sheet);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(read.sort(), ["100%.js", "html5game/Celeste Classic.js", "my style.css"], "a % that is no escape stays");
+}
+
 // A data block is not changed into a script by being given a type later: it was not started when it was inserted. One that
 // is inserted again with a type that runs, is.
 {

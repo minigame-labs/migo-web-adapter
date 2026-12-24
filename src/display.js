@@ -1,7 +1,7 @@
 import { deliverResizeObservations, setRenderingUpdate } from "./resize-observer.js";
 import { updateIntersectionObservations, setIntersectionRenderingUpdate } from "./intersection-observer.js";
 import { reportException } from "./report.js";
-import { borderBoxesOf, boxOf, isCanvas, placementOf } from "./layout.js";
+import { borderBoxesOf, boxOf, isCanvas, placementOf, sizedByCss } from "./layout.js";
 import { theScreen } from "./screen.js";
 import { cascadedValue } from "./style-sheets.js";
 import { setHidden } from "./hidden-fields.js";
@@ -42,6 +42,12 @@ import { setHidden } from "./hidden-fields.js";
 // screen's `_setBackdrop`): what the browser shows behind the page, then the backgrounds of the root, of the body and of
 // every element the screen is in, outermost first, and the screen's own -- where Migo showed black. A runtime without
 // layers shows the screen alone, as before; one without layers under the frame leaves out what is beneath.
+//
+// The screen itself is shown where the page's CSS puts it, when the page sized it by CSS: the runtime shows its frame in
+// that box of the window (the screen's `_presentInBox`), sampled as its `image-rendering` asks, and around it the colour
+// the page paints there. A game that keeps its shape by leaving bars at its sides (Phaser's Scale.FIT, a Construct 3
+// export) sizes and places its canvas so. A runtime without boxes shows it over the whole window, as before: out of
+// shape, and its picture not under the touches the page takes against its box.
 //
 // A frame is also asked for after a timer's callback, when the document has canvases the screen shows by compositing:
 // a timer's callback is a task, and the HTML event loop gives the page a rendering update after its tasks. Games that
@@ -143,6 +149,39 @@ function colorsBeneath(canvas, document) {
   for (let i = chain.length - 1; i >= 0; i--) {
     const value = cascadedValue(chain[i], "backgroundColor");
     if (value !== undefined && value !== null && String(value).trim() !== "") colors.push(String(value).trim());
+  }
+  return colors;
+}
+
+/// Where the window shows the screen, in CSS pixels, when that is not all of it: the box CSS gives a screen the page
+/// sized -- or null: for a screen that fills the window, one CSS does not size, one a transform turns, skews or mirrors
+/// (the runtime's box is an upright one), and in a runtime without boxes.
+export function screenBox(screen, innerWidth, innerHeight) {
+  if (typeof screen._presentInBox !== "function" || !sizedByCss(screen)) return null;
+  const place = placementOf(screen, innerWidth, innerHeight);
+  if (!place.upright || !(place.width > 0 && place.height > 0)) return null;
+  return coversWindow(place, innerWidth, innerHeight) ? null : place;
+}
+
+// Whether a box is the window's, to the nearest half pixel, or holds it.
+const coversWindow = (box, innerWidth, innerHeight) => box.left < 0.5 && box.top < 0.5
+  && box.left + box.width > innerWidth - 0.5 && box.top + box.height > innerHeight - 0.5;
+
+/// What the page paints around the screen in its box, as the CSS colours that paint it, lowest first: what the browser
+/// shows behind the page, and the background of each element the screen is in that fills the window -- or, of the root and
+/// the body, paints it (the body's propagates to the viewport when the root has none). A background that covers a part of
+/// the window alone is left out: the runtime shows one colour there.
+function colorsAround(canvas, document, innerWidth, innerHeight) {
+  const colors = [usedColorScheme(document) === "dark" ? DARK_VIEWPORT : LIGHT_VIEWPORT];
+  let rootHasOne = false;
+  for (const box of borderBoxesOf(canvas, innerWidth, innerHeight)) {
+    if (box.element === canvas) continue;
+    const value = cascadedValue(box.element, "backgroundColor");
+    const text = value === undefined || value === null ? "" : String(value).trim();
+    if (text === "" || text.toLowerCase() === "transparent") continue;
+    const paintsTheViewport = box.element === document.documentElement || (box.element === document.body && !rootHasOne);
+    if (box.element === document.documentElement) rootHasOne = true;
+    if (paintsTheViewport || coversWindow(box, innerWidth, innerHeight)) colors.push(text);
   }
   return colors;
 }
@@ -255,6 +294,8 @@ export function installDisplay(win, document) {
   // What was last given as the colours beneath the screen (`giveBackdrop`), so an unchanged list is not given again:
   // at first none, as the runtime starts.
   let backdropGiven = "";
+  // And as the screen's box (`giveBox`): at first none.
+  let boxGiven = "";
   // What the screen was last painted with while the document's canvases are its layers: its background and size.
   let screenPainted = null;
 
@@ -263,8 +304,9 @@ export function installDisplay(win, document) {
   // withdraw those that were and no longer are. A placement that has not changed is not sent again (the runtime keeps
   // the last).
   //
-  // The runtime shows the screen over the whole window whatever box CSS gives it, so a layer is placed as it stands to
-  // the screen: relative to the screen's CSS box when the page sized the screen by CSS (The Cursed Mirror gives both
+  // A layer's rectangle is in the screen's pixels, and the runtime puts it where those go -- the screen's box in the
+  // window (`giveBox`), or the whole window in a runtime without boxes -- so a layer is placed as it stands to the
+  // screen: relative to the screen's CSS box when the page sized the screen by CSS (The Cursed Mirror gives both
   // its canvases the same 16:9 box, centred, and its interface lines up with its scene only so), relative to the window
   // when it did not (a screen with no CSS size is the window, as the platform has it).
   const presentLayers = (above, screen, screenShown, below = []) => {
@@ -272,12 +314,8 @@ export function installDisplay(win, document) {
     if (above.length > 0 || below.length > 0) {
       const innerWidth = win.innerWidth || screen.width;
       const innerHeight = win.innerHeight || screen.height;
-      const sized = (name) => {
-        const value = cascadedValue(screen, name);
-        return value !== undefined && value !== null && String(value).trim() !== "" && String(value).trim().toLowerCase() !== "auto";
-      };
       let frame = { left: 0, top: 0, width: innerWidth, height: innerHeight };
-      if (screenShown && (sized("width") || sized("height"))) {
+      if (screenShown && sizedByCss(screen)) {
         const box = boxOf(screen, innerWidth, innerHeight);
         if (box.width > 0 && box.height > 0) frame = box;
       }
@@ -317,6 +355,31 @@ export function installDisplay(win, document) {
     screen._setBackdrop(...colors);
   };
 
+  // Give the runtime the screen's box while it is a canvas in the document (`screenBox`), as fractions of the window,
+  // whether it is smoothed there, and the colours around it, or none, when they change. A screen of other pixels than
+  // the window's that fills it is in a box too when the page asks for the nearest pixel: without one it is smoothed.
+  const giveBox = (screen, inDocument) => {
+    if (typeof screen._presentInBox !== "function") return;
+    const innerWidth = win.innerWidth || screen.width;
+    const innerHeight = win.innerHeight || screen.height;
+    let given = [];
+    if (inDocument) {
+      const smooth = smoothOf(screen);
+      const box = screenBox(screen, innerWidth, innerHeight);
+      const ratio = win.devicePixelRatio || 1;
+      if (box) {
+        given = [box.left / innerWidth, box.top / innerHeight, box.width / innerWidth, box.height / innerHeight, smooth,
+          ...colorsAround(screen, document, innerWidth, innerHeight)];
+      } else if (!smooth && (screen.width !== Math.round(innerWidth * ratio) || screen.height !== Math.round(innerHeight * ratio))) {
+        given = [0, 0, 1, 1, false];
+      }
+    }
+    const key = given.join("\n");
+    if (key === boxGiven) return;
+    boxGiven = key;
+    screen._presentInBox(...given);
+  };
+
   const composite = () => {
     const screen = theScreen();
     if (!screen || !document.documentElement) return;
@@ -328,6 +391,7 @@ export function installDisplay(win, document) {
     layering = above.length > 0 || below.length > 0;
     checkedAt = Date.now();
     giveBackdrop(screen, at >= 0);
+    giveBox(screen, at >= 0);
     if (!compositing) {
       presentLayers(above, screen, true, below);
       return;
@@ -455,7 +519,10 @@ export function installDisplay(win, document) {
       layering = at >= 0 && (at < shown.length - 1
         || shown.slice(0, at).some((canvas) => typeof canvas._presentUnderFrame === "function"));
       checkedAt = Date.now();
-      if (screen) giveBackdrop(screen, at >= 0);
+      if (screen) {
+        giveBackdrop(screen, at >= 0);
+        giveBox(screen, at >= 0);
+      }
     }
     return compositing || layering;
   };

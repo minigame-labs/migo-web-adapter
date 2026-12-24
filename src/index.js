@@ -76,7 +76,7 @@ import { FontFace, FontFaceSet, FontFaceSetLoadEvent } from "./font-face.js";
 import { ReadableStream, ReadableStreamDefaultReader, WritableStream, WritableStreamDefaultWriter, TransformStream } from "./streams.js";
 import { CompressionStream, DecompressionStream } from "./compression.js";
 import { MediaQueryList, createMatchMedia } from "./match-media.js";
-import { installDisplay, shownCanvases, boxOf } from "./display.js";
+import { installDisplay, screenBox, shownCanvases, boxOf } from "./display.js";
 import { installObjectURLs } from "./blob-url.js";
 import { installAudioWorklet } from "./audio-worklet.js";
 import { installCrypto } from "./crypto.js";
@@ -144,7 +144,8 @@ if (!globalThis.__migoWebAdapterInjected) {
   // page's own canvas or the page has none; otherwise -- the screen showing the document's canvases by compositing them
   // (display.js) -- the topmost of those canvases whose box holds the point, in the boxes the composite draws them in,
   // and <body> where none does. Godot listens on its own <canvas id="canvas"> and nowhere else: sent to the screen,
-  // every tap missed it and its Start button never started anything.
+  // every tap missed it and its Start button never started anything. A screen shown in a box of the window is hit in it
+  // alone, as a browser's canvas is.
   const _elementAt = (x, y) => {
     // While the pointer is locked every mouse event goes to the element that holds the lock (pointer-lock.js).
     if (document.pointerLockElement) return document.pointerLockElement;
@@ -154,15 +155,19 @@ if (!globalThis.__migoWebAdapterInjected) {
     const root = document.documentElement;
     if (!root) return canvas;
     const shown = shownCanvases(root);
-    if (shown.length === 0 || shown.includes(canvas)) return canvas;
+    const innerWidth = globalThis.innerWidth || canvas.width;
+    const innerHeight = globalThis.innerHeight || canvas.height;
+    const inside = (box) => x >= box.left && x < box.left + box.width && y >= box.top && y < box.top + box.height;
+    if (shown.length === 0) return canvas;
+    if (shown.includes(canvas)) {
+      const own = typeof x === "number" && typeof y === "number" ? screenBox(canvas, innerWidth, innerHeight) : null;
+      if (!own || inside(own)) return canvas;
+    }
     if (typeof x === "number" && typeof y === "number") {
-      const innerWidth = globalThis.innerWidth || canvas.width;
-      const innerHeight = globalThis.innerHeight || canvas.height;
       for (let i = shown.length - 1; i >= 0; i--) {
         const candidate = shown[i];
         if (!(candidate.width > 0 && candidate.height > 0)) continue;
-        const box = boxOf(candidate, innerWidth, innerHeight);
-        if (x >= box.left && x < box.left + box.width && y >= box.top && y < box.top + box.height) return candidate;
+        if (candidate !== canvas && inside(boxOf(candidate, innerWidth, innerHeight))) return candidate;
       }
     }
     return document.body || canvas;
