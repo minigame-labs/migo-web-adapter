@@ -52,6 +52,26 @@ const style = document.createElement("style");
 style.innerHTML = "a > b { color: red }";
 assert.equal(style.innerHTML, "a > b { color: red }");
 
+// Within an element whose content is not markup it is text, tags and all: vConsole's templates are code whose strings
+// hold tags, set through a script's innerHTML and then run.
+const code = document.createElement("script");
+code.innerHTML = 'globalThis.fromTemplate = "<a class=\\"tab\\">Log</a>" + (1 < 2 && "&amp;");';
+assert.equal(code.childNodes.length, 1);
+assert.equal(code.firstChild.nodeType, 3);
+assert.equal(code.innerHTML, 'globalThis.fromTemplate = "<a class=\\"tab\\">Log</a>" + (1 < 2 && "&amp;");');
+document.documentElement.appendChild(code);
+assert.equal(globalThis.fromTemplate, '<a class="tab">Log</a>&amp;');
+// A character reference is one in a <textarea> and a <title>, and not in a script; an end tag ends neither.
+const area = document.createElement("textarea");
+area.innerHTML = "<b>1 &lt; 2</b></textarea>";
+assert.equal(area.childNodes.length, 1);
+assert.equal(area.textContent, "<b>1 < 2</b></textarea>");
+const noscript = document.createElement("noscript");
+noscript.insertAdjacentHTML("beforeend", "<img src=pixel.gif>");
+assert.equal(noscript.textContent, "<img src=pixel.gif>");
+code.innerHTML = "";
+assert.equal(code.childNodes.length, 0);
+
 // A fragment: its children move into place, in order, and it is left empty.
 const fragment = document.createDocumentFragment();
 assert.equal(fragment.nodeType, 11);
