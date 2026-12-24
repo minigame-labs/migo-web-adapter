@@ -44,8 +44,10 @@ for (const [name, want] of pages) {
   const got = {
     canvas: rect(canvas), offset: [canvas.offsetLeft, canvas.offsetTop, canvas.offsetWidth, canvas.offsetHeight],
     client: [canvas.clientLeft, canvas.clientTop, canvas.clientWidth, canvas.clientHeight], attributes: [canvas.width, canvas.height],
-    computed: [style.width, style.height, style.zoom, style.left, style.marginLeft, style.borderTopWidth, style.transform], currentCSSZoom: canvas.currentCSSZoom, event,
+    computed: [style.width, style.height, style.zoom, style.left, style.top, style.marginLeft, style.borderTopWidth, style.transform], currentCSSZoom: canvas.currentCSSZoom, event,
   };
+  // Chromium lays out in 64ths of a px, the adapter in what it is given: a rectangle's sides less than a 32nd apart are the same.
+  got.canvas = got.canvas.map((value, i) => (Math.abs(value - want.canvas[i]) < 1 / 32 ? want.canvas[i] : value));
   for (const [what, value] of Object.entries(got)) {
     if (JSON.stringify(value) !== JSON.stringify(want[what])) astray.push(`${name}: ${what} ${JSON.stringify(value)}, Chromium ${JSON.stringify(want[what])}`);
   }

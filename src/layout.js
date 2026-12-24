@@ -290,8 +290,13 @@ function tokensOf(value, separator = /\s/) {
 }
 
 /// A side's border, its `width` in px and its `style`: its `border-<side>-width`, else what `border-<side>`,
-/// `border-width` or `border` give it -- 0 when its style is none, as no style is.
-const borderOf = (element, side, view, fontSize) => borderSideOf(element, side, view, fontSize).width;
+/// `border-width` or `border` give it -- 0 when its style is none, as no style is. As it is drawn it is a whole number of the
+/// screen's pixels, the part of one left over dropped, and one where it is less than that (CSS Borders 4, 3.3).
+const borderOf = (element, side, view, fontSize) => {
+  const { width } = borderSideOf(element, side, view, fontSize);
+  const ratio = +globalThis.devicePixelRatio > 0 ? +globalThis.devicePixelRatio : 1;
+  return width > 0 ? Math.max(1, Math.floor(width * ratio + 1e-6)) / ratio : 0;
+};
 function borderSideOf(element, side, view, fontSize) {
   const named = (keyword) => BORDER_WIDTHS[keyword] * (view.zoom ?? 1);
   const Side = side[0].toUpperCase() + side.slice(1);

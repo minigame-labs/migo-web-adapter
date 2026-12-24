@@ -86,7 +86,7 @@ test("a length written without a unit, or in any other, computes to px", () => {
   canvas.style.padding = "0";
   assert.equal(getComputedStyle(canvas).getPropertyValue("padding-left"), "0px");
   canvas.style.paddingLeft = "2vw";
-  assert.equal(getComputedStyle(canvas).paddingLeft, "14.3906px");
+  assert.equal(getComputedStyle(canvas).paddingLeft, "14.4px");
   canvas.style.padding = "";
 });
 

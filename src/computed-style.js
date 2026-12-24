@@ -36,9 +36,12 @@ const words = (text) => splitTopLevel(text, " ").filter((word) => word !== "");
 const items = (text) => splitTopLevel(text, ",").map((item) => item.trim()).filter((item) => item !== "");
 
 // A length as a computed style writes it: Chromium lays out in 64ths of a px and writes six significant digits, the last one
-// even where it is as near to two. The 64ths are of what is drawn, `zoom` times as large.
+// even where it is as near to two. The 64ths are of the screen's pixels, and of what is
+// drawn, `zoom` times as large.
 const px = (length, zoom = 1) => {
-  if (zoom !== 1) return `${Number((Math.trunc(length * zoom * 64 + Math.sign(length) * 1e-6) / 64 / zoom).toPrecision(6))}px`;
+  const ratio = +globalThis.devicePixelRatio > 0 ? +globalThis.devicePixelRatio : 1;
+  const drawn = zoom * ratio;
+  if (drawn !== 1) return `${Number((Math.trunc(length * drawn * 64 + Math.sign(length) * 1e-6) / 64 / drawn).toPrecision(6))}px`;
   const size = Math.trunc(length * 64) / 64;
   const written = size.toPrecision(6);
   // A 64th has six decimals: `exact` is all of it, and a tie is a 5 with nothing after it.
@@ -398,6 +401,11 @@ export function transformOf(element, transform) {
 
 // ---- as the layout uses it ------------------------------------------------------------------------------------------------
 
+// `used` px of `key`, as they were written where that is a length: a margin of 10.3px is not in the 64ths it is laid out in.
+function usedOrWritten(element, key, used, zoom) {
+  const written = computedValue(element, key);
+  return /^-?[\d.]+px$/.test(written) && Math.abs(parseFloat(written) - used) < 1 / 32 ? written : px(used, zoom);
+}
 const EDGES = /^(padding|margin|border)(Top|Right|Bottom|Left)(Width|Style)?$/;
 
 /// What the style answers for `key`: the used value where the layout has one (CSSOM 9, resolved values).
@@ -411,7 +419,7 @@ function resolvedValue(element, key) {
     if (edge[1] === "border" ? edge[3] === "Width" : edge[3] === undefined) {
       const used = edges[edge[1]][side];
       // A percentage or `auto` with no box to resolve it is as it was written.
-      return used === null ? computedValue(element, key) : px(used, edges.zoom);
+      return used === null ? computedValue(element, key) : usedOrWritten(element, key, used, edges.zoom);
     }
   }
   switch (key) {
@@ -436,7 +444,7 @@ function resolvedValue(element, key) {
     }
     case "top": case "right": case "bottom": case "left": {
       const used = insetsOf(element);
-      return used === null ? computedValue(element, key) : px(used[key], usedEdges(element).zoom);
+      return used === null ? computedValue(element, key) : usedOrWritten(element, key, used[key], usedEdges(element).zoom);
     }
     default: return computedValue(element, key);
   }

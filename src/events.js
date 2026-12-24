@@ -155,9 +155,23 @@ eventAttributes(TouchEvent, "touches targetTouches changedTouches ctrlKey shiftK
 let pointIn = () => null;
 export function placeEventsWith(find) { pointIn = find; }
 
+// A mouse event's coordinates are whole px, and so is a click's, a pointer event though it is; any other pointer event has
+// what its device gives. A finger on a phone of three pixels to the px is at 123.33, and the mouse event made of it said so:
+// a game that looks a tile up by `clientX` found none.
+const WHOLE_POINTER_EVENTS = new Set(["click", "auxclick", "contextmenu"]);
+const isWhole = (event) => !(event instanceof PointerEvent) || WHOLE_POINTER_EVENTS.has(event.type);
+// The coordinate as it came, which a whole one was cut from.
+const exactly = (event, axis, value) => {
+  const given = heldBy(event).given?.[axis];
+  return given !== undefined && Math.floor(given) === value ? given : value;
+};
+// An offset is of the place the event came with, and whole in its turn.
+const offsetIn = (event, axis) => (isWhole(event) ? Math.round(offsetOf(event, axis)) + 0 : offsetOf(event, axis));
+
 // Where in its target an event is.
 function offsetOf(event, axis) {
-  const { target, pageX, pageY } = event;
+  const { target } = event;
+  const [pageX, pageY] = [exactly(event, "x", event.pageX), exactly(event, "y", event.pageY)];
   const page = axis === "x" ? pageX : pageY;
   if (!target || typeof target.getBoundingClientRect !== "function") return page;
   const point = pointIn(target, pageX, pageY);
@@ -169,13 +183,15 @@ function offsetOf(event, axis) {
 export class MouseEvent extends UIEvent {
   constructor(type, init = {}) {
     super(type, init);
-    this.clientX = init.clientX || 0;
-    this.clientY = init.clientY || 0;
-    this.pageX = init.pageX || this.clientX;
-    this.pageY = init.pageY || this.clientY;
+    const whole = isWhole(this) ? Math.floor : (value) => value;
+    this.clientX = whole(+init.clientX || 0);
+    this.clientY = whole(+init.clientY || 0);
+    this.pageX = whole(+init.pageX || +init.clientX || 0);
+    this.pageY = whole(+init.pageY || +init.clientY || 0);
+    heldBy(this).given = { x: +init.pageX || +init.clientX || 0, y: +init.pageY || +init.clientY || 0 };
     // The app owns the screen and its canvas starts at the window's origin, so screen and offset are the client point.
-    this.screenX = init.screenX === undefined ? this.clientX : init.screenX;
-    this.screenY = init.screenY === undefined ? this.clientY : init.screenY;
+    this.screenX = init.screenX === undefined ? this.clientX : whole(+init.screenX || 0);
+    this.screenY = init.screenY === undefined ? this.clientY : whole(+init.screenY || 0);
     if (init.offsetX !== undefined) this.offsetX = init.offsetX;
     if (init.offsetY !== undefined) this.offsetY = init.offsetY;
     this.x = this.clientX;
@@ -191,9 +207,9 @@ export class MouseEvent extends UIEvent {
   }
   // Where in its target the event is, from inside the border: the canvas a page puts in the middle of its window has its
   // own origin. An event without a target is measured from the page's.
-  get offsetX() { return heldBy(this).offsetX ?? offsetOf(this, "x"); }
+  get offsetX() { return heldBy(this).offsetX ?? offsetIn(this, "x"); }
   set offsetX(value) { heldBy(this).offsetX = value; }
-  get offsetY() { return heldBy(this).offsetY ?? offsetOf(this, "y"); }
+  get offsetY() { return heldBy(this).offsetY ?? offsetIn(this, "y"); }
   set offsetY(value) { heldBy(this).offsetY = value; }
   get layerX() { return this.pageX; }
   get layerY() { return this.pageY; }

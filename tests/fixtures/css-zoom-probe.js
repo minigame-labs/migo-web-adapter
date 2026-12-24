@@ -61,7 +61,7 @@ async function probe(window, document) {
     let e = null; c.addEventListener("mousedown", (x) => { e = [x.offsetX, x.offsetY, x.clientX, x.clientY, x.pageX, x.pageY, x.x].map(r); });
     const b = c.getBoundingClientRect(); c.dispatchEvent(new w.MouseEvent("mousedown", { clientX: Math.round(b.left + 20), clientY: Math.round(b.top + 10), bubbles: true }));
     const er = d.elementFromPoint(b.left + b.width - 2, b.top + b.height - 2) === c;
-    out[name] = { html, on: on ?? null, canvas: box(c), offset: [c.offsetLeft, c.offsetTop, c.offsetWidth, c.offsetHeight], client: [c.clientLeft, c.clientTop, c.clientWidth, c.clientHeight], attributes: [c.width, c.height], computed: [cs.width, cs.height, cs.zoom, cs.left, cs.marginLeft, cs.borderTopWidth, cs.transform], currentCSSZoom: c.currentCSSZoom,
+    out[name] = { html, on: on ?? null, canvas: box(c), offset: [c.offsetLeft, c.offsetTop, c.offsetWidth, c.offsetHeight], client: [c.clientLeft, c.clientTop, c.clientWidth, c.clientHeight], attributes: [c.width, c.height], computed: [cs.width, cs.height, cs.zoom, cs.left, cs.top, cs.marginLeft, cs.borderTopWidth, cs.transform], currentCSSZoom: c.currentCSSZoom,
       parent: p && { box: box(p), offset: [p.offsetLeft, p.offsetTop, p.offsetWidth, p.offsetHeight], client: [p.clientWidth, p.clientHeight], computed: [w.getComputedStyle(p).width, w.getComputedStyle(p).height] }, event: e, last: er, inner: [w.innerWidth, d.documentElement.clientWidth, d.body.clientWidth, d.body.offsetWidth, d.body.scrollWidth, d.documentElement.scrollHeight] };
   }
   f.remove();
