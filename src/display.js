@@ -8,6 +8,7 @@ import Canvas from "./canvas.js";
 import { cascadedValue } from "./style-sheets.js";
 import { setHidden } from "./hidden-fields.js";
 import { runClassicScript } from "./element.js";
+import { flatChildren, flatParent } from "./shadow-tree.js";
 
 // What the window shows: the canvases in the document.
 //
@@ -90,7 +91,7 @@ export function shownCanvases(root) {
       shown.push(node);
       return;
     }
-    const children = node.childNodes;
+    const children = flatChildren(node);
     if (children && typeof children.length === "number") {
       for (let i = 0; i < children.length; i++) visit(children[i], depth + 1);
     }
@@ -148,7 +149,7 @@ function usedColorScheme(document) {
 function colorsBeneath(canvas, document) {
   const colors = [usedColorScheme(document) === "dark" ? DARK_VIEWPORT : LIGHT_VIEWPORT];
   const chain = [];
-  for (let node = canvas; node && node.nodeType === 1 && chain.length < 64; node = node.parentNode) chain.push(node);
+  for (let node = canvas; node && node.nodeType === 1 && chain.length < 64; node = flatParent(node)) chain.push(node);
   for (let i = chain.length - 1; i >= 0; i--) {
     const value = cascadedValue(chain[i], "backgroundColor");
     if (value !== undefined && value !== null && String(value).trim() !== "") colors.push(String(value).trim());

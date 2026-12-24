@@ -4,6 +4,7 @@
 // `undefined`, and a library that put nodes in document order with `compareDocumentPosition` threw.
 
 import { attributeValue } from "./own-attributes.js";
+import { parentThroughShadow } from "./shadow-tree.js";
 
 export const NODE_CONSTANTS = {
   ELEMENT_NODE: 1,
@@ -32,6 +33,13 @@ export function treeParent(node) {
   if (node.parentNode) return node.parentNode;
   const document = globalThis.document;
   return document && node === document.documentElement ? document : null;
+}
+
+/// The root of the tree `node` is in (DOM's getRootNode): the document, where it is in the page, a ShadowRoot in a shadow tree
+/// -- with `{ composed: true }` the root its outermost host has.
+export function rootOfTree(node, options) {
+  for (let up; (up = treeParent(node) || (options && options.composed ? parentThroughShadow(node) : null));) node = up;
+  return node;
 }
 
 // The children of `node` as the tree has them: the document's is its <html>.

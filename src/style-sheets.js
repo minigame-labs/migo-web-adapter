@@ -33,7 +33,7 @@
 // such a face is CSS-connected, and `document.fonts.delete` and `clear` leave it alone.
 
 import { attributeValue } from "./own-attributes.js";
-import { isVolatile, matchesSelectorChain } from "./query.js";
+import { isVolatile, matchesPart, matchesSelectorChain, matchesSlotted } from "./query.js";
 import { CSSStyleDeclaration, keyOf, nameOf, parseDeclarations } from "./css-style.js";
 import {
   CSSFontFaceRule, CSSMediaRule, CSSStyleRule, StyleSheetList, adoptedSheets, onStyleSheetEdit,
@@ -41,6 +41,9 @@ import {
 } from "./cssom.js";
 import { FontFace, sourceUrls } from "./font-face.js";
 import { documentBaseURI } from "./origin.js";
+import {
+  anyShadow, containingShadow, flatParent, hostOf, parentThroughShadow, shadowOf, shadowRoots, slotOf,
+} from "./shadow-tree.js";
 
 // Moves whenever something a cascade depends on may have changed -- the tree, an attribute, a style sheet's text --
 // and with it every cached cascade is stale. An element's own id and classes, which a page sets as properties, are
@@ -164,7 +167,7 @@ function sheetOf(owner) {
 /// An element's `sheet`: its CSSStyleSheet while it is in the document, else null.
 export function sheetFor(owner) {
   const doc = globalThis.document;
-  if (!doc || typeof doc.contains !== "function" || !doc.contains(owner)) return null;
+  if (!doc || typeof doc.contains !== "function" || !(doc.contains(owner) || (containingShadow(owner) !== null && owner.isConnected))) return null;
   if (owner.tagName === "LINK" && !isStyleSheetLink(owner)) return null;
   return sheetOf(owner);
 }
@@ -181,8 +184,14 @@ export const adopted = adoptedSheets(styleSheetsChanged);
 /// The style sheets of the document, in document order: each <style> and style sheet <link> in it with a sheet.
 function documentSheets() {
   if (sheetsAt === version) return sheets;
-  sheets = [];
   const root = globalThis.document && globalThis.document.documentElement;
+  sheets = root ? sheetsUnder(root) : [];
+  sheetsAt = version;
+  return sheets;
+}
+
+function sheetsUnder(root) {
+  const sheets = [];
   const visit = (node, depth) => {
     const children = node.childNodes || [];
     for (let i = 0; i < children.length; i++) {
@@ -195,14 +204,54 @@ function documentSheets() {
       if (depth < 256) visit(child, depth + 1);
     }
   };
-  if (root) visit(root, 0);
-  sheetsAt = version;
+  visit(root, 0);
   return sheets;
 }
 
-/// Every sheet that may apply, in cascade order: the document's, then the adopted.
-function appliedSheets() {
-  return [...documentSheets(), ...adopted.get()];
+const shadowSheets = new WeakMap();   // ShadowRoot -> { at, own }
+const shadowAdopted = new WeakMap();
+
+/// `shadowRoot.styleSheets`: the sheets of the <style>s and style sheet <link>s in the shadow tree.
+export function sheetsOfShadow(root) {
+  let known = shadowSheets.get(root);
+  if (known === undefined || known.at !== version) shadowSheets.set(root, (known = { at: version, own: sheetsUnder(root) }));
+  return known.own;
+}
+
+/// `shadowRoot.adoptedStyleSheets`.
+export function adoptedOf(root) {
+  let sheets = shadowAdopted.get(root);
+  if (sheets === undefined) shadowAdopted.set(root, (sheets = adoptedSheets(styleSheetsChanged, "ShadowRoot")));
+  return sheets;
+}
+
+/// Every sheet that may apply in a tree -- a shadow tree by its root, the document's by null -- in cascade order: its own,
+/// then the adopted.
+function appliedSheets(root = null) {
+  return root === null ? [...documentSheets(), ...adopted.get()] : [...sheetsOfShadow(root), ...adoptedOf(root).get()];
+}
+
+/// The style sheets that may select `element`, by the tree each is of: its own tree's; within it, those of its own shadow
+/// tree (`:host`) and of the shadow trees it is assigned a slot in (`::slotted()`); and around it, those of the tree its
+/// host is in (`::part()`). An outer tree's declarations win over an inner's, and an inner's `!important` ones over an
+/// outer's (CSS Scoping 3.3), whatever their specificity: `tier` is the tree's, from the inside.
+function scopesOf(element) {
+  const root = containingShadow(element);
+  const scopes = [{ sheets: appliedSheets(root), tier: 1, selects: (chain) => matchesSelectorChain(element, chain, root) }];
+  if (!anyShadow()) return scopes;
+  const shadow = shadowOf(element);
+  if (shadow !== null) scopes.push({ sheets: appliedSheets(shadow), tier: 0, selects: (chain) => matchesSelectorChain(element, chain, shadow) });
+  for (let slot = slotOf(element); slot !== null; slot = slotOf(slot)) {
+    const holder = slot;
+    const inside = containingShadow(slot);
+    scopes.push({ sheets: appliedSheets(inside), tier: 0, selects: (chain) => matchesSlotted(element, holder, chain, inside) });
+  }
+  if (root !== null && attributeValue(element, "part") !== null) {
+    const host = hostOf(root);
+    const outside = containingShadow(host);
+    scopes.push({ sheets: appliedSheets(outside), tier: 2, selects: (chain) => matchesPart(element, host, chain, outside) });
+  }
+  return scopes;
 }
 
 const flattened = new WeakMap();   // sheet -> { edits, rules }
@@ -254,7 +303,8 @@ function signatureOf(element) {
   for (let depth = 0; node && depth < 256; depth++) {
     signature += `${node.tagName || ""}#${node.id || ""}.${node.className || ""}|`;
     if (node === root) return signature;
-    node = node.parentNode;
+    if (anyShadow()) for (let slot = slotOf(node); slot !== null; slot = slotOf(slot)) signature += `(${signatureOf(slot)})`;
+    node = parentThroughShadow(node);
   }
   return null;
 }
@@ -267,7 +317,8 @@ const cascades = new WeakMap();   // element -> { key, normal, important }
 let volatility = { version: -1, volatile: false };
 export function cascadesAreVolatile() {
   if (volatility.version !== version) {
-    const volatile = appliedSheets().some((sheet) => rulesOf(sheet).some((rule) => rule.selectors.some(({ chain }) => isVolatile(chain))));
+    const volatile = [null, ...shadowRoots()].some((root) => appliedSheets(root).some((sheet) =>
+      rulesOf(sheet).some((rule) => rule.selectors.some(({ chain }) => isVolatile(chain)))));
     volatility = { version, volatile };
   }
   return volatility.volatile;
@@ -333,19 +384,21 @@ function declaredAnew(element) {
   if (cached && cached.key === key && !cascadesAreVolatile()) return cached;
   const matched = [];
   let order = 0;
-  for (const sheet of appliedSheets()) {
-    const applies = !sheet.disabled && mediaHolds(sheet.media.mediaText);
-    for (const rule of rulesOf(sheet)) {
-      const at = order++;
-      if (!applies || !rule.media.every(mediaHolds)) continue;
-      let best = -1;
-      for (const { chain, specificity } of rule.selectors) {
-        if (specificity > best && matchesSelectorChain(element, chain)) best = specificity;
+  for (const { sheets, tier, selects } of scopesOf(element)) {
+    for (const sheet of sheets) {
+      const applies = !sheet.disabled && mediaHolds(sheet.media.mediaText);
+      for (const rule of rulesOf(sheet)) {
+        const at = order++;
+        if (!applies || !rule.media.every(mediaHolds)) continue;
+        let best = -1;
+        for (const { chain, specificity } of rule.selectors) {
+          if (specificity > best && selects(chain)) best = specificity;
+        }
+        if (best >= 0) matched.push({ tier, specificity: best, order: at, declarations: rule.declarations });
       }
-      if (best >= 0) matched.push({ specificity: best, order: at, declarations: rule.declarations });
     }
   }
-  matched.sort((a, b) => a.specificity - b.specificity || a.order - b.order);
+  matched.sort((a, b) => a.tier - b.tier || a.specificity - b.specificity || a.order - b.order);
   const normal = new Map();
   const important = new Map();
   // body's bgcolor: a presentational hint, which every author rule overrides.
@@ -353,8 +406,12 @@ function declaredAnew(element) {
     const bgcolor = attributeValue(element, "bgcolor");
     if (bgcolor) normal.set("backgroundColor", bgcolor);
   }
-  for (const { declarations } of matched) {
-    for (const { key: property, value, important: isImportant } of declarations) (isImportant ? important : normal).set(property, value);
+  const from = new Map();   // property -> the tier its !important value is of
+  for (const { tier, declarations } of matched) {
+    for (const { key: property, value, important: isImportant } of declarations) {
+      if (!isImportant) normal.set(property, value);
+      else if (!(from.get(property) < tier)) { important.set(property, value); from.set(property, tier); }
+    }
   }
   const entry = { key, normal, important };
   cascades.set(element, entry);
@@ -408,7 +465,7 @@ function specified(element, key) {
 
 /// A custom property's value for an element: its own, else its parent's -- custom properties inherit.
 function customProperty(element, name, depth) {
-  for (let node = element; node && depth < 64; node = node.parentNode, depth++) {
+  for (let node = element; node && depth < 64; node = flatParent(node), depth++) {
     const value = specified(node, name);
     if (value !== "") return resolve(node, name, value, depth + 1);
   }
@@ -444,7 +501,11 @@ function resolve(element, key, value, depth) {
   if (typeof value !== "string" || depth > 64) return value;
   const keyword = value.trim().toLowerCase();
   if (keyword === "inherit" || (INHERITED.has(key) && (keyword === "unset" || keyword === "revert" || keyword === "revert-layer"))) {
-    return element.parentNode ? resolve(element.parentNode, key, specified(element.parentNode, key), depth + 1) : "";
+    const parent = flatParent(element);
+    if (!parent) return "";
+    // The parent's own, or what it inherits in turn.
+    const above = specified(parent, key);
+    return resolve(parent, key, above === "" && INHERITED.has(key) ? "inherit" : above, depth + 1);
   }
   if (WIDE_KEYWORDS.has(keyword)) return "";
   if (!value.includes("var(")) return value;

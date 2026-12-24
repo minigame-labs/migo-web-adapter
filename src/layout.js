@@ -39,6 +39,7 @@ import { cascadedValue, cascadesAreVolatile, cascadeVersion, withCascadePass } f
 import { CSSStyleDeclaration, stylePriorityGeneration } from "./css-style.js";
 import { computedFont } from "./computed-font.js";
 import { layoutFamilies } from "./font-face.js";
+import { flatChildren, flatParent, isSlotted } from "./shadow-tree.js";
 
 const NUMBER = String.raw`([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)`;
 const CSS_LENGTH = new RegExp(String.raw`^\s*${NUMBER}\s*(px|%|[sdl]?vw|[sdl]?vh|[sdl]?vmin|[sdl]?vmax|em|rem)?\s*$`, "i");
@@ -59,7 +60,7 @@ function userAgentValue(element, key) {
   switch (key) {
     case "display":
       if (UNDISPLAYED.has(tag)) return "none";
-      return BLOCK_ELEMENTS.has(tag) ? "block" : tag === "LI" ? "list-item" : tag === "TABLE" ? "table" : "inline";
+      return BLOCK_ELEMENTS.has(tag) ? "block" : tag === "LI" ? "list-item" : tag === "TABLE" ? "table" : tag === "SLOT" ? "contents" : "inline";
     case "marginTop": case "marginBottom":
       return tag === "BODY" ? "8px" : ONE_EM_ABOVE_AND_BELOW.has(tag) ? "1em" : "";
     case "marginLeft": case "marginRight":
@@ -376,7 +377,7 @@ const styleOf = (element, parent, view) => new BoxStyle(element, parent, view);
 /// The line's alignment of inline content in `element`: `text-align`, inherited, with <center> and a block's `align`
 /// attribute centring as `-webkit-center` does -- its blocks too.
 function textAlignOf(element) {
-  for (let node = element; node && typeof node === "object" && node.nodeType !== 9; node = node.parentNode) {
+  for (let node = element; node && typeof node === "object" && node.nodeType !== 9; node = flatParent(node)) {
     const value = String(cascadedValue(node, "textAlign") || "").trim().toLowerCase();
     if (value && value !== "inherit" && value !== "unset" && value !== "match-parent") {
       if (value === "initial" || value === "revert") return "left";
@@ -451,8 +452,9 @@ function distribute(alignment, free, n, reverse) {
 /// The canvas's line of ancestors, root first, with the elements that are `display: contents` (no box of their own)
 /// left out; null when one of them, or the canvas, is `display: none`.
 function chainOf(canvas, view) {
+  if (!isSlotted(canvas)) return null;
   const elements = [];
-  for (let node = canvas; node && typeof node === "object" && node.nodeType !== 9 && node.nodeType !== 11; node = node.parentNode) {
+  for (let node = canvas; node && typeof node === "object" && node.nodeType !== 9 && node.nodeType !== 11; node = flatParent(node)) {
     elements.push(node);
   }
   elements.reverse();
@@ -624,7 +626,7 @@ function layOut(chain, view) {
     const items = [];
     let at = -1;
     const walk = (element) => {
-      for (const node of element.childNodes || []) {
+      for (const node of flatChildren(element)) {
         if (node === own) at = 1;
         if (node === own || !node || (node.nodeType !== 1 && !isCanvas(node))) continue;
         if (own === null && unread-- <= 0) return;
@@ -689,7 +691,7 @@ function layOut(chain, view) {
     if (axis === "w") return Math.max(least ? widest(line) : added(line), widest(blocks));
     const strut = strutOf(t);
     const written = line.length > 0
-      || Array.from(t.element.childNodes || []).some((node) => node.nodeType === 3 && /[^\t\n\f\r ]/.test(String(node.data ?? "")));
+      || Array.from(flatChildren(t.element)).some((node) => node.nodeType === 3 && /[^\t\n\f\r ]/.test(String(node.data ?? "")));
     return (written ? Math.max(widest(line), strut.above + strut.below) : 0) + added(blocks);
   }
 
@@ -1441,7 +1443,7 @@ function stampOf(canvas, innerWidth, innerHeight) {
   const stamp = [cascadeVersion(), stylePriorityGeneration(), innerWidth, innerHeight, globalThis.innerWidth,
     globalThis.innerHeight, globalThis.devicePixelRatio, canvas.width, canvas.height];
   const root = globalThis.document && globalThis.document.documentElement;
-  for (let node = canvas, depth = 0; node && depth < 256; node = node.parentNode, depth++) {
+  for (let node = canvas, depth = 0; node && depth < 256; node = flatParent(node), depth++) {
     if (node.nodeType === 9) return stamp;
     if (!stampElement(stamp, node)) return null;
     if (node === root) return stamp;
@@ -1474,7 +1476,7 @@ function sameStamp(a, b) {
 }
 
 function layOutCanvas(canvas, innerWidth, innerHeight) {
-  const rootElement = (() => { let node = canvas; while (node && node.parentNode && node.parentNode.nodeType !== 9) node = node.parentNode; return node; })();
+  const rootElement = (() => { let node = canvas; for (let up; node && (up = flatParent(node)) && up.nodeType !== 9;) node = up; return node; })();
   const view = { width: innerWidth, height: innerHeight, rootFontSize: parseFloat(computedFont(rootElement).fontSize) || 16 };
   const chain = chainOf(canvas, view);
   if (!chain || chain.length === 0) return { left: 0, top: 0, width: 0, height: 0, upright: true };
@@ -1650,7 +1652,7 @@ function linesOf(text, available, advance) {
 export function textBoxSize(element, measure) {
   if (!element.isConnected) return null;
   let text = "";
-  for (const child of element.childNodes) {
+  for (const child of flatChildren(element)) {
     if (child.nodeType === 3) text += String(child.data ?? "");
     else if (child.nodeType !== 8) return null;
   }

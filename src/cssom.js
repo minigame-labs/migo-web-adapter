@@ -517,11 +517,11 @@ export function ownedSheet(owner, text, href) {
 }
 
 /// `document.adoptedStyleSheets`: an array of constructed sheets that applies after the document's, changed in place
-/// (`push`) or replaced.
-export function adoptedSheets(changed) {
+/// (`push`) or replaced. `owner` is the interface it is of: a shadow tree has its own.
+export function adoptedSheets(changed, owner = "Document") {
   const check = (sheet) => {
     if (!(sheet instanceof CSSStyleSheet) || !sheet._constructed) {
-      throw new DOMException("Failed to set the 'adoptedStyleSheets' property on 'Document': Can't adopt non-constructed stylesheets.", "NotAllowedError");
+      throw new DOMException(`Failed to set the 'adoptedStyleSheets' property on '${owner}': Can't adopt non-constructed stylesheets.`, "NotAllowedError");
     }
   };
   const make = (sheets) => new Proxy(sheets, {
@@ -542,7 +542,7 @@ export function adoptedSheets(changed) {
     get: () => list,
     set: (value) => {
       if (value === null || value === undefined || typeof value[Symbol.iterator] !== "function") {
-        throw new TypeError("Failed to set the 'adoptedStyleSheets' property on 'Document': The provided value cannot be converted to a sequence.");
+        throw new TypeError(`Failed to set the 'adoptedStyleSheets' property on '${owner}': The provided value cannot be converted to a sequence.`);
       }
       const sheets = [...value];
       sheets.forEach(check);

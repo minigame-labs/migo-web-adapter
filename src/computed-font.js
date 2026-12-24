@@ -9,6 +9,7 @@
 // does when it is the later declaration, the common case), keep `oblique <angle>` as anything but "oblique", or resolve
 // the system font keywords (`font: caption`), which are left out so the font is the inherited one.
 import { cascadedValue, passCached } from "./style-sheets.js";
+import { flatParent } from "./shadow-tree.js";
 
 const SIZE_KEYWORDS = { "xx-small": 9, "x-small": 10, small: 13, medium: 16, large: 18, "x-large": 24, "xx-large": 32, "xxx-large": 48 };
 const STRETCH_KEYWORDS = {
@@ -217,7 +218,7 @@ export function computedFont(element) {
 
 function computedFontAnew(element) {
   const chain = [];
-  for (let node = element; node && typeof node === "object" && (node.nodeType === undefined || node.nodeType === 1); node = node.parentNode) chain.push(node);
+  for (let node = element; node && typeof node === "object" && (node.nodeType === undefined || node.nodeType === 1); node = flatParent(node)) chain.push(node);
   chain.reverse();
   let state = INITIAL;
   let rootSize = INITIAL.size;

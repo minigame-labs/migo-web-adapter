@@ -14,6 +14,7 @@
 
 import { Event } from "./events.js";
 import { reportException } from "./report.js";
+import { parentThroughShadow, retarget } from "./shadow-tree.js";
 
 const POLL_MS = 16;
 // How long the host has to take a lock it was asked for.
@@ -30,7 +31,7 @@ const hostCanLock = () => {
 };
 const connected = (element) => {
   const document = globalThis.document;
-  for (let node = element; node; node = node.parentNode) if (node === document || node === document.documentElement) return true;
+  for (let node = element; node; node = parentThroughShadow(node)) if (node === document || node === document.documentElement) return true;
   return false;
 };
 
@@ -103,12 +104,15 @@ const members = {
   },
 };
 
+/// The element the pointer is locked to, in whatever tree it is: where the mouse's events go.
+export const lockedElement = () => locked;
+
 // Defined on the document, where the host has a pointer lock: `pointerLockElement`, `exitPointerLock()` and the two
 // event handler attributes.
 export function installPointerLock(document) {
   if (!hostCanLock()) return;
   Object.defineProperties(document, {
-    pointerLockElement: { configurable: true, enumerable: true, get() { return locked; } },
+    pointerLockElement: { configurable: true, enumerable: true, get() { return retarget(locked, document); } },
     exitPointerLock: {
       configurable: true,
       writable: true,

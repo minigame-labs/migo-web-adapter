@@ -24,6 +24,8 @@ import { isDefined } from "./custom-elements.js";
 import { isActivated, isHovered } from "./pointer-state.js";
 import { htmlCollection } from "./html-collection.js";
 import { nodeList, staticNodeList } from "./node-list.js";
+import { containingShadow, flatParent, hostOf } from "./shadow-tree.js";
+import { focusedElement } from "./focused.js";
 
 const exception = (message, name) => new (globalThis.DOMException || Error)(message, name);
 
@@ -141,7 +143,7 @@ const ANCHOR = Object.freeze({ anchor: true });
 
 const STATELESS = new Set([
   "root", "scope", "first-child", "last-child", "only-child", "first-of-type", "last-of-type", "only-of-type", "empty",
-  "link", "any-link", "visited", "defined",
+  "link", "any-link", "visited", "defined", "host",
 ]);
 const STATEFUL = new Set(["checked", "disabled", "enabled", "focus", "focus-within", "hover", "active", "target"]);
 // Valid pseudo-classes whose answer is state the adapter does not hold.
@@ -150,7 +152,7 @@ const UNANSWERABLE = new Set([
   "seeking", "buffering", "stalled", "muted", "volume-locked", "open", "closed", "modal", "fullscreen",
   "picture-in-picture", "popover-open", "autofill", "placeholder-shown", "default", "indeterminate", "valid", "invalid",
   "in-range", "out-of-range", "required", "optional", "user-valid", "user-invalid", "read-only", "read-write", "blank",
-  "lang", "dir", "host", "host-context", "state", "-webkit-any", "-webkit-autofill",
+  "lang", "dir", "state", "-webkit-any", "-webkit-autofill",
 ]);
 const NTH = new Set(["nth-child", "nth-last-child", "nth-of-type", "nth-last-of-type"]);
 // Pseudo-elements (CSS Pseudo-Elements 4 and the ones Chromium knows); the four CSS 2 ones may be written with one colon.
@@ -187,6 +189,8 @@ function parsePseudoClass(p, name, mode) {
       case "has":
         if (mode.inHas) throw INVALID;
         return { name, list: parseNested(args, { ...mode, forgiving: false, relative: true, inHas: true }) };
+      case "host": case "host-context":
+        return { name, list: parseNested(args, { ...mode, forgiving: false, relative: false }) };
       default:
         if (NTH.has(name)) {
           const of = /\s+of\s+/i.exec(args);
@@ -251,7 +255,11 @@ function parseCompound(p, mode) {
       if (c.pseudoElement !== null || mode.nested) throw INVALID;
       p.i += 2;
       const name = readIdent(p).toLowerCase();
-      if (p.s[p.i] === "(") readArguments(p);
+      if (p.s[p.i] === "(") {
+        const args = readArguments(p);
+        if (name === "slotted") c.slotted = parseNested(args, { ...mode, forgiving: false, relative: false });
+        else if (name === "part") c.parts = args.split(/[\t\n\f\r ]+/).filter(Boolean);
+      } else if (name === "slotted" || name === "part") throw INVALID;
       if (!PSEUDO_ELEMENTS.has(name) && !name.startsWith("-webkit-")) throw INVALID;
       c.pseudoElement = name;
     } else if (ch === ":") {
@@ -483,7 +491,7 @@ function isChecked(el) {
 
 function focused() {
   const document = globalThis.document;
-  const active = document && document.activeElement;
+  const active = focusedElement();
   return active && active !== document.body ? active : null;
 }
 
@@ -520,7 +528,14 @@ function matchesPseudo(el, pseudo, ctx) {
     case "enabled": return isHtml(el) && DISABLEABLE.has(localName(el)) && !actuallyDisabled(el);
     case "focus": return el === focused();
     case "focus-within": {
-      for (let node = focused(); node; node = node.parentNode) if (node === el) return true;
+      for (let node = focused(); node; node = flatParent(node)) if (node === el) return true;
+      return false;
+    }
+    // The host of the shadow tree whose style sheet asks, and what it is in.
+    case "host": return el === ctx.host && (!pseudo.list || selects(pseudo.list, el, PLAIN));
+    case "host-context": {
+      if (el !== ctx.host) return false;
+      for (let node = el; node; node = flatParent(node)) if (isElement(node) && selects(pseudo.list, node, PLAIN)) return true;
       return false;
     }
     case "hover": return isHovered(el);
@@ -544,7 +559,9 @@ function matchesPseudo(el, pseudo, ctx) {
 function matchesCompound(node, c, ctx) {
   if (c === ANCHOR) return node === ctx.anchor;
   if (!isElement(node)) return false;
-  if (c.pseudoElement !== null) return false;
+  if (c.pseudoElement !== null && c.pseudoElement !== ctx.through) return false;
+  // To its own tree's style sheets a host has nothing but being the host (CSS Scoping 3.2.1).
+  if (node === ctx.host && !namesHost(c)) return false;
   if (c.tag !== null && (isXML(node) ? node.localName !== c.writtenTag : localName(node) !== c.tag)) return false;
   if (c.ids.length) { const id = idOf(node); for (const want of c.ids) if (id !== want) return false; }
   if (c.classes.length) { const have = classesOf(node); for (const want of c.classes) if (!have.includes(want)) return false; }
@@ -553,14 +570,22 @@ function matchesCompound(node, c, ctx) {
   return true;
 }
 
+const namesHost = (c) => c.tag === null && !c.universal && c.ids.length === 0 && c.classes.length === 0 && c.attrs.length === 0
+  && c.pseudos.some(({ name, list }) => name === "host" || name === "host-context"
+    || (!!list && list.some((chain) => chain.some(({ compound }) => compound !== ANCHOR && namesHost(compound)))));
+
+// What is above `node` for a combinator: in a shadow tree's own style sheets, the host is above what is at its top.
+const aboveIn = (node, ctx) => (ctx.host === undefined ? parentOf(node)
+  : node === ctx.host ? null : node.parentNode === ctx.root ? ctx.host : parentOf(node));
+
 function matchesAt(node, chain, index, ctx) {
   const { compound, combinator } = chain[index];
   if (!matchesCompound(node, compound, ctx)) return false;
   if (index === 0) return true;
   switch (combinator) {
-    case ">": { const parent = parentOf(node); return !!parent && matchesAt(parent, chain, index - 1, ctx); }
+    case ">": { const parent = aboveIn(node, ctx); return !!parent && matchesAt(parent, chain, index - 1, ctx); }
     case " ":
-      for (let a = parentOf(node); a; a = parentOf(a)) if (matchesAt(a, chain, index - 1, ctx)) return true;
+      for (let a = aboveIn(node, ctx); a; a = aboveIn(a, ctx)) if (matchesAt(a, chain, index - 1, ctx)) return true;
       return false;
     case "+": { const prev = previousElement(node); return !!prev && matchesAt(prev, chain, index - 1, ctx); }
     case "~":
@@ -589,9 +614,29 @@ function hasRelative(el, chain, ctx) {
 }
 
 /// Whether `el` is what one parsed chain (an element of what `parse` returns) selects, as a style sheet's rule does: with
-/// no scoping root, so `:scope` is `:root`.
-export function matchesSelectorChain(el, chain) {
-  return matchesAt(el, chain, chain.length - 1, { scope: null, anchor: null });
+/// no scoping root, so `:scope` is `:root`. `root` is the ShadowRoot whose style sheet it is, null for the document's.
+export function matchesSelectorChain(el, chain, root = null) {
+  return matchesAt(el, chain, chain.length - 1, sheetContext(root));
+}
+
+const PLAIN = { scope: null, anchor: null };
+const sheetContext = (root) => (root === null ? PLAIN : { scope: null, anchor: null, root, host: hostOf(root) });
+
+/// Whether a chain of a style sheet of `root` selects `el` as what is assigned to `slot`: `slot::slotted(img)`.
+export function matchesSlotted(el, slot, chain, root) {
+  const { compound } = chain[chain.length - 1];
+  return compound.pseudoElement === "slotted" && selects(compound.slotted, el, PLAIN)
+    && matchesAt(slot, chain, chain.length - 1, { ...sheetContext(root), through: "slotted" });
+}
+
+/// Whether a chain of a style sheet of the tree `host` is in (`root`, null for the document) selects `el`, in `host`'s
+/// shadow tree, by its `part` attribute: `video-player::part(controls)`.
+export function matchesPart(el, host, chain, root) {
+  const { compound } = chain[chain.length - 1];
+  if (compound.pseudoElement !== "part") return false;
+  const parts = String(attributeOf(el, "part") || "").split(/[\t\n\f\r ]+/);
+  return compound.parts.every((part) => parts.includes(part))
+    && matchesAt(host, chain, chain.length - 1, { ...sheetContext(root), through: "part" });
 }
 
 /// Whether what a parsed chain selects can change while an element's key for a kept cascade stays (style-sheets.js:
@@ -601,7 +646,7 @@ export function matchesSelectorChain(el, chain) {
 export function isVolatile(chain) {
   return chain.some(({ compound, combinator }) => combinator === "+" || combinator === "~" || (compound !== ANCHOR &&
     compound.pseudos.some((pseudo) => STATEFUL.has(pseudo.name) || pseudo.name === "has" || !!pseudo.of ||
-      (pseudo.list && pseudo.list.some(isVolatile)))));
+      (pseudo.list && pseudo.list.some(isVolatile))) || (!!compound.slotted && compound.slotted.some(isVolatile))));
 }
 
 /// A parsed chain's specificity as one comparable number: its ids, then its classes, attributes and pseudo-classes, then
@@ -614,10 +659,11 @@ export function specificityOf(chain) {
     total += compound.ids.length * 1e6 + (compound.classes.length + compound.attrs.length) * 1e3;
     if (compound.tag !== null) total += 1;
     if (compound.pseudoElement !== null) total += 1;
+    if (compound.slotted) total += mostSpecific(compound.slotted);
     for (const pseudo of compound.pseudos) {
       if (pseudo.name === "where") continue;
       if (pseudo.name === "is" || pseudo.name === "not" || pseudo.name === "has") total += mostSpecific(pseudo.list);
-      else total += 1e3 + (pseudo.of ? mostSpecific(pseudo.of) : 0);
+      else total += 1e3 + mostSpecific(pseudo.of || (pseudo.name.startsWith("host") && pseudo.list) || []);
     }
   }
   return total;
@@ -627,13 +673,16 @@ const mostSpecific = (list) => list.reduce((best, chain) => Math.max(best, speci
 
 const selects = (chains, el, ctx) => chains.some((chain) => matchesAt(el, chain, chain.length - 1, ctx));
 
+// What a selector asked of `node` goes by: in a shadow tree `:host` is its host, above what is at its top.
+const contextOf = (node, scope) => ({ ...sheetContext(containingShadow(node)), scope });
+
 export function matches(el, selector) {
-  return selects(parse(selector), el, { scope: el, anchor: null });
+  return selects(parse(selector), el, contextOf(el, el));
 }
 
 export function closest(el, selector) {
   const chains = parse(selector);
-  const ctx = { scope: el, anchor: null };
+  const ctx = contextOf(el, el);
   for (let node = el; node; node = node.parentNode) {
     if (isElement(node) && selects(chains, node, ctx)) return node;
   }
@@ -655,7 +704,7 @@ function* descendants(root) {
 /// does.
 export function queryAll(root, selector, scope = root) {
   const chains = parse(selector);
-  const ctx = { scope, anchor: null };
+  const ctx = contextOf(root, scope);
   const out = [];
   for (const el of descendants(root)) if (selects(chains, el, ctx)) out.push(el);
   return out;
@@ -663,7 +712,7 @@ export function queryAll(root, selector, scope = root) {
 
 export function queryFirst(root, selector, scope = root) {
   const chains = parse(selector);
-  const ctx = { scope, anchor: null };
+  const ctx = contextOf(root, scope);
   for (const el of descendants(root)) if (selects(chains, el, ctx)) return el;
   return null;
 }

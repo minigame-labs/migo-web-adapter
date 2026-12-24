@@ -6,11 +6,12 @@
 // had nothing to read, and the button did nothing.
 
 import { Event } from "./events.js";
+import { retarget } from "./shadow-tree.js";
 
 let current = null;
 
 /// The element showing fullscreen, or null.
-export const fullscreenElement = () => current;
+export const fullscreenElement = () => retarget(current, globalThis.document);
 
 function announce(target) {
   const document = globalThis.document;

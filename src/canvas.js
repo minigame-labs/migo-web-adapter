@@ -23,6 +23,8 @@ import { installPageWebGLDefaults } from "./webgl-defaults.js";
 import { declareHidden } from "./hidden-fields.js";
 import { hostHas, isJoined, joinInterface } from "./host-class.js";
 import { canvasBlob } from "./canvas-blob.js";
+import { rootOfTree } from "./node-members.js";
+import { parentThroughShadow } from "./shadow-tree.js";
 
 export default function Canvas() {
   if (typeof migo.createCanvas !== "function") {
@@ -230,18 +232,14 @@ function installElementMembers(c) {
   define("isConnected", {
     get() {
       const root = globalThis.document;
-      for (let node = this.parentNode; node; node = node.parentNode) {
+      for (let node = this.parentNode; node; node = parentThroughShadow(node)) {
         if (node === root || node === root.body || node === root.documentElement) return true;
       }
       return false;
     },
   });
   define("getRootNode", {
-    value() {
-      let node = this;
-      while (node.parentNode) node = node.parentNode;
-      return node;
-    },
+    value(options) { return rootOfTree(this, options); },
     writable: true,
   });
   define("dataset", { get() { return this._dataset || (this._dataset = datasetOf(this)); } });

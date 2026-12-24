@@ -14,6 +14,7 @@
 // never attached it, through <body> and <html>.
 
 import { theScreen } from "./screen.js";
+import { flatParent } from "./shadow-tree.js";
 
 let hovered = null;
 let active = null;
@@ -21,13 +22,13 @@ let active = null;
 const through = (target) => {
   const screen = theScreen();
   const document = globalThis.document;
-  return target === screen && !target.parentNode && document ? document.body : target.parentNode;
+  return target === screen && !target.parentNode && document ? document.body : flatParent(target);
 };
 
 function designates(target, element) {
   if (!target || !element) return false;
   if (target === element) return true;
-  for (let node = through(target); node; node = node.parentNode) if (node === element) return true;
+  for (let node = through(target); node; node = flatParent(node)) if (node === element) return true;
   return false;
 }
 

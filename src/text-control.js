@@ -181,6 +181,8 @@ class TextControl extends HTMLElement {
       this.#selectionDirection = "none";
       if (!typed) keyboardShows(this, after);
     }
+    // What a script sets is nothing the user changed: it makes no `change` when the focus goes (Chromium).
+    if (!typed) this.#committed = after;
   }
   _defaultText() { return ""; }
   _stored(text) { return text; }

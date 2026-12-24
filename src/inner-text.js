@@ -10,6 +10,7 @@
 // and what is `display: none` (and `<script>`, `<style>`, the rest of what a browser hides) left out. An element that is
 // not in the document is not being rendered: its text content, as the standard says.
 import { cascadedStyle } from "./style-sheets.js";
+import { flatChildren } from "./shadow-tree.js";
 
 // What a browser's own style sheet hides.
 const HIDDEN = new Set([
@@ -65,7 +66,7 @@ function collect(node, items, inherited) {
   const blockLevel = !display.startsWith("inline") && display !== "contents" && !display.startsWith("table-") && display !== "ruby";
   const lines = tag === "p" ? 2 : 1;
   if (blockLevel || display === "table-caption") items.push({ required: lines });
-  for (const child of node.childNodes) collect(child, items, context);
+  for (const child of flatChildren(node)) collect(child, items, context);
   if (display === "table-cell" && followedBy(node, "table-cell")) items.push({ text: "\t", pre: true });
   if (display === "table-row" && !lastRowOfItsTable(node)) items.push({ newline: true });
   if (blockLevel || display === "table-caption") items.push({ required: lines });
@@ -103,7 +104,7 @@ export function renderedText(element) {
     pre: whiteSpace === "" ? PRE.has(element.tagName.toLowerCase()) : whiteSpace.startsWith("pre"),
   };
   if (displayOf(element, root) === "none") return element.textContent;
-  for (const child of element.childNodes) collect(child, items, context);
+  for (const child of flatChildren(element)) collect(child, items, context);
 
   // The standard's last step: a run of required line breaks is as many line feeds as its largest, none at the start or the
   // end; white space collapses to one space, and is dropped at the start of a line and before a line break.

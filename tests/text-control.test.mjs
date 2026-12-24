@@ -178,16 +178,17 @@ document.body.appendChild(form);
   assert.deepEqual(calls[1], ["update", "Bea"], "a script's value is");
   events.length = 0;
 
-  // Confirm: `change`, then the form submitted (one field, no button), its listener cancelling as GDevelop's does.
-  keyboard.confirm({ value: "Bea" });
-  assert.deepEqual(events.map(([type]) => type), ["change", "submit"]);
-  assert.equal(events[1][1].submitter, null);
-  assert.equal(events[1][1].defaultPrevented, true);
+  // Confirm: `change`, then the form submitted (one field, no button), its listener cancelling as GDevelop's does. What a
+  // script set makes no `change`, as in Chromium.
+  keyboard.confirm({ value: "Beat" });
+  assert.deepEqual(events.map(([type]) => type), ["input", "change", "submit"]);
+  assert.equal(events[2][1].submitter, null);
+  assert.equal(events[2][1].defaultPrevented, true);
   assert.equal(document.activeElement, input, "Enter keeps the field focused");
   events.length = 0;
 
   // The keyboard closed: focus leaves the field; no change (the value was committed), and no hide (it is already hidden).
-  keyboard.complete({ value: "Bea" });
+  keyboard.complete({ value: "Beat" });
   assert.equal(document.activeElement, document.body);
   assert.deepEqual(events.map(([type]) => type), ["blur", "focusout"]);
   await tick();

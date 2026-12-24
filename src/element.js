@@ -9,7 +9,8 @@ import { renderedText, setInnerText } from "./inner-text.js";
 import { givenBox, textBoxSize, usedEdges } from "./layout.js";
 import { CSSStyleDeclaration, removeStyleAttribute, setStyleAttribute, styleAttribute } from "./css-style.js";
 import { pointerCaptureMethods } from "./pointer.js";
-import { ClassList } from "./class-list.js";
+import { ClassList, DOMTokenList } from "./class-list.js";
+import { StyleSheetList } from "./cssom.js";
 import { byTagName, byClassName, byId, queryAllStatic, queryFirst, matches, closest } from "./query.js";
 import EventTarget from "./event-target.js";
 import DOMException from "./dom-exception.js";
@@ -18,7 +19,7 @@ import { pointerLockMembers } from "./pointer-lock.js";
 import { htmlCollection } from "./html-collection.js";
 import { BASE_URI, documentBaseURI, resolveAddress, setDocumentBase, withinPackage } from "./origin.js";
 import { parseHtmlFragment, serializeChildren, serializeNode } from "./html-fragment.js";
-import { installNodeMembers, treeParent } from "./node-members.js";
+import { installNodeMembers, rootOfTree, treeParent } from "./node-members.js";
 import { installReflectedAttributes } from "./reflect.js";
 import { requestFullscreen } from "./fullscreen.js";
 import { theScreen } from "./screen.js";
@@ -32,14 +33,18 @@ import {
 } from "./attributes.js";
 import { classOf, noteClass, reflects, reflectsAttribute } from "./interface-registry.js";
 import { noteAttribute, noteChildList } from "./mutation-observer.js";
-import { blurElement, focusElement } from "./focus.js";
-import { cascadedValue, isStyleSheetLink, sheetFor, styleSheetsChanged } from "./style-sheets.js";
+import { blurElement, focusElement, moveFocus } from "./focus.js";
+import { adoptedOf, cascadedValue, isStyleSheetLink, sheetFor, sheetsOfShadow, styleSheetsChanged } from "./style-sheets.js";
 import { defineElementEventHandlers, isElementHandlerName, setHandler, setHandlerAttribute } from "./element-event-handlers.js";
 import { Event, MouseEvent } from "./events.js";
 import {
   anyDefined, definitionOf, giveReactions, isCustom, isInert, markCustom, markInert, noteAttributeChanged, noteConnected, noteDisconnected, upgradeTree,
   upgrading,
 } from "./custom-elements.js";
+import {
+  flatParent, isSlotted, onSlotChange, parentThroughShadow, registerShadow, retarget, rootOf, shadowOf, slotOf,
+} from "./shadow-tree.js";
+import { focusedElement, holdsFocus } from "./focused.js";
 
 // Browser boot pages commonly load the engine/game via a `<script src>` that
 // webpack/rollup emit (e.g. Phaser/Egret HTML output: an index.html whose only
@@ -122,6 +127,8 @@ function inserted(node) {
     maybeLoadStyleSheet(n);
     if (n && n.tagName === "IFRAME" && n.isConnected) frameHooks.inserted(n);
     if (n !== node) prepareScript(n);
+    const shadow = n ? shadowOf(n) : null;
+    if (depth < 64 && shadow !== null) for (const child of shadow.childNodes) if (child.nodeType !== 3) visit(child, depth + 1);
     if (depth < 64 && n && n.childNodes) for (const child of n.childNodes) if (child && child.nodeType !== 3) visit(child, depth + 1);
   };
   visit(node, 0);
@@ -418,7 +425,7 @@ export class Node extends EventTarget {
   get isConnected() {
     const doc = globalThis.document;
     if (!doc) return false;
-    for (let node = this; node; node = node.parentNode) {
+    for (let node = this; node; node = parentThroughShadow(node)) {
       if (node === doc || node === doc.documentElement || node === doc.body || node === doc.head || frameHooks.roots.has(node)) return true;
     }
     return false;
@@ -434,12 +441,9 @@ export class Node extends EventTarget {
   }
 
   // The root of the tree this node is in: the document when it is attached under it, else the topmost ancestor
-  // (the node itself when it has none). three.js's OrbitControls asks it to find where to listen for pointer-up.
-  getRootNode() {
-    let node = this;
-    while (node.parentNode) node = node.parentNode;
-    return node;
-  }
+  // (the node itself when it has none). three.js's OrbitControls asks it to find where to listen for pointer-up. In a shadow
+  // tree that is its ShadowRoot, and with `{ composed: true }` the root of the tree its outermost host is in.
+  getRootNode(options) { return rootOfTree(this, options); }
 
   appendChild(node) {
     if (!node) return null;
@@ -458,6 +462,7 @@ export class Node extends EventTarget {
   }
 
   removeChild(node) {
+    leaveFocus(node);
     const i = this.childNodes.indexOf(node);
     if (i !== -1) {
       const wasConnected = anyDefined() && this.isConnected;
@@ -513,6 +518,8 @@ export class Node extends EventTarget {
       copy = copyOf(this);
       if (this._ownerDocument !== undefined) copy.ownerDocument = this._ownerDocument;
       if (typeof this._cloningSteps === "function") this._cloningSteps(copy, children);
+      const shadow = shadowOf(this);
+      if (shadow !== null && shadow.clonable) for (const root = copy.attachShadow(shadow), of = shadow.childNodes; root.childNodes.length < of.length;) placeClone(root, of[root.childNodes.length]);
       if (children) for (const child of this.childNodes) placeClone(copy, child);
     } finally {
       cloning--;
@@ -601,7 +608,8 @@ function takeOut(node) {
 let cloning = 0; // how deep in cloneNode
 function copyOf(node) {
   const type = node.nodeType;
-  if (type === 11) return new DocumentFragment();
+  if (type === 11 && !(node instanceof ShadowRoot)) return new DocumentFragment();
+  if (type === 11) throw new DOMException("Failed to execute 'cloneNode' on 'Node': ShadowRoot nodes are not clonable.", "NotSupportedError");
   if (type !== 1) {
     throw new DOMException("Failed to execute 'cloneNode' on 'Node': a document other than the page's is not supported here.", "NotSupportedError");
   }
@@ -632,8 +640,15 @@ function descendantText(node) {
   return text;
 }
 
+// What is about to go out of the document gives up the focus first, with `blur` and `focusout` while it is still there, as
+// Chromium has it. A text field a page took away kept the keyboard and every key typed after it.
+function leaveFocus(node) {
+  if (holdsFocus(node)) moveFocus(null);
+}
+
 // DOM's "replace all" with `node` (or nothing) within `parent`: every child out, `node` in, as one childList record.
 function replaceAll(parent, node) {
+  for (const child of parent.childNodes.slice()) leaveFocus(child);
   const removed = parent.childNodes.splice(0);
   for (const child of removed) child.parentNode = null;
   if (node) {
@@ -922,7 +937,58 @@ export class Element extends Node {
 
   // The Fullscreen API's side of an element (fullscreen.js).
   requestFullscreen() { return requestFullscreen.call(this); }
+
+  // `part` (CSS Shadow Parts): the names a style sheet outside the element's shadow tree selects it by.
+  get part() { return this._part || (this._part = new DOMTokenList(this, "part")); }
+  set part(value) { this.part.value = value; }
+
+  // The slot it is shown in, when the shadow tree of its parent is open.
+  get assignedSlot() { return openSlotOf(this); }
+
+  // Its shadow tree (DOM 4.8, shadow-tree.js): `attachShadow({ mode })` gives an element one, which it is shown as from then
+  // on -- its own children only where the tree has a <slot> for them -- and `shadowRoot` is it, unless it was made closed.
+  // The elements that may have one are those of a custom name and a list of HTML's.
+  get shadowRoot() {
+    const root = shadowOf(this);
+    return root !== null && root.mode === "open" ? root : null;
+  }
+
+  attachShadow(init) {
+    const refuse = (message, name) => { throw new DOMException(`Failed to execute 'attachShadow' on 'Element': ${message}`, name); };
+    if (init === null || typeof init !== "object" || init.mode === undefined) {
+      throw new TypeError("Failed to execute 'attachShadow' on 'Element': Failed to read the 'mode' property from 'ShadowRootInit': Required member is undefined.");
+    }
+    if (init.mode !== "open" && init.mode !== "closed") {
+      throw new TypeError(`Failed to execute 'attachShadow' on 'Element': Failed to read the 'mode' property from 'ShadowRootInit': The provided value '${init.mode}' is not a valid enum value of type ShadowRootMode.`);
+    }
+    const name = this.localName;
+    if (this.namespaceURI !== "http://www.w3.org/1999/xhtml" || !(SHADOW_HOSTS.has(name) || name.includes("-"))) {
+      refuse("This element does not support attachShadow", "NotSupportedError");
+    }
+    if (shadowOf(this) !== null) refuse("Shadow root cannot be created on a host which already hosts a shadow tree.", "NotSupportedError");
+    makingShadow = { host: this, init };
+    try {
+      const root = new ShadowRoot();
+      registerShadow(this, root);
+      styleSheetsChanged();
+      return root;
+    } finally {
+      makingShadow = null;
+    }
+  }
 }
+
+const SHADOW_HOSTS = new Set(["article", "aside", "blockquote", "body", "div", "footer", "h1", "h2", "h3", "h4", "h5", "h6", "header",
+  "main", "nav", "p", "section", "span"]);
+let makingShadow = null;
+
+/// `assignedSlot` of an element or a text: null too when the tree it is in is closed.
+export function openSlotOf(node) {
+  const slot = slotOf(node);
+  return slot !== null && rootOf(slot).mode === "open" ? slot : null;
+}
+
+onSlotChange((slot) => slot.dispatchEvent(new Event("slotchange", { bubbles: true })));
 
 // DocumentFragment (DOM 4.7): a node with no parent that holds others until it is inserted, when its children are moved
 // into place and it is left empty. `document.createDocumentFragment()` makes one; jQuery builds markup in one, and
@@ -932,14 +998,53 @@ export class DocumentFragment extends Node {
   get nodeName() { return "#document-fragment"; }
 }
 
-// ShadowRoot (DOM 4.8): the root of a shadow tree. This adapter has no shadow DOM -- there is no `attachShadow`, so no
-// element has one -- and the interface is published for the code that asks of a node's root whether it is one: Cesium's
-// widget reads `element.getRootNode() instanceof ShadowRoot` while it is built, and threw a ReferenceError where the name
-// was not a global. Nothing is an instance, and a script cannot make one, as a browser's does not allow.
+// ShadowRoot (DOM 4.8): the root of an element's shadow tree, made by attachShadow alone. A script asks of a node's root
+// whether it is one, too: Cesium's widget reads `element.getRootNode() instanceof ShadowRoot` while it is built.
 export class ShadowRoot extends DocumentFragment {
+  #host;
+  #init;
+
   constructor() {
-    throw new TypeError("Illegal constructor");
+    if (makingShadow === null) throw new TypeError("Illegal constructor");
+    super();
+    const { host, init } = makingShadow;
+    makingShadow = null;
+    this.#host = host;
+    this.#init = {
+      mode: init.mode, delegatesFocus: !!init.delegatesFocus, slotAssignment: init.slotAssignment === "manual" ? "manual" : "named",
+      clonable: !!init.clonable, serializable: !!init.serializable,
+    };
   }
+
+  get host() { return this.#host; }
+  get mode() { return this.#init.mode; }
+  get delegatesFocus() { return this.#init.delegatesFocus; }
+  get slotAssignment() { return this.#init.slotAssignment; }
+  get clonable() { return this.#init.clonable; }
+  get serializable() { return this.#init.serializable; }
+
+  // The focused element as this tree sees it: null when the focus is not in it.
+  get activeElement() {
+    const focused = retarget(focusedElement(), this);
+    return focused && rootOf(focused) === this ? focused : null;
+  }
+  get fullscreenElement() { return null; }
+  get pointerLockElement() { return null; }
+
+  get styleSheets() { return this._styleSheets || (this._styleSheets = new StyleSheetList(() => sheetsOfShadow(this))); }
+  get adoptedStyleSheets() { return adoptedOf(this).get(); }
+  set adoptedStyleSheets(value) { adoptedOf(this).set(value); }
+
+  get innerHTML() { return serializeChildren(this); }
+  set innerHTML(markup) {
+    for (const child of this.childNodes.slice()) takeOut(child);
+    const html = markup === null || markup === undefined ? "" : String(markup);
+    if (html) for (const node of parseHtmlFragment(html, globalThis.document, appendChildTo, this.#host)) appendTo.call(this, node);
+    upgradeTree(this);
+  }
+
+  // DOM's "get the parent" is the dispatch's to answer (event-target.js): it depends on the event.
+  _eventParent() { return null; }
 }
 
 // Whether `element`'s kind reads attribute `name` itself, through an accessor of its own that reflects it -- an
@@ -965,7 +1070,8 @@ export function clientRects(element) {
 // Whether an element generates a box: it is in the page's document and neither it nor an ancestor is `display: none`.
 export function generatesBox(element) {
   if (!element.isConnected) return false;
-  for (let node = element; node && node.nodeType === 1; node = node.parentNode) {
+  if (!isSlotted(element)) return false;
+  for (let node = element; node && node.nodeType === 1; node = flatParent(node)) {
     if (typeof node.hasAttribute === "function" && attributeValue(node, "hidden") !== null) return false;
     if (String(cascadedValue(node, "display")).trim().toLowerCase() === "none") return false;
   }
@@ -1051,11 +1157,11 @@ export default class HTMLElement extends Element {
     if (asked.checkVisibilityCSS || asked.visibilityProperty) {
       let node = this;
       let value = "";
-      for (; node && node.nodeType === 1 && ["", "inherit", "unset"].includes(value); node = node.parentNode) value = String(cascadedValue(node, "visibility")).trim();
+      for (; node && node.nodeType === 1 && ["", "inherit", "unset"].includes(value); node = flatParent(node)) value = String(cascadedValue(node, "visibility")).trim();
       if (value === "hidden" || value === "collapse") return false;
     }
     if (asked.checkOpacity || asked.opacityProperty) {
-      for (let node = this; node && node.nodeType === 1; node = node.parentNode) if (parseFloat(cascadedValue(node, "opacity")) === 0) return false;
+      for (let node = this; node && node.nodeType === 1; node = flatParent(node)) if (parseFloat(cascadedValue(node, "opacity")) === 0) return false;
     }
     return true;
   }
@@ -1083,9 +1189,10 @@ export default class HTMLElement extends Element {
     const document = globalThis.document;
     if (!document || !this.isConnected || this === document.body || this === document.documentElement) return null;
     if (cascadedValue(this, "display") === "none") return null;
-    for (let node = this.parentNode; node && node !== document.body; node = node.parentNode) {
+    for (let node = flatParent(this); node && node !== document.body; node = flatParent(node)) {
       const position = cascadedValue(node, "position");
-      if (position !== "" && position !== "static") return node;
+      // One in a shadow tree the element is not in is passed over.
+      if (position !== "" && position !== "static" && retarget(node, this) === node) return node;
     }
     return document.body || null;
   }
@@ -1212,6 +1319,7 @@ export default class HTMLElement extends Element {
   }
 }
 installReflectedAttributes(HTMLElement);
+reflects(Element, ["part"]);
 // The methods that end by telling the custom elements what they did ([CEReactions]).
 giveReactions(Node.prototype, ["appendChild", "insertBefore", "removeChild", "replaceChild", "cloneNode", "textContent"]);
 giveReactions(HTMLElement.prototype, ["innerHTML", "outerHTML", "innerText", "outerText", "setAttribute", "removeAttribute", "toggleAttribute"]);

@@ -13,6 +13,7 @@
 import { attributeValue } from "./own-attributes.js";
 import DOMException from "./dom-exception.js";
 import { reportException } from "./report.js";
+import { shadowOf } from "./shadow-tree.js";
 
 const definitions = new Map(); // name -> definition
 const byConstructor = new Map(); // constructor -> definition
@@ -152,9 +153,11 @@ function upgrade(element, definition) {
   if (element.isConnected) call(element, definition.connected, []);
 }
 
-// `root` and the elements under it, in tree order.
+// `root` and the elements under it, in tree order, an element's shadow tree before its children.
 function elementsOf(root, into = []) {
   if (root.nodeType === 1) into.push(root);
+  const shadow = shadowOf(root);
+  if (shadow !== null) elementsOf(shadow, into);
   for (const child of root.childNodes || []) if (child.nodeType === 1) elementsOf(child, into);
   return into;
 }

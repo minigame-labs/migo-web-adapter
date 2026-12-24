@@ -7,7 +7,7 @@
 //
 // Every change goes through "replace data" (4.10), as the specification has it: a characterData record for the
 // observers, then the text a <style> holds read again when the node is one of its children.
-import { Node, HTMLStyleElement, childNodeMembers } from "./element.js";
+import { Node, HTMLStyleElement, childNodeMembers, openSlotOf } from "./element.js";
 import { classOf } from "./interface-registry.js";
 import DOMException from "./dom-exception.js";
 import { noteCharacterData } from "./mutation-observer.js";
@@ -83,6 +83,9 @@ export class Text extends CharacterData {
   constructor(data = "") { super(data); }
   get nodeType() { return 3; }
   get nodeName() { return "#text"; }
+
+  // The slot it is shown in, when the shadow tree of its parent is open.
+  get assignedSlot() { return openSlotOf(this); }
 
   // The text of this node and the text nodes next to it, in order.
   get wholeText() {
