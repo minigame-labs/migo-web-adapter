@@ -152,12 +152,15 @@ assert.equal(rect.width, 390); // matches current innerWidth
 //     every pointer event; Egret takes pageX - (rect.left + pageXOffset - documentElement.clientLeft). Each was missing,
 //     so EaselJS's handler threw and Egret's position was NaN: neither heard a tap.
 assert.equal(typeof globalThis.getComputedStyle, "function", "window.getComputedStyle exists");
+assert.equal(globalThis.getComputedStyle(div).paddingLeft, "", "an element that is not in the page has no computed style");
+globalThis.document.body.appendChild(div);
 const computed = globalThis.getComputedStyle(div);
 assert.equal(computed.paddingLeft, "0px");
 assert.equal(computed.getPropertyValue("border-left-width"), "0px", "getPropertyValue takes the CSS name");
 assert.equal(computed.width, "390px", "width is the layout's, in px");
 div.style.display = "none";
 assert.equal(globalThis.getComputedStyle(div).display, "none", "an inline style the game set is reported");
+globalThis.document.body.removeChild(div);
 assert.equal(globalThis.document.documentElement.clientLeft, 0);
 assert.equal(div.clientTop, 0);
 assert.equal(globalThis.pageXOffset, 0);

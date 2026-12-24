@@ -3092,5 +3092,91 @@
    300,
    150
   ]
+ },
+ {
+  "name": "logical-margin-inline-auto",
+  "style": "body{margin:0}canvas{display:block;margin-inline:auto;margin-block:7px 9px}",
+  "body": "<canvas width=\"300\" height=\"150\"></canvas>",
+  "offset": [
+   210,
+   7,
+   "BODY"
+  ],
+  "rect": [
+   210,
+   7,
+   300,
+   150
+  ]
+ },
+ {
+  "name": "logical-sizes",
+  "style": "body{margin:0}#w{inline-size:400px;block-size:300px;padding-inline:20px 30px;padding-block-start:11px;border-inline-start:4px solid}",
+  "body": "<div id=\"w\"><canvas width=\"300\" height=\"150\"></canvas></div>",
+  "probe": "#w",
+  "offset": [
+   24,
+   11,
+   "BODY"
+  ],
+  "probeOffset": [
+   0,
+   0,
+   "BODY"
+  ],
+  "rect": [
+   24,
+   11,
+   300,
+   150
+  ]
+ },
+ {
+  "name": "logical-insets",
+  "style": "body{margin:0}canvas{position:absolute;inset-inline-end:10px;inset-block:auto 5px}",
+  "body": "<canvas width=\"300\" height=\"150\"></canvas>",
+  "offset": [
+   410,
+   1125,
+   "BODY"
+  ],
+  "rect": [
+   410,
+   1125,
+   300,
+   150
+  ]
+ },
+ {
+  "name": "logical-a-later-one-wins",
+  "style": "body{margin:0}canvas{display:block;margin-left:50px;margin-inline-start:20px;margin-inline-end:3px}",
+  "body": "<canvas width=\"300\" height=\"150\"></canvas>",
+  "offset": [
+   20,
+   0,
+   "BODY"
+  ],
+  "rect": [
+   20,
+   0,
+   300,
+   150
+  ]
+ },
+ {
+  "name": "logical-in-inches",
+  "style": "body{margin:0}canvas{display:block;margin:1in 2pc 3pt 1cm}",
+  "body": "<canvas width=\"300\" height=\"150\"></canvas>",
+  "offset": [
+   38,
+   96,
+   "BODY"
+  ],
+  "rect": [
+   37.78,
+   96,
+   300,
+   150
+  ]
  }
 ]

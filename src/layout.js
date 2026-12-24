@@ -42,7 +42,7 @@ import { layoutFamilies } from "./font-face.js";
 import { flatChildren, flatParent, isSlotted } from "./shadow-tree.js";
 
 const NUMBER = String.raw`([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)`;
-const CSS_LENGTH = new RegExp(String.raw`^\s*${NUMBER}\s*(px|%|[sdl]?vw|[sdl]?vh|[sdl]?vmin|[sdl]?vmax|em|rem)?\s*$`, "i");
+const CSS_LENGTH = new RegExp(String.raw`^\s*${NUMBER}\s*(px|%|[sdl]?vw|[sdl]?vh|[sdl]?vmin|[sdl]?vmax|em|rem|in|cm|mm|q|pt|pc)?\s*$`, "i");
 const MATH_FUNCTION = /^\s*(?:calc|min|max|clamp)\(/i;
 
 // ---- the user agent's style sheet, for what the layout reads -----------------------------------------------------------
@@ -90,6 +90,12 @@ function pixelsOf(n, unit, basis, view, fontSize) {
     case "vmax": return (n / 100) * Math.max(view.width, view.height);
     case "em": return n * fontSize;
     case "rem": return n * view.rootFontSize;
+    case "in": return n * 96;
+    case "cm": return (n * 96) / 2.54;
+    case "mm": return (n * 96) / 25.4;
+    case "q": return (n * 96) / 101.6;
+    case "pt": return (n * 4) / 3;
+    case "pc": return n * 16;
     default: return null;
   }
 }
@@ -195,6 +201,18 @@ function lengthOf(value, basis, view, fontSize) {
   const match = CSS_LENGTH.exec(String(value));
   if (!match) return null;
   return pixelsOf(Number(match[1]), match[2] || "px", basis, view, fontSize);
+}
+
+/// `text`, a CSS length on `element`, in px, a percentage being of `basis`; null where it is none.
+export function lengthIn(element, text, basis = null) {
+  const root = globalThis.document && globalThis.document.documentElement;
+  const view = { width: +globalThis.innerWidth || 0, height: +globalThis.innerHeight || 0, rootFontSize: (root && parseFloat(computedFont(root).fontSize)) || 16 };
+  return lengthOf(text, basis, view, parseFloat(computedFont(element).fontSize) || 16);
+}
+
+/// `text`, a CSS number or a math function giving one, on `element`; null where it is none.
+export function numberIn(element, text) {
+  return numberOf(text, { width: +globalThis.innerWidth || 0, height: +globalThis.innerHeight || 0, rootFontSize: 16 }, parseFloat(computedFont(element).fontSize) || 16);
 }
 
 /// A CSS number, or a percentage as one (`scale: 50%`), or a math function giving one; null when it is not.
@@ -1170,6 +1188,18 @@ function layOut(chain, view) {
     const { left, right, top, bottom } = results[i].margins;
     let before = 0;
     let after = 0;
+    if (!chain[i].inFlow) {
+      // What its containing block leaves beside its insets.
+      const { index, width, height } = blockOf[i];
+      const x = index === -1 ? 0 : X[index] + chain[index].border.left;
+      const y = index === -1 ? 0 : Y[index] + chain[index].border.top;
+      const inset = (side, basis) => chain[i].length(side, basis) ?? 0;
+      return {
+        left: left ?? Math.max(0, X[i] - x - inset("left", width)), top: top ?? Math.max(0, Y[i] - y - inset("top", height)),
+        right: right ?? Math.max(0, x + width - inset("right", width) - X[i] - results[i].w),
+        bottom: bottom ?? Math.max(0, y + height - inset("bottom", height) - Y[i] - results[i].h),
+      };
+    }
     if ((left === null || right === null) && i > 0) {
       const outer = chain[i - 1];
       const padding = paddingOf(outer, results[i - 1].cb ? results[i - 1].cb.width : view.width);
@@ -1528,7 +1558,7 @@ const givenBoxes = new WeakMap(); // as keptBoxes
 const usedBoxes = new WeakMap(); // as keptBoxes
 let filler = null;
 
-/// The box of an element whose size its style gives, as `{ left, top, width, height, clientWidth, clientHeight }` in px of
+/// The box of an element whose size its style gives, as `{ left, top, width, height, ownWidth, ownHeight, clientWidth, clientHeight }` in px of
 /// the window, a width or height CSS leaves to what the element holds being null; or null when it leaves both, or the
 /// element has no box of its own. The adapter does not lay out what is in an element, but `<div style="width: 920px;
 /// height: 680px">` has that size whatever is in it, and an engine that makes its canvas for a container asks it for
@@ -1556,8 +1586,11 @@ function layOutGiven(element, innerWidth, innerHeight) {
   const inner = (size, edges) => Math.max(0, size - edges);
   return {
     left: box.left, top: box.top,
-    width: given.width ? box.width : null, clientWidth: given.width ? inner(box.width, border.left + border.right) : null,
-    height: given.height ? box.height : null, clientHeight: given.height ? inner(box.height, border.top + border.bottom) : null,
+    width: given.width ? box.width : null, height: given.height ? box.height : null,
+    // Before any transform: `offsetWidth`, and `clientWidth`, are the box's own.
+    ownWidth: given.width ? box.contentWidth : null, ownHeight: given.height ? box.contentHeight : null,
+    clientWidth: given.width ? inner(box.contentWidth, border.left + border.right) : null,
+    clientHeight: given.height ? inner(box.contentHeight, border.top + border.bottom) : null,
   };
 }
 

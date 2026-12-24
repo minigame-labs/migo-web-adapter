@@ -39,6 +39,8 @@ import {
   CSSFontFaceRule, CSSMediaRule, CSSStyleRule, StyleSheetList, adoptedSheets, onStyleSheetEdit,
   ownedSheet, splitTopLevel,
 } from "./cssom.js";
+import { isColour } from "./css-colour.js";
+import { INHERITED } from "./computed-properties.js";
 import { FontFace, sourceUrls } from "./font-face.js";
 import { documentBaseURI } from "./origin.js";
 import {
@@ -62,27 +64,6 @@ onStyleSheetEdit(styleSheetsChanged);
 
 // ---- parsing --------------------------------------------------------------------------------------------------------
 
-// The colours CSS names, and `transparent` and `currentcolor`: how the colour in a `background` shorthand is told from
-// its images, positions and sizes.
-const NAMED_COLOURS = new Set(("aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue " +
-  "blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan " +
-  "darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon " +
-  "darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey " +
-  "dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey " +
-  "honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral " +
-  "lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue " +
-  "lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine " +
-  "mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred " +
-  "midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid " +
-  "palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple " +
-  "red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray " +
-  "slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen " +
-  "transparent currentcolor").split(" "));
-
-const isColour = (token) => /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(token)
-  || /^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/i.test(token)
-  || NAMED_COLOURS.has(token.toLowerCase());
-
 const WIDE_KEYWORDS = new Set(["inherit", "initial", "unset", "revert", "revert-layer"]);
 
 /// The colour a `background` shorthand's value sets: the colour in it, `transparent` when it names none, or the value as
@@ -92,6 +73,20 @@ function backgroundColourIn(value) {
   // Its components, split at the spaces and the `/` (position / size) outside functions: `rgb(0 0 0 / 50%)` is one.
   const components = splitTopLevel(value, " ").flatMap((part) => splitTopLevel(part, "/"));
   return components.filter(isColour).pop() || "transparent";
+}
+
+// The logical properties of a box's sides (CSS Logical Properties 1), as the sides they are where a line of text is
+// horizontal and runs from the left, which is all the layout has: `margin-inline: auto` centres a box as `margin: 0 auto` does.
+const LOGICAL = /^(?:(?:margin|padding|inset|border)-(?:inline|block)(?:-start|-end)?(?:-(?:width|style|color))?|(?:(?:min|max)-)?(?:inline|block)-size)$/;
+function physicalOf(name, value) {
+  const size = /^((?:min|max)-)?(inline|block)-size$/.exec(name);
+  if (size !== null) return [[(size[1] ?? "") + (size[2] === "inline" ? "width" : "height"), value]];
+  const [, property, axis, end, part = ""] = /^(margin|padding|inset|border)-(inline|block)(-start|-end)?(-\w+)?$/.exec(name);
+  const sides = axis === "inline" ? ["left", "right"] : ["top", "bottom"];
+  const written = (side) => `${property === "inset" ? "" : `${property}-`}${side}${part}`;
+  if (end !== undefined) return [[written(sides[end === "-start" ? 0 : 1]), value]];
+  const [first, second = first] = property === "border" && part === "" ? [value] : splitTopLevel(value, " ");
+  return first === undefined ? [] : [[written(sides[0]), first], [written(sides[1]), second]];
 }
 
 /// A block's declarations as the cascade keeps them, [{ key, value, important }], shorthands the layout reads expanded.
@@ -111,6 +106,9 @@ function declarationsOf(text) {
       push(side("right"), right);
       push(side("bottom"), bottom);
       push(side("left"), left);
+      push(lower, value);
+    } else if (LOGICAL.test(lower)) {
+      for (const [physical, v] of physicalOf(lower, value)) push(physical, v);
       push(lower, value);
     } else if (lower === "background") {
       push("background-color", backgroundColourIn(value));
@@ -418,9 +416,6 @@ function declaredAnew(element) {
   return entry;
 }
 
-const INHERITED = new Set(["visibility", "color", "cursor", "direction", "fontFamily", "fontSize", "fontStyle", "fontVariant",
-  "fontWeight", "letterSpacing", "lineHeight", "textAlign", "textIndent", "textTransform", "whiteSpace", "wordSpacing"]);
-
 /// The cascade's winner for one property, before `var()` and the wide keywords: "" when nothing declares it.
 // The side of `margin`, `padding` or `inset` a longhand is, in the shorthand's order (top, right, bottom, left).
 const SIDE_OF = {
@@ -539,6 +534,33 @@ function givenKeys(element) {
   if (own.has("background")) keys.add("backgroundColor");
   if (typeof element.getAttribute === "function" && attributeValue(element, "hidden") !== null) keys.add("display");
   return keys;
+}
+
+/// What is said of a property on an element: its value, or `inherit` or `initial` where that is what it is given or comes to
+/// -- `unset`, or a `var()` of nothing, is the one its property `inherits` by -- and "" where nothing is said.
+export function declaredValue(element, key, inherits) {
+  const value = specified(element, key);
+  if (value === "" || value === undefined || value === null) return "";
+  const otherwise = inherits ? "inherit" : "initial";
+  const keyword = String(value).trim().toLowerCase();
+  if (keyword === "inherit" || keyword === "initial") return keyword;
+  if (WIDE_KEYWORDS.has(keyword)) return otherwise;
+  const resolved = resolve(element, key, String(value), 0);
+  return resolved === "" ? otherwise : resolved;
+}
+
+/// A custom property's computed value on an element, "" where it has none.
+export const customPropertyOf = (element, name) => String(customProperty(element, name, 0)).trim();
+
+/// The custom properties an element has, its own and its ancestors'.
+export function customPropertiesOf(element) {
+  const names = new Set();
+  for (let node = element; node; node = flatParent(node)) {
+    if (node.nodeType !== undefined && node.nodeType !== 1) continue;
+    const declared = declaredFor(node);
+    for (const key of [...declared.normal.keys(), ...declared.important.keys(), ...Object.keys(node.style ?? {})]) if (key.startsWith("--")) names.add(key);
+  }
+  return [...names].filter((name) => customPropertyOf(element, name) !== "").sort();
 }
 
 /// Every property the cascade gives an element a value for, with that value.

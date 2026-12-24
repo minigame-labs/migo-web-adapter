@@ -1068,12 +1068,12 @@ export function clientRects(element) {
   return domRectList(generatesBox(element) ? [element.getBoundingClientRect()] : []);
 }
 
-// Whether an element generates a box: it is in the page's document and neither it nor an ancestor is `display: none`.
+// Whether an element generates a box: it is in the page's document and neither it nor an ancestor is `display: none`, as the
+// `hidden` attribute makes one whose style says no other `display` (cascadedValue).
 export function generatesBox(element) {
   if (!element.isConnected) return false;
   if (!isSlotted(element)) return false;
   for (let node = element; node && node.nodeType === 1; node = flatParent(node)) {
-    if (typeof node.hasAttribute === "function" && attributeValue(node, "hidden") !== null) return false;
     if (String(cascadedValue(node, "display")).trim().toLowerCase() === "none") return false;
   }
   return true;
@@ -1095,15 +1095,20 @@ function measureText(font, letterSpacing, text) {
   return { width: metrics.width || 0, height: (metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent) || 0 };
 }
 
+const NO_BOX = Object.freeze({ left: 0, top: 0, width: 0, height: 0, ownWidth: 0, ownHeight: 0, clientWidth: 0, clientHeight: 0 });
+
 function boxOf(element) {
+  // One that is not displayed has no box: `offsetWidth` of 0 is how a page asks (jQuery's `:visible`).
+  if (element.isConnected && !generatesBox(element)) return NO_BOX;
   const text = textBoxSize(element, measureText);
-  if (text !== null) return { left: 0, top: 0, ...text };
+  if (text !== null) return { left: 0, top: 0, ...text, ownWidth: text.width, ownHeight: text.height };
   const given = givenBox(element);
   const width = globalThis.innerWidth || 0;
   const height = globalThis.innerHeight || 0;
   return {
     left: given?.left ?? 0, top: given?.top ?? 0,
     width: given?.width ?? width, height: given?.height ?? height,
+    ownWidth: given?.ownWidth ?? width, ownHeight: given?.ownHeight ?? height,
     clientWidth: given?.clientWidth ?? width, clientHeight: given?.clientHeight ?? height,
   };
 }
@@ -1180,8 +1185,8 @@ export default class HTMLElement extends Element {
   get clientTop() { const { box, border, display } = usedEdges(this); return box && display !== "inline" ? Math.round(border.top) : 0; }
   get clientWidth() { return Math.round(boxOf(this).clientWidth); }
   get clientHeight() { return Math.round(boxOf(this).clientHeight); }
-  get offsetWidth() { return Math.round(boxOf(this).width); }
-  get offsetHeight() { return Math.round(boxOf(this).height); }
+  get offsetWidth() { return Math.round(boxOf(this).ownWidth); }
+  get offsetHeight() { return Math.round(boxOf(this).ownHeight); }
 
   // The size of the content: what the element shows fits in its box, so it is the box's. `scrollTop` and `scrollLeft` stay
   // where they were put; nothing here scrolls, so the scrolling methods keep that and `scrollIntoView` has nothing to do.

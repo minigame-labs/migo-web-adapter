@@ -103,7 +103,9 @@ test("elements, the document and canvases have one; setAttribute('style') replac
   div.setAttribute("style", "padding-left: 3px; width: 10px");
   assert.equal(div.style.display, "", "the attribute replaces the inline style, as a browser's does");
   assert.equal(div.style.paddingLeft, "3px");
+  document.body.appendChild(div);
   assert.equal(globalThis.getComputedStyle(div).paddingLeft, "3px");
+  div.remove();
   assert.ok(document.style instanceof CSSStyleDeclaration);
   const canvas = document.createElement("canvas");
   assert.ok(canvas.style instanceof CSSStyleDeclaration);

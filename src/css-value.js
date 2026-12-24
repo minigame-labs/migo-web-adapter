@@ -26,7 +26,7 @@ const LENGTH_FUNCTION = /^(?:translate(?:x|y|z|3d)?|perspective|inset|rect|circl
 const ANGLE_FUNCTION = /^(?:rotate(?:x|y|z)?|skew(?:x|y)?|hue-rotate)$/;
 
 // Six significant digits, as Chromium writes a number (C's %g): 0.123457, 1e-05, 1.23457e+06.
-function numberText(value) {
+export function numberText(value) {
   if (Number.isInteger(value) && value > -1e6 && value < 1e6) return String(value === 0 ? 0 : value);
   const digits = Number(value.toPrecision(6));
   const size = Math.abs(digits);
@@ -38,9 +38,14 @@ function numberText(value) {
 function hexColour(digits) {
   const full = digits.length < 6 ? digits.replace(/./g, "$&$&") : digits;
   const part = (i) => parseInt(full.slice(i, i + 2), 16);
-  const rgb = `${part(0)}, ${part(2)}, ${part(4)}`;
-  if (full.length === 6) return `rgb(${rgb})`;
-  const alpha = part(6);
+  return rgbText(part(0), part(2), part(4), full.length === 6 ? 255 : part(6));
+}
+
+/// A colour of `red`, `green`, `blue` and `alpha`, bytes, as CSS text; `exact` is the alpha it was given as, of 0 to 1.
+export function rgbText(red, green, blue, alpha, exact = null) {
+  const rgb = `${red}, ${green}, ${blue}`;
+  if (alpha === 255 && (exact ?? 1) === 1) return `rgb(${rgb})`;
+  if (exact !== null) return `rgba(${rgb}, ${numberText(exact)})`;
   // The fewest of two or three decimals that are still this alpha (CSSOM, serializing <alphavalue>).
   const two = Math.round((alpha * 100) / 255) / 100;
   const value = Math.round(two * 255) === alpha ? two : Math.round((alpha * 1000) / 255) / 1000;
