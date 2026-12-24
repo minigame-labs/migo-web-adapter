@@ -169,6 +169,9 @@ export class Attr {
   get [Symbol.toStringTag]() { return "Attr"; }
 }
 
+// An attribute of the page's kind; `instanceof Attr` answers for an XML document's too (xml-interfaces.js).
+const isPageAttr = (attr) => Function.prototype[Symbol.hasInstance].call(Attr, attr);
+
 /// The Attr of an element's attribute `name`, made once; null when it has no such attribute.
 export function attributeNode(element, name) {
   const key = String(name).toLowerCase();
@@ -185,7 +188,7 @@ export function attributeNode(element, name) {
 /// Attach `attr` to `element` (setAttributeNode): its value becomes the element's attribute, and the Attr it replaced
 /// is returned, detached, holding the value it had.
 export function setAttributeNode(element, attr, method = "setAttributeNode") {
-  if (!(attr instanceof Attr)) {
+  if (!isPageAttr(attr)) {
     throw new TypeError(`Failed to execute '${method}' on 'Element': parameter 1 is not of type 'Attr'.`);
   }
   if (attr._element && attr._element !== element) {
@@ -219,7 +222,7 @@ export function forgetAttributeNode(element, name, value) {
 
 /// Remove `attr` from `element` (removeAttributeNode): it is returned detached, holding its value.
 export function removeAttributeNode(element, attr, method = "removeAttributeNode") {
-  if (!(attr instanceof Attr) || attr._element !== element) {
+  if (!isPageAttr(attr) || attr._element !== element) {
     throw new DOMException(`Failed to execute '${method}' on 'Element': The node provided is owned by another element.`, "NotFoundError");
   }
   const key = attr.name.toLowerCase();
