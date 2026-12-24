@@ -52,8 +52,12 @@ await build({
   legalComments: "none",
   // Banner makes the output self-describing if a developer looks at it; it also opens the function that holds the
   // ECMAScript built-ins (see `intrinsics`), which the footer closes and calls.
+  // The bundle's code is strict, as the modules it is made of are -- esbuild writes them as a script without a word about it.
+  // Page code can tell: a sloppy function's `caller` is null where a strict one called it, which is what a page finds where a
+  // browser's own code did, and a sloppy arrow function or method there is an object whose `caller` and `arguments` throw.
+  // GameMaker's runner writes the stack of an error that way, and ended in a TypeError of its own each frame.
   banner: {
-    js: `/* @minigame-labs/migo-web-adapter — IIFE bundle. Source: src/index.js */\n(function (${intrinsics.join(", ")}) {`,
+    js: `/* @minigame-labs/migo-web-adapter — IIFE bundle. Source: src/index.js */\n(function (${intrinsics.join(", ")}) { "use strict";`,
   },
   footer: {
     js: `})(${intrinsics.map((name) => `globalThis.${name}`).join(", ")});`,
