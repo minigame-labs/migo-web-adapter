@@ -131,6 +131,19 @@ assert.equal(bundleDCLFired, true, "bundle fires DOMContentLoaded after a macrot
 assert.equal(bundleLoadFired, true, "bundle fires window 'load' after a macrotask");
 assert.equal(sandbox.document.readyState, "complete", "bundle readyState settles at 'complete'");
 
+// 6c. A page's walk up its callers, as GameMaker's runner writes the stack of an error, ends where the adapter's code is.
+assert.deepEqual([...vm.runInContext(`(() => {
+  const names = [];
+  function walk() { for (let f = walk.caller; f; f = f.caller) names.push(f.name + f.arguments.length); }
+  function listener(event) { walk(); }
+  function reported(message, file, line, column, error) { names.push(String(error || message)); }
+  addEventListener("error", reported);
+  const button = document.createElement("button");
+  button.onclick = listener;
+  button.click();
+  return names;
+})()`, sandbox)], ["listener1"], "the walk ends at the adapter, without an error");
+
 // 7. Idempotent: re-evaluating the bundle doesn't double-inject.
 sandbox.innerWidth = 9999; // user override before re-run
 vm.runInContext(bundleSrc, sandbox, { filename: bundlePath });

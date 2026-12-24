@@ -124,6 +124,48 @@ const lowerKeys = (headers) => {
   return out;
 };
 
+const fileSystem = () => (typeof migo !== "undefined" && typeof migo.getFileSystemManager === "function" ? migo.getFileSystemManager() : null);
+
+// The answer for a data: or a blob: URL, whose bytes the page has already; what is wrong with one is thrown.
+function inMemory(kind, url) {
+  if (kind === "data") {
+    const parsed = decodeDataUrl(url);
+    if (!parsed) throw new Error("invalid data URL");
+    return result(url, 200, { "content-type": parsed.type, "content-length": String(parsed.bytes.length) }, parsed.bytes.buffer);
+  }
+  const blob = resolveBlobURL(url);
+  if (!blob) throw new Error("blob URL was revoked or is not known");
+  const body = blob._bytes.slice().buffer;
+  return result(url, 200, { "content-type": blob.type || "application/octet-stream", "content-length": String(body.byteLength) }, body);
+}
+
+// The answers for a file of the package: the one read, and the one that was not.
+function fileAnswer(url, method, read) {
+  const data = read instanceof ArrayBuffer ? read : ArrayBuffer.isView(read) ? toArrayBuffer(read) : new ArrayBuffer(0);
+  const headers = { "content-type": extensionType(packagePath(url)), "content-length": String(data.byteLength) };
+  return result(url, 200, headers, method === "HEAD" ? new ArrayBuffer(0) : data);
+}
+function fileRefusal(url, error) {
+  const message = String((error && (error.errMsg || error.message)) || "");
+  return result(url, /not allowed|permission|denied/i.test(message) ? 403 : 404, {}, new ArrayBuffer(0));
+}
+
+/// The answer to a request at once, for the kinds that need no waiting: a file of the package, a data: and a blob: URL.
+/// A request to the network cannot be waited for on the game's thread, and is thrown as an Error, as one that fails is.
+export function loadResourceSync(request) {
+  const url = withinPackage(String(request.url));
+  const method = String(request.method || "GET").toUpperCase();
+  const kind = kindOf(url);
+  if (kind === "data" || kind === "blob") return inMemory(kind, url);
+  if (kind !== "file") throw new Error(`a script cannot wait for the network here: ${url}`);
+  if (method !== "GET" && method !== "HEAD") return result(url, 405, {}, new ArrayBuffer(0));
+  const fs = fileSystem();
+  if (!fs || typeof fs.readFileSync !== "function") throw new Error("no file system manager");
+  let data;
+  try { data = fs.readFileSync(packagePath(url)); } catch (error) { return fileRefusal(url, error); }
+  return fileAnswer(url, method, data);
+}
+
 /// Starts a request. `request` is `{ url, method, headers, body, timeout }`; the promise resolves to
 /// `{ url, status, statusText, headers, body }` (`body` an ArrayBuffer; `headers` lower-cased) -- a 404 is a resolution,
 /// not a rejection -- and rejects with `{ kind: "network" | "timeout" | "abort", error }`. `abort()` cancels.
@@ -144,36 +186,23 @@ export function loadResource(request) {
       timer = setTimeout(() => done(reject, { kind: "timeout", error: new Error("timeout") }), Math.min(request.timeout, 0x7fffffff));
     }
 
-    if (kind === "data") {
-      const parsed = decodeDataUrl(url);
-      if (!parsed) return done(reject, { kind: "network", error: new Error("invalid data URL") });
-      return queueMicrotask(() => done(resolve, result(url, 200, { "content-type": parsed.type, "content-length": String(parsed.bytes.length) }, parsed.bytes.buffer)));
-    }
-
-    if (kind === "blob") {
-      const blob = resolveBlobURL(url);
-      if (!blob) return done(reject, { kind: "network", error: new Error("blob URL was revoked or is not known") });
-      const body = blob._bytes.slice().buffer;
-      return queueMicrotask(() => done(resolve, result(url, 200, { "content-type": blob.type || "application/octet-stream", "content-length": String(body.byteLength) }, body)));
+    if (kind === "data" || kind === "blob") {
+      try {
+        const answer = inMemory(kind, url);
+        return queueMicrotask(() => done(resolve, answer));
+      } catch (error) {
+        return done(reject, { kind: "network", error });
+      }
     }
 
     if (kind === "file") {
       if (method !== "GET" && method !== "HEAD") return queueMicrotask(() => done(resolve, result(url, 405, {}, new ArrayBuffer(0))));
-      const fs = typeof migo !== "undefined" && typeof migo.getFileSystemManager === "function" ? migo.getFileSystemManager() : null;
+      const fs = fileSystem();
       if (!fs || typeof fs.readFile !== "function") return done(reject, { kind: "network", error: new Error("no file system manager") });
-      const path = packagePath(url);
       return fs.readFile({
-        filePath: path,
-        success: (res) => {
-          const data = res.data instanceof ArrayBuffer ? res.data : ArrayBuffer.isView(res.data) ? toArrayBuffer(res.data) : new ArrayBuffer(0);
-          const headers = { "content-type": extensionType(path), "content-length": String(data.byteLength) };
-          done(resolve, result(url, 200, headers, method === "HEAD" ? new ArrayBuffer(0) : data));
-        },
-        fail: (error) => {
-          const message = String((error && (error.errMsg || error.message)) || "");
-          if (/not allowed|permission|denied/i.test(message)) done(resolve, result(url, 403, {}, new ArrayBuffer(0)));
-          else done(resolve, result(url, 404, {}, new ArrayBuffer(0)));
-        },
+        filePath: packagePath(url),
+        success: (res) => done(resolve, fileAnswer(url, method, res.data)),
+        fail: (error) => done(resolve, fileRefusal(url, error)),
       });
     }
 
