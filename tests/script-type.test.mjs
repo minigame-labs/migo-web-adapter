@@ -49,8 +49,25 @@ for (const [attributes, kind] of [
   [{ type: "text/javascript", language: "x-shader/x-vertex" }, "classic"],
   [{ type: "x-shader/x-fragment", language: "javascript" }, null],
   [{ type: "", language: "x-shader/x-fragment" }, "classic"],
+  // the copy for browsers without modules, which this one is not; a module script has no such attribute
+  [{ nomodule: "" }, null],
+  [{ nomodule: "", type: "text/javascript" }, null],
+  [{ nomodule: "", type: "module" }, "module"],
 ]) {
   assert.equal(scriptKind(script(attributes)), kind, JSON.stringify(attributes));
+}
+
+// `noModule` is on the interface, where a page looks to know whether modules run (Construct 3's support check), and reflects
+// the attribute.
+{
+  assert.ok("noModule" in HTMLScriptElement.prototype);
+  const node = script({});
+  assert.equal(node.noModule, false);
+  node.noModule = true;
+  assert.equal(node.getAttribute("nomodule"), "");
+  assert.equal(scriptKind(node), null);
+  node.removeAttribute("nomodule");
+  assert.equal(node.noModule, false);
 }
 
 // A data block with a src is not loaded; a classic one still is.

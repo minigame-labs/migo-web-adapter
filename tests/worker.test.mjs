@@ -318,16 +318,25 @@ closer.postMessage(0);
 await tick();
 assert.equal(late, 0, "nothing after close()");
 
-// What cannot be read is an error event, never a throw from the constructor: a revoked blob, a network script, a module.
+// What cannot be read is an error event, never a throw from the constructor: a revoked blob, a network script, a
+// module's import (the scope has no module loader).
 revokeObjectURL(url);
 for (const [what, make] of [
   ["a revoked blob URL", () => new Worker(url)],
   ["a network script", () => new Worker("https://example.com/w.js")],
-  ["a module worker", () => new Worker("data:text/javascript,", { type: "module" })],
+  ["a module worker", () => new Worker("data:text/javascript," + encodeURIComponent('import "./a.js";'), { type: "module" })],
 ]) {
   const refused = make();
   const event = await new Promise((resolve) => { refused.onerror = resolve; });
   assert.ok(event.message, what);
+}
+
+// A page asks whether there are module workers by handing the constructor options that say when `type` is read. There are
+// none, and it is not read, as a browser without them does not: Construct 3 moved its game into a module worker otherwise.
+{
+  let asked = false;
+  new Worker("data:text/javascript,", { get type() { asked = true; return "module"; } }).terminate();
+  assert.equal(asked, false, "`type` is read: a page takes module workers for supported");
 }
 
 console.log("worker: PASS");
