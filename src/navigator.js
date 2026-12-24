@@ -15,12 +15,23 @@ const platform = (_info.platform || "ios").toLowerCase();
 const system = _info.system || "";
 const version = _info.version || "1.0.0";
 
+// The desktops name themselves as a browser on them does: a page reads which one it is on from these tokens, and a desktop's
+// mouse is a mouse here (index.js). They were all said to be an iPhone, so a page on one took its way round for iOS --
+// lime (OpenFL, HaxeFlixel) did without `document.fonts` and measured, one demo left for its mobile page and never began.
+const DESKTOPS = {
+  windows: { platform: "Win32", comment: "Windows NT 10.0; Win64; x64" },
+  mac: { platform: "MacIntel", comment: "Macintosh; Intel Mac OS X 10_15_7" },
+  linux: { platform: "Linux x86_64", comment: "X11; Linux x86_64" },
+};
+const desktop = Object.prototype.hasOwnProperty.call(DESKTOPS, platform) ? DESKTOPS[platform] : null;
+const comment = desktop ? desktop.comment : `${platform === "android" ? "Linux; Android" : "iPhone; iOS"}; ${system}`;
+
 const navigator = {
-  platform,
+  platform: desktop ? desktop.platform : platform,
   language: _info.language || "zh-CN",
   languages: [_info.language || "zh-CN"],
-  appVersion: `5.0 (${platform === "android" ? `Linux; ${system}` : `iPhone; ${system}`})`,
-  userAgent: `Mozilla/5.0 (${platform === "android" ? "Linux; Android" : "iPhone; iOS"}; ${system}) AppleWebKit/605.1.15 (KHTML, like Gecko) MiniGame/${version} migo`,
+  appVersion: `5.0 (${desktop ? desktop.comment : platform === "android" ? `Linux; ${system}` : `iPhone; ${system}`})`,
+  userAgent: `Mozilla/5.0 (${comment}) AppleWebKit/605.1.15 (KHTML, like Gecko) MiniGame/${version} migo`,
   vendor: "",
   // What every browser answers, for the old sniffing code that asks.
   appName: "Netscape",
