@@ -12,12 +12,14 @@
 //   - each sheet's rules as the CSSOM holds them (cssom.js), with what script inserted, deleted or changed through it,
 //     and the constructed sheets of `document.adoptedStyleSheets` after the document's; a sheet `disabled` applies no
 //     rule;
-//   - style rules at the top level and inside @media blocks, a block applying while matchMedia says its condition holds;
-//     @font-face rules load the fonts they name (below); every other at-rule (@keyframes, @supports, @import, ...) is
-//     passed over;
+//   - style rules at the top level, nested in one another, and inside @media, @supports and @layer blocks, a block applying
+//     while its condition holds (matchMedia, css-supports.js); the sheets an @import names; @font-face rules load the
+//     fonts they name (below), @property ones give a custom property its initial value; every other at-rule (@keyframes,
+//     @container, ...) is passed over;
 //   - selectors as query.js parses them. One it does not support (`a:hover`, `p::before`, `h1 + p`) selects nothing --
 //     the adapter's elements are never hovered and generate no content -- and the rest of its list still does;
-//   - the cascade: !important over normal; then the style attribute over every rule; then specificity; then order.
+//   - the cascade: !important over normal; then the style attribute over every rule; then what is in
+//     no layer over a cascade layer's, and a later layer's over an earlier's; then specificity; then order.
 //     body's `bgcolor` is a presentational hint, below every rule. `margin`, `padding` and `inset` are expanded into
 //     their sides, `background` into the `background-color` it sets (transparent when it names no colour); `var()`
 //     takes the custom property the element has or inherits; `inherit` is the parent's value; `initial` is no value,
@@ -33,13 +35,16 @@
 // such a face is CSS-connected, and `document.fonts.delete` and `clear` leave it alone.
 
 import { attributeValue } from "./own-attributes.js";
-import { isVolatile, matchesPart, matchesSelectorChain, matchesSlotted } from "./query.js";
+import { isVolatile, keyOfChain, keysOf, matchesPart, matchesSelectorChain, matchesSlotted } from "./query.js";
 import { CSSStyleDeclaration, keyOf, nameOf, parseDeclarations } from "./css-style.js";
 import {
-  CSSFontFaceRule, CSSMediaRule, CSSStyleRule, StyleSheetList, adoptedSheets, onStyleSheetEdit,
+  CSSFontFaceRule, CSSImportRule, CSSLayerBlockRule, CSSLayerStatementRule, CSSMediaRule, CSSNestedDeclarations, CSSPropertyRule,
+  CSSStyleRule, CSSSupportsRule, StyleSheetList, adoptedSheets, onStyleSheetEdit,
   ownedSheet, splitTopLevel,
 } from "./cssom.js";
 import { isColour } from "./css-colour.js";
+import { supportsCondition } from "./css-supports.js";
+import DOMException from "./dom-exception.js";
 import { INHERITED } from "./computed-properties.js";
 import { FontFace, sourceUrls } from "./font-face.js";
 import { documentBaseURI } from "./origin.js";
@@ -235,42 +240,162 @@ function appliedSheets(root = null) {
 /// outer's (CSS Scoping 3.3), whatever their specificity: `tier` is the tree's, from the inside.
 function scopesOf(element) {
   const root = containingShadow(element);
-  const scopes = [{ sheets: appliedSheets(root), tier: 1, selects: (chain) => matchesSelectorChain(element, chain, root) }];
+  const scopes = [{ root, sheets: appliedSheets(root), tier: 1, selects: (chain) => matchesSelectorChain(element, chain, root) }];
   if (!anyShadow()) return scopes;
   const shadow = shadowOf(element);
-  if (shadow !== null) scopes.push({ sheets: appliedSheets(shadow), tier: 0, selects: (chain) => matchesSelectorChain(element, chain, shadow) });
+  if (shadow !== null) scopes.push({ root: shadow, sheets: appliedSheets(shadow), tier: 0, selects: (chain) => matchesSelectorChain(element, chain, shadow) });
   for (let slot = slotOf(element); slot !== null; slot = slotOf(slot)) {
     const holder = slot;
     const inside = containingShadow(slot);
-    scopes.push({ sheets: appliedSheets(inside), tier: 0, selects: (chain) => matchesSlotted(element, holder, chain, inside) });
+    scopes.push({ root: inside, sheets: appliedSheets(inside), tier: 0, selects: (chain) => matchesSlotted(element, holder, chain, inside) });
   }
   if (root !== null && attributeValue(element, "part") !== null) {
     const host = hostOf(root);
     const outside = containingShadow(host);
-    scopes.push({ sheets: appliedSheets(outside), tier: 2, selects: (chain) => matchesPart(element, host, chain, outside) });
+    scopes.push({ root: outside, sheets: appliedSheets(outside), tier: 2, selects: (chain) => matchesPart(element, host, chain, outside) });
   }
   return scopes;
 }
 
-const flattened = new WeakMap();   // sheet -> { edits, rules }
+const flattened = new WeakMap();   // sheet -> its contents (contentsOf)
 
-/// A sheet's style rules as the cascade weighs them, [{ selectors, declarations, media: [condition] }], in order.
-function rulesOf(sheet) {
+// A style rule as the cascade weighs it. Its declarations are read when it first selects something: most of a framework's
+// sheet never does.
+class WeighedRule {
+  #rule;
+  #declarations = null;
+
+  constructor(rule, selectors, media, layer) {
+    this.#rule = rule;
+    this.selectors = selectors;
+    this.media = media;
+    this.layer = layer;
+  }
+
+  get declarations() { return (this.#declarations ??= declarationsOf(this.#rule.style.cssText)); }
+}
+
+/// What a sheet holds for the cascade, in order, the sheets it imports and its groups gone into: its style `rules`,
+/// [{ selectors, declarations, media: [condition], layer }], `layer` the names of the cascade layer it is in, from the
+/// outermost, or null; the `layers` it names, [{ layer, media }]; the custom `properties` it registers; and its @font-face
+/// rules, `faces`, [{ rule, media }]. Kept until the sheet is edited.
+function contentsOf(sheet) {
   const cached = flattened.get(sheet);
-  if (cached && cached.edits === sheet._edits) return cached.rules;
-  const rules = [];
-  const walk = (list, media) => {
+  if (cached && cached.edits === sheet._edits) return cached;
+  const contents = { edits: sheet._edits, rules: [], layers: [], properties: [], faces: [], byKey: new Map(), volatile: false };
+  const { rules, layers, properties, faces } = contents;
+  // A layer without a name is one of its own.
+  const within = (layer, name) => [...(layer ?? []), ...(name === "" ? [` ${nameless++}`] : name.split("."))];
+  const walk = (list, media, layer) => {
     for (const rule of list) {
-      if (rule instanceof CSSStyleRule) {
-        if (rule._selectors.length) rules.push({ selectors: rule._selectors, declarations: declarationsOf(rule.style.cssText), media });
+      if (rule instanceof CSSStyleRule || rule instanceof CSSNestedDeclarations) {
+        const selectors = rule._selectors;
+        if (selectors.length > 0) rules.push(new WeighedRule(rule, selectors, media, layer));
+        if (rule._rules) walk(rule._rules, media, layer);
       } else if (rule instanceof CSSMediaRule) {
-        walk(rule._rules, [...media, rule.conditionText]);
+        walk(rule._rules, [...media, rule.conditionText], layer);
+      } else if (rule instanceof CSSSupportsRule) {
+        if (supportsCondition(rule.conditionText)) walk(rule._rules, media, layer);
+      } else if (rule instanceof CSSLayerStatementRule) {
+        for (const name of rule.nameList) layers.push({ layer: within(layer, name), media });
+      } else if (rule instanceof CSSLayerBlockRule) {
+        const inner = within(layer, rule.name);
+        layers.push({ layer: inner, media });
+        walk(rule._rules, media, inner);
+      } else if (rule instanceof CSSPropertyRule) {
+        properties.push(rule);
+      } else if (rule instanceof CSSFontFaceRule) {
+        faces.push({ rule, media });
+      } else if (rule instanceof CSSImportRule && rule.styleSheet !== null) {
+        const inner = rule.layerName === null ? layer : within(layer, rule.layerName);
+        const conditions = [...media, rule.media.mediaText];
+        if (rule.layerName !== null) layers.push({ layer: inner, media: conditions });
+        walk(rule.styleSheet._rules, conditions, inner);
       }
     }
   };
-  walk(sheet._rules, []);
-  flattened.set(sheet, { edits: sheet._edits, rules });
-  return rules;
+  walk(sheet._rules, [], null);
+  rules.forEach(({ selectors }, at) => {
+    for (const key of new Set(selectors.map(({ chain }) => keyOfChain(chain)))) {
+      const under = contents.byKey.get(key);
+      if (under === undefined) contents.byKey.set(key, [at]); else under.push(at);
+    }
+  });
+  contents.volatile = rules.some(({ selectors }) => selectors.some(({ chain }) => isVolatile(chain)));
+  flattened.set(sheet, contents);
+  return contents;
+}
+
+/// The places among a sheet's rules of those that may select an element with `keys` (query.js keysOf).
+function candidates({ byKey }, keys) {
+  const found = new Set();
+  for (const key of keys) {
+    const under = byKey.get(key);
+    if (under !== undefined) for (const at of under) found.add(at);
+  }
+  return found;
+}
+let nameless = 0;
+
+// The cascade layers of a tree's sheets, by the sheets' list: a layer's names, joined, to its place among them.
+let layerOrders = { at: "", orders: new Map() };
+const layerKey = (layer) => layer.join(".");
+const UNLAYERED = Infinity;
+
+/// The place of each cascade layer of a tree's `sheets` (CSS Cascade 5, 6.4.4): in the order they are first named, a layer
+/// after the layers in it. What is in none comes after all.
+function layerOrder(root, sheets) {
+  const at = `${version}|${viewport()}`;
+  if (layerOrders.at !== at) layerOrders = { at, orders: new Map() };
+  let order = layerOrders.orders.get(root);
+  if (order !== undefined) return order;
+  const top = new Map();
+  for (const sheet of sheets) {
+    if (sheet.disabled || !mediaHolds(sheet.media.mediaText)) continue;
+    for (const { layer, media } of contentsOf(sheet).layers) {
+      if (!media.every(mediaHolds)) continue;
+      let names = top;
+      for (const name of layer) {
+        if (!names.has(name)) names.set(name, new Map());
+        names = names.get(name);
+      }
+    }
+  }
+  order = new Map();
+  const number = (names, prefix) => {
+    for (const [name, inner] of names) {
+      const layer = [...prefix, name];
+      number(inner, layer);
+      order.set(layerKey(layer), order.size);
+    }
+  };
+  number(top, []);
+  layerOrders.orders.set(root, order);
+  return order;
+}
+
+// The custom properties registered by script (`CSS.registerProperty`), and those the document's sheets register.
+const registered = new Map();
+let sheetProperties = { at: -1, properties: new Map() };
+
+/// `CSS.registerProperty` (CSS Properties and Values 1.1).
+export function registerProperty(definition) {
+  const name = String(definition?.name ?? "");
+  if (!name.startsWith("--")) throw new DOMException(`Failed to execute 'registerProperty' on 'CSS': Custom property names must start with '--'.`, "SyntaxError");
+  if (typeof definition.inherits !== "boolean") throw new TypeError("Failed to execute 'registerProperty' on 'CSS': Failed to read the 'inherits' property from 'PropertyDefinition': Required member is undefined.");
+  if (registered.has(name)) throw new DOMException(`Failed to execute 'registerProperty' on 'CSS': The name provided has already been registered.`, "InvalidModificationError");
+  registered.set(name, { inherits: definition.inherits, initialValue: definition.initialValue === undefined ? null : String(definition.initialValue) });
+  styleSheetsChanged();
+}
+
+function registrationOf(name) {
+  if (registered.has(name)) return registered.get(name);
+  if (sheetProperties.at !== version) {
+    const properties = new Map();
+    for (const sheet of appliedSheets()) if (!sheet.disabled) for (const rule of contentsOf(sheet).properties) properties.set(rule.name, rule);
+    sheetProperties = { at: version, properties };
+  }
+  return sheetProperties.properties.get(name);
 }
 
 let mediaAt = "";
@@ -315,8 +440,7 @@ const cascades = new WeakMap();   // element -> { key, normal, important }
 let volatility = { version: -1, volatile: false };
 export function cascadesAreVolatile() {
   if (volatility.version !== version) {
-    const volatile = [null, ...shadowRoots()].some((root) => appliedSheets(root).some((sheet) =>
-      rulesOf(sheet).some((rule) => rule.selectors.some(({ chain }) => isVolatile(chain)))));
+    const volatile = [null, ...shadowRoots()].some((root) => appliedSheets(root).some((sheet) => contentsOf(sheet).volatile));
     volatility = { version, volatile };
   }
   return volatility.volatile;
@@ -381,22 +505,31 @@ function declaredAnew(element) {
   const cached = cascades.get(element);
   if (cached && cached.key === key && !cascadesAreVolatile()) return cached;
   const matched = [];
-  let order = 0;
-  for (const { sheets, tier, selects } of scopesOf(element)) {
+  const keys = keysOf(element);
+  let before = 0;   // the rules of the sheets before
+  for (const { sheets, tier, selects, root } of scopesOf(element)) {
+    const layers = layerOrder(root, sheets);
     for (const sheet of sheets) {
-      const applies = !sheet.disabled && mediaHolds(sheet.media.mediaText);
-      for (const rule of rulesOf(sheet)) {
-        const at = order++;
-        if (!applies || !rule.media.every(mediaHolds)) continue;
+      const contents = contentsOf(sheet);
+      const from = before;
+      before += contents.rules.length;
+      if (sheet.disabled || !mediaHolds(sheet.media.mediaText)) continue;
+      for (const at of candidates(contents, keys)) {
+        const rule = contents.rules[at];
+        if (!rule.media.every(mediaHolds)) continue;
         let best = -1;
         for (const { chain, specificity } of rule.selectors) {
           if (specificity > best && selects(chain)) best = specificity;
         }
-        if (best >= 0) matched.push({ tier, specificity: best, order: at, declarations: rule.declarations });
+        if (best >= 0) {
+          const layer = rule.layer === null ? UNLAYERED : layers.get(layerKey(rule.layer)) ?? UNLAYERED;
+          matched.push({ tier, layer, specificity: best, order: from + at, declarations: rule.declarations });
+        }
       }
     }
   }
-  matched.sort((a, b) => a.tier - b.tier || a.specificity - b.specificity || a.order - b.order);
+  const outranks = (a, b) => a.tier - b.tier || (a.layer === b.layer ? 0 : a.layer < b.layer ? -1 : 1);
+  matched.sort((a, b) => outranks(a, b) || a.specificity - b.specificity || a.order - b.order);
   const normal = new Map();
   const important = new Map();
   // body's bgcolor: a presentational hint, which every author rule overrides.
@@ -404,11 +537,12 @@ function declaredAnew(element) {
     const bgcolor = attributeValue(element, "bgcolor");
     if (bgcolor) normal.set("backgroundColor", bgcolor);
   }
-  const from = new Map();   // property -> the tier its !important value is of
-  for (const { tier, declarations } of matched) {
-    for (const { key: property, value, important: isImportant } of declarations) {
+  // Of `!important` declarations, an inner tree's win, and an earlier layer's.
+  const from = new Map();   // property -> the match its !important value is of
+  for (const match of matched) {
+    for (const { key: property, value, important: isImportant } of match.declarations) {
       if (!isImportant) normal.set(property, value);
-      else if (!(from.get(property) < tier)) { important.set(property, value); from.set(property, tier); }
+      else if (!from.has(property) || outranks(from.get(property), match) >= 0) { important.set(property, value); from.set(property, match); }
     }
   }
   const entry = { key, normal, important };
@@ -458,13 +592,20 @@ function specified(element, key) {
   return "";
 }
 
-/// A custom property's value for an element: its own, else its parent's -- custom properties inherit.
+/// A custom property's value for an element: its own, else its parent's -- custom properties inherit, unless one is
+/// registered not to (`@property`) -- else the initial value it is registered with.
 function customProperty(element, name, depth) {
+  const registration = registrationOf(name);
   for (let node = element; node && depth < 64; node = flatParent(node), depth++) {
     const value = specified(node, name);
-    if (value !== "") return resolve(node, name, value, depth + 1);
+    if (value !== "") {
+      const resolved = resolve(node, name, value, depth + 1);
+      if (resolved !== "" || !registration) return resolved;
+      break;
+    }
+    if (registration && !registration.inherits) break;
   }
-  return "";
+  return registration?.initialValue ?? "";
 }
 
 /// `var(--name, fallback)` substituted, a value of none of its custom properties being invalid (""), as CSS has it.
@@ -629,25 +770,6 @@ function faceOf(rule, base) {
   return new FontFace(family, source, descriptors);
 }
 
-const fontFaceLists = new WeakMap();   // sheet -> { edits, faces }
-
-/// A sheet's @font-face rules, each with the conditions of the @media blocks around it ([{ rule, media }]), kept until
-/// the sheet is edited: looking at the fonts after every change of the tree reads a list, not every rule of every sheet.
-function fontFaceRulesOf(sheet) {
-  const cached = fontFaceLists.get(sheet);
-  if (cached && cached.edits === sheet._edits) return cached.faces;
-  const faces = [];
-  const walk = (list, media) => {
-    for (const rule of list) {
-      if (rule instanceof CSSFontFaceRule) faces.push({ rule, media });
-      else if (rule instanceof CSSMediaRule) walk(rule._rules, [...media, rule.conditionText]);
-    }
-  };
-  walk(sheet._rules, []);
-  fontFaceLists.set(sheet, { edits: sheet._edits, faces });
-  return faces;
-}
-
 /// Bring document.fonts in line with the @font-face rules that apply now.
 export function fontFacesNow() {
   const fonts = globalThis.document && globalThis.document.fonts;
@@ -655,9 +777,8 @@ export function fontFacesNow() {
   const live = new Map();   // rule -> base URL
   for (const sheet of appliedSheets()) {
     if (sheet.disabled || !mediaHolds(sheet.media.mediaText)) continue;
-    const base = sheet.href || documentBaseURI();
-    for (const { rule, media } of fontFaceRulesOf(sheet)) {
-      if (media.every(mediaHolds)) live.set(rule, base);
+    for (const { rule, media } of contentsOf(sheet).faces) {
+      if (media.every(mediaHolds)) live.set(rule, rule.parentStyleSheet?.href || documentBaseURI());
     }
   }
   const keyOfRule = (rule) => `${live.get(rule)}|${rule.style.cssText}`;

@@ -1,0 +1,248 @@
+{
+ "cases": {
+  "supports": "1 auto auto auto",
+  "supports-and-or": "1 2 auto 3",
+  "supports-mixed-without-parentheses": "auto auto auto auto",
+  "supports-vendor": "auto 2 auto 3",
+  "supports-selector": "1 2 auto auto",
+  "supports-custom": "1 auto auto 3",
+  "supports-in-media": "1 auto auto auto",
+  "supports-garbage": "auto auto auto 1",
+  "layer-below-unlayered": "1 auto auto auto",
+  "layer-order": "2 auto auto auto",
+  "layer-order-by-first-use": "1 auto auto auto",
+  "layer-important": "1 auto auto auto",
+  "layer-nested": "1 auto auto auto",
+  "layer-dotted": "3 auto auto auto",
+  "layer-dotted-order": "1 auto auto auto",
+  "layer-anonymous": "2 3 auto auto",
+  "layer-in-media-that-does-not-hold": "2 auto auto auto",
+  "layer-same-name-later": "2 auto auto auto",
+  "nest-ampersand": "2 auto auto auto",
+  "nest-descendant": "auto 4 5 auto",
+  "nest-explicit-descendant": "auto 4 5 auto",
+  "nest-combinator": "auto 4 auto 6",
+  "nest-list": "2 auto auto 2",
+  "nest-specificity": "9 auto auto 1",
+  "nest-parent-after": "auto 7 auto auto",
+  "nest-type": "auto auto auto auto",
+  "nest-deep": "auto 1 3 auto",
+  "nest-declarations-after": "3 2 auto auto",
+  "nest-media": "5 6 auto auto",
+  "nest-supports-layer": "5 1 auto auto",
+  "nest-hover": "3 auto auto auto",
+  "nest-attribute-with-ampersand": "3 auto auto auto",
+  "nest-invalid": "auto 2 auto auto",
+  "top-level-ampersand": "1 auto auto auto",
+  "nest-custom-property-block": "4 auto auto auto",
+  "property-initial": "4 4 auto auto",
+  "property-does-not-inherit": "9 4 auto auto",
+  "property-inherits": "auto 9 auto 4",
+  "property-without-initial": "auto 3 auto auto",
+  "keyframes-are-not-rules": "2 auto auto auto",
+  "import-after-a-rule": "1 2 auto auto",
+  "unknown-at-rule": "2 auto auto auto"
+ },
+ "conditions": {
+  "(display:grid)": true,
+  "display:grid": true,
+  "not (display:grid)": false,
+  "(display:grid) and (color:red)": true,
+  "(display:nope) or (color:red)": true,
+  "((display:grid))": true,
+  "selector(a)": true,
+  "(nope:1)": false,
+  "": false,
+  "()": false,
+  "(display:grid) and": false,
+  "not": false,
+  "(--a:b)": true,
+  "(color:red) and (display:grid) or (width:1px)": false,
+  "(-webkit-appearance:none)": true,
+  "(-moz-appearance:none)": false,
+  "(position:-webkit-sticky)": false,
+  "(position:sticky)": true,
+  "(display:-webkit-box)": true
+ },
+ "pairs": {
+  "display: grid": true,
+  "display: nope": false,
+  "position: sticky": true,
+  "width: ": false,
+  "nope: 1": false,
+  "-webkit-transform: none": true,
+  "-moz-transform: none": false,
+  "--x: 1": true,
+  "DISPLAY: FLEX": true,
+  "display: inherit": true
+ },
+ "rules": {
+  "sheet": [
+   {
+    "is": "CSSLayerStatementRule",
+    "type": 0,
+    "text": "@layer a, b.c;",
+    "nameList": [
+     "a",
+     "b.c"
+    ],
+    "inside": null
+   },
+   {
+    "is": "CSSImportRule",
+    "type": 3,
+    "text": "@import url(\"none.css\") layer(x) supports(display: grid) screen;",
+    "href": "none.css",
+    "layerName": "x",
+    "supportsText": "display: grid",
+    "media": "screen",
+    "inside": null
+   },
+   {
+    "is": "CSSLayerBlockRule",
+    "type": 0,
+    "text": "@layer d {\n  .p { color: red; }\n}",
+    "name": "d",
+    "rules": [
+     {
+      "is": "CSSStyleRule",
+      "type": 1,
+      "text": ".p { color: red; }",
+      "selectorText": ".p",
+      "rules": [],
+      "inside": "CSSLayerBlockRule"
+     }
+    ],
+    "inside": null
+   },
+   {
+    "is": "CSSLayerBlockRule",
+    "type": 0,
+    "text": "@layer {\n  .q { color: red; }\n}",
+    "name": "",
+    "rules": [
+     {
+      "is": "CSSStyleRule",
+      "type": 1,
+      "text": ".q { color: red; }",
+      "selectorText": ".q",
+      "rules": [],
+      "inside": "CSSLayerBlockRule"
+     }
+    ],
+    "inside": null
+   },
+   {
+    "is": "CSSSupportsRule",
+    "type": 12,
+    "text": "@supports (display: grid) {\n  .r { color: red; }\n}",
+    "conditionText": "(display: grid)",
+    "rules": [
+     {
+      "is": "CSSStyleRule",
+      "type": 1,
+      "text": ".r { color: red; }",
+      "selectorText": ".r",
+      "rules": [],
+      "inside": "CSSSupportsRule"
+     }
+    ],
+    "inside": null
+   },
+   {
+    "is": "CSSMediaRule",
+    "type": 4,
+    "text": "@media screen {\n  .s { color: red; }\n}",
+    "conditionText": "screen",
+    "media": "screen",
+    "rules": [
+     {
+      "is": "CSSStyleRule",
+      "type": 1,
+      "text": ".s { color: red; }",
+      "selectorText": ".s",
+      "rules": [],
+      "inside": "CSSMediaRule"
+     }
+    ],
+    "inside": null
+   },
+   {
+    "is": "CSSStyleRule",
+    "type": 1,
+    "text": ".t {\n  color: red;\n  &:hover { color: blue; }\n  & > .u { color: green; }\n  width: 3px;\n  @media screen {\n  height: 4px;\n  & .v { color: lime; }\n}\n}",
+    "selectorText": ".t",
+    "rules": [
+     {
+      "is": "CSSStyleRule",
+      "type": 1,
+      "text": "&:hover { color: blue; }",
+      "selectorText": "&:hover",
+      "rules": [],
+      "inside": "CSSStyleRule"
+     },
+     {
+      "is": "CSSStyleRule",
+      "type": 1,
+      "text": "& > .u { color: green; }",
+      "selectorText": "& > .u",
+      "rules": [],
+      "inside": "CSSStyleRule"
+     },
+     {
+      "is": "CSSNestedDeclarations",
+      "type": 0,
+      "text": "width: 3px;",
+      "inside": "CSSStyleRule"
+     },
+     {
+      "is": "CSSMediaRule",
+      "type": 4,
+      "text": "@media screen {\n  height: 4px;\n  & .v { color: lime; }\n}",
+      "conditionText": "screen",
+      "media": "screen",
+      "rules": [
+       {
+        "is": "CSSNestedDeclarations",
+        "type": 0,
+        "text": "height: 4px;",
+        "inside": "CSSMediaRule"
+       },
+       {
+        "is": "CSSStyleRule",
+        "type": 1,
+        "text": "& .v { color: lime; }",
+        "selectorText": "& .v",
+        "rules": [],
+        "inside": "CSSMediaRule"
+       }
+      ],
+      "inside": "CSSStyleRule"
+     }
+    ],
+    "inside": null
+   },
+   {
+    "is": "CSSPropertyRule",
+    "type": 0,
+    "text": "@property --z { syntax: \"<length>\"; inherits: true; initial-value: 3px; }",
+    "name": "--z",
+    "syntax": "<length>",
+    "inherits": true,
+    "initialValue": "3px",
+    "inside": null
+   }
+  ],
+  "insertNested": "&.new { z-index: 8; }",
+  "insertNestedImplicit": "& .new",
+  "deleteNested": 1,
+  "changeParent": [
+   "auto",
+   "5"
+  ],
+  "changeCondition": "6",
+  "register": "11",
+  "registerTwice": "threw InvalidModificationError",
+  "registerBadName": "threw SyntaxError"
+ }
+}

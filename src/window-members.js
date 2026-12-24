@@ -6,7 +6,8 @@
 
 import EventTarget from "./event-target.js";
 import { Event } from "./events.js";
-import { CSS_PROPERTIES } from "./css-properties.js";
+import { supportsCondition, supportsDeclaration } from "./css-supports.js";
+import { registerProperty } from "./style-sheets.js";
 import { ORIGIN } from "./origin.js";
 
 // requestIdleCallback (Cooperative Scheduling): `callback` runs in a later task with a deadline that says how much of the
@@ -59,29 +60,14 @@ function escape(value) {
   return out;
 }
 
-// CSS.supports (CSS Conditional 6.3): whether a declaration is one the page's style declarations take -- the property is one
-// they have. Nothing here lays out or paints a style sheet, so the value is not weighed: a page that asks is deciding which
-// of two styles to write, and either is accepted. `selector(...)` and `(property: value)` conditions are read as one.
-const known = new Set(CSS_PROPERTIES);
-const camel = (name) => name.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
-
+// CSS.supports (CSS Conditional 6.3): of a property and a value, or of a condition, whose parentheses it can leave out.
 function supports(first, second) {
-  if (arguments.length >= 2) {
-    const property = String(first).trim();
-    const value = String(second).trim();
-    if (property.startsWith("--")) return true;
-    
-    // A vendor-prefixed name is one a browser keeps beside the standard one: it is supported where either is.
-    const standard = property.replace(/^-(webkit|moz|ms|o)-/, "");
-    return value !== "" && (known.has(camel(property.replace(/^-/, ""))) || known.has(camel(standard)));
-  }
-  const condition = String(first).trim();
-  if (/^selector\(/i.test(condition)) return true;
-  const declarations = [...condition.matchAll(/\(\s*([-a-zA-Z0-9]+)\s*:\s*([^()]*(?:\([^()]*\)[^()]*)*)\)/g)];
-  return declarations.length > 0 && declarations.every(([, property, value]) => supports(property, value));
+  if (arguments.length >= 2) return supportsDeclaration(String(first), String(second));
+  const condition = String(first);
+  return supportsCondition(condition) || supportsCondition(`(${condition})`);
 }
 
-export const CSS = Object.assign(Object.create(null), { supports, escape });
+export const CSS = Object.assign(Object.create(null), { supports, escape, registerProperty });
 Object.defineProperty(CSS, Symbol.toStringTag, { value: "CSS", configurable: true });
 Object.freeze(CSS);
 
