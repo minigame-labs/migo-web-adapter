@@ -9,6 +9,7 @@
 //  - an attribute a style sheet selects by; a style sheet's text; a sheet added or removed;
 //  - the canvas moved to another parent; the canvas's width or height; the window's size; the window's width and pixel
 //    ratio a media query reads;
+//  - the style of another item of its flex container, and of what is in that;
 //  - a style sheet that selects by a sibling (`div + canvas`), which no kept box is trusted under.
 // And a box handed out is the caller's: changing it changes nothing kept.
 
@@ -194,6 +195,32 @@ check("a box handed out is the caller's", () => {
   handed.left = 999;
   handed.width = -1;
   assert.deepEqual(box(), [0, 0, 300, 150]);
+});
+
+check("another item of its flex container, set the first time and again, and what is in it", () => {
+  const row = document.createElement("div");
+  row.style.cssText = "display:flex;width:700px";
+  const side = document.createElement("div");
+  const inside = document.createElement("div");
+  side.appendChild(inside);
+  const held = canvas.parentNode;
+  const before = canvas.nextSibling;
+  row.appendChild(side);
+  row.appendChild(canvas);
+  document.body.appendChild(row);
+  const { left } = boxOf(canvas, size[0], size[1]);
+  const moved = () => box()[0] - left;
+  side.style.width = "100px";
+  assert.equal(moved(), 100);
+  side.style.width = "140px";
+  assert.equal(moved(), 140);
+  side.style.width = "";
+  inside.style.width = "30px";
+  assert.equal(moved(), 30);
+  inside.style.width = "50px";
+  assert.equal(moved(), 50);
+  held.insertBefore(canvas, before);
+  document.body.removeChild(row);
 });
 
 if (failures) { console.error(`${failures} failed`); process.exit(1); }

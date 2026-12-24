@@ -457,7 +457,27 @@ function resolve(element, key, value, depth) {
 /// document's style sheets, weighed as CSS weighs them. "" when nothing gives it one.
 export function cascadedValue(element, key) {
   if (!element || typeof element !== "object") return "";
+  // A layout asks some forty properties of every element, which gives a few of them: within its pass, the rest are known
+  // to be given nothing at one look.
+  if (pass !== null) {
+    const given = passCached("given", element, givenKeys);
+    if (given !== null && !given.has(key)) return "";
+  }
   return resolve(element, key, specified(element, key), 0);
+}
+
+// The properties `specified` can find a value of for an element -- its style's and its rules', a shorthand's parts among
+// them -- or null for an element whose style is not the adapter's.
+function givenKeys(element) {
+  const style = element.style;
+  if (!(style instanceof CSSStyleDeclaration)) return null;
+  const declared = declaredFor(element);
+  const own = passCached("style", style, ownDeclarations);
+  const keys = new Set([...declared.normal.keys(), ...declared.important.keys(), ...own.keys()]);
+  for (const key in SIDE_OF) if (own.has(SIDE_OF[key][0])) keys.add(key);
+  if (own.has("background")) keys.add("backgroundColor");
+  if (typeof element.getAttribute === "function" && attributeValue(element, "hidden") !== null) keys.add("display");
+  return keys;
 }
 
 /// Every property the cascade gives an element a value for, with that value.
