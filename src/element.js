@@ -23,6 +23,7 @@ import { installNodeMembers, rootOfTree, treeParent } from "./node-members.js";
 import { installReflectedAttributes } from "./reflect.js";
 import { requestFullscreen } from "./fullscreen.js";
 import { theScreen } from "./screen.js";
+import { offsetAccessors } from "./offsets.js";
 import { holdDocument, whenParsed } from "./document-load.js";
 import { reportException } from "./report.js";
 import { readScript } from "./worker.js";
@@ -1182,23 +1183,6 @@ export default class HTMLElement extends Element {
   get offsetWidth() { return Math.round(boxOf(this).width); }
   get offsetHeight() { return Math.round(boxOf(this).height); }
 
-  // Where the element's box starts, in the box of the element it is placed against (CSSOM View 7.1): `offsetParent` is the
-  // nearest ancestor that is positioned, else <body>, and null for an element that has no box (not in the document, or
-  // `display: none`), <body> and <html>; `offsetTop` and `offsetLeft` are the box's place in the page, that parent's being at 0.
-  get offsetParent() {
-    const document = globalThis.document;
-    if (!document || !this.isConnected || this === document.body || this === document.documentElement) return null;
-    if (cascadedValue(this, "display") === "none") return null;
-    for (let node = flatParent(this); node && node !== document.body; node = flatParent(node)) {
-      const position = cascadedValue(node, "position");
-      // One in a shadow tree the element is not in is passed over.
-      if (position !== "" && position !== "static" && retarget(node, this) === node) return node;
-    }
-    return document.body || null;
-  }
-  get offsetTop() { return this.offsetParent ? Math.round(this.getBoundingClientRect().top) : 0; }
-  get offsetLeft() { return this.offsetParent ? Math.round(this.getBoundingClientRect().left) : 0; }
-
   // The size of the content: what the element shows fits in its box, so it is the box's. `scrollTop` and `scrollLeft` stay
   // where they were put; nothing here scrolls, so the scrolling methods keep that and `scrollIntoView` has nothing to do.
   get scrollWidth() { return this.clientWidth; }
@@ -1319,6 +1303,7 @@ export default class HTMLElement extends Element {
   }
 }
 installReflectedAttributes(HTMLElement);
+for (const [name, { get }] of Object.entries(offsetAccessors)) Object.defineProperty(HTMLElement.prototype, name, { get, enumerable: true, configurable: true });
 reflects(Element, ["part"]);
 // The methods that end by telling the custom elements what they did ([CEReactions]).
 giveReactions(Node.prototype, ["appendChild", "insertBefore", "removeChild", "replaceChild", "cloneNode", "textContent"]);

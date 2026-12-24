@@ -28,7 +28,11 @@ const { document } = globalThis;
 
 const cases = JSON.parse(fs.readFileSync(new URL("./fixtures/canvas-layout-chromium.json", import.meta.url), "utf8"));
 let failed = 0;
-for (const { name, style, body, rect, probe, size } of cases) {
+const offsetOf = (element) => {
+  const parent = element.offsetParent;
+  return [element.offsetLeft, element.offsetTop, parent && (parent.id ? `#${parent.id}` : parent.tagName)];
+};
+for (const { name, style, body, rect, probe, size, offset, probeOffset } of cases) {
   for (const old of [...document.head.childNodes]) if (old.tagName === "STYLE") document.head.removeChild(old);
   for (const old of [...document.body.childNodes]) document.body.removeChild(old);
   const sheet = document.createElement("style");
@@ -38,10 +42,18 @@ for (const { name, style, body, rect, probe, size } of cases) {
   const canvas = document.body.querySelector("canvas");
   const box = boxOf(canvas, 720, 1280);
   const got = [box.left, box.top, box.width, box.height].map((v) => Math.round(v * 100) / 100);
-  if (probe) {
+  if (size) {
     const element = document.querySelector(probe);
     got.push(element.clientWidth, element.clientHeight);
     rect.push(...size);
+  }
+  // `offsetLeft`, `offsetTop` and `offsetParent`, of the canvas and of the probed element.
+  const near = (own, theirs) => own[2] === theirs[2] && Math.abs(own[0] - theirs[0]) <= 1 && Math.abs(own[1] - theirs[1]) <= 1;
+  const offsets = [[offsetOf(canvas), offset], ...(probeOffset ? [[offsetOf(document.querySelector(probe)), probeOffset]] : [])];
+  const astray = offsets.filter(([own, theirs]) => !near(own, theirs));
+  if (astray.length > 0) {
+    failed++;
+    for (const [own, theirs] of astray) console.log(`FAIL ${name}: offsets, Chromium ${JSON.stringify(theirs)}, the adapter ${JSON.stringify(own)}`);
   }
   const close = got.every((v, i) => Math.abs(v - rect[i]) <= 0.5);
   if (!close) {
