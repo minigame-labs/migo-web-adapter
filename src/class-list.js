@@ -6,6 +6,7 @@
 // as the attribute -- but a list with no tokens does not make an attribute that was not there. A token is not empty and
 // holds no whitespace (a SyntaxError and an InvalidCharacterError otherwise).
 
+import { attributeValue, setAttributeValue } from "./own-attributes.js";
 import DOMException from "./dom-exception.js";
 
 const SPLIT = /[\t\n\f\r ]+/;
@@ -36,18 +37,18 @@ export class DOMTokenList {
 
   // What the attribute holds, and the write that follows a change.
   _raw() {
-    const value = this._owner.getAttribute(this._attribute);
+    const value = attributeValue(this._owner, this._attribute);
     return value === null ? "" : value;
   }
   _tokens() { return tokensOf(this._raw()); }
   _write(tokens) {
-    if (tokens.length === 0 && this._owner.getAttribute(this._attribute) === null) return;
-    this._owner.setAttribute(this._attribute, tokens.join(" "));
+    if (tokens.length === 0 && attributeValue(this._owner, this._attribute) === null) return;
+    setAttributeValue(this._owner, this._attribute, tokens.join(" "));
   }
 
   get length() { return this._tokens().length; }
   get value() { return this._raw(); }
-  set value(text) { this._owner.setAttribute(this._attribute, String(text)); }
+  set value(text) { setAttributeValue(this._owner, this._attribute, String(text)); }
   item(index) {
     const tokens = this._tokens();
     const at = index >>> 0;

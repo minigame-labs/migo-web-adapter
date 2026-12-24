@@ -34,6 +34,7 @@
 // Laid out against Chromium 159, the canvases of 400 js13k games (a sample of every seventh, 344 canvases in no-quirks
 // pages) land where Chromium puts them, but for those a box beside their ancestors moves: a heading above, a sibling in
 // a column flexbox.
+import { attributeValue } from "./own-attributes.js";
 import { cascadedValue, cascadesAreVolatile, cascadeVersion, withCascadePass } from "./style-sheets.js";
 import { CSSStyleDeclaration, stylePriorityGeneration } from "./css-style.js";
 import { computedFont } from "./computed-font.js";
@@ -360,7 +361,7 @@ function textAlignOf(element) {
     const tag = String(node.tagName || "").toUpperCase();
     if (tag === "CENTER") return "-webkit-center";
     const align = typeof node.getAttribute === "function" && ["DIV", "P", "H1", "H2", "H3", "H4", "H5", "H6"].includes(tag)
-      ? String(node.getAttribute("align") || "").toLowerCase() : "";
+      ? String(attributeValue(node, "align") || "").toLowerCase() : "";
     if (align === "center" || align === "middle") return "-webkit-center";
     if (align === "right") return "-webkit-right";
     if (align === "left") return "-webkit-left";

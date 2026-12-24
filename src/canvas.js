@@ -3,6 +3,7 @@
 // height, toDataURL). migo.createCanvas() already does that, so we just
 // expose a constructor wrapper for the `new Canvas()` form.
 
+import { attributeValue, keepAttributeMethods, setAttributeValue } from "./own-attributes.js";
 import { domRect } from "./dom-rect.js";
 import EventTarget, { runEventHandler } from "./event-target.js";
 import { requestFullscreen } from "./fullscreen.js";
@@ -109,7 +110,7 @@ function reflectAttributes(c) {
       writable: true,
       value(name) {
         const key = String(name).toLowerCase();
-        forgetAttributeNode(this, key, this.getAttribute(key));
+        forgetAttributeNode(this, key, attributeValue(this, key));
         if (key === "id") this.id = "";
         else if (key === "class") this.className = "";
         else if (key === "style") removeStyleAttribute(this);
@@ -120,6 +121,7 @@ function reflectAttributes(c) {
       },
     });
   }
+  keepAttributeMethods(c);
   Object.defineProperty(c, "getAttributeNames", {
     configurable: true,
     writable: true,
@@ -142,7 +144,7 @@ function reflectAttributes(c) {
     value() {
       const copy = Canvas();
       for (const name of this.getAttributeNames()) {
-        if (name !== "width" && name !== "height") copy.setAttribute(name, this.getAttribute(name));
+        if (name !== "width" && name !== "height") setAttributeValue(copy, name, attributeValue(this, name));
       }
       if (this !== theScreen() || this._sizedByContent) {
         copy.width = this.width;
@@ -252,7 +254,7 @@ function installElementMembers(c) {
   }
   for (const [name, descriptor] of Object.entries(treeAccessors)) define(name, descriptor);
   for (const [name, descriptor] of Object.entries(parentNodeAccessors)) define(name, descriptor);
-  define("hasAttribute", { value(name) { return typeof this.getAttribute === "function" && this.getAttribute(name) != null; }, writable: true });
+  define("hasAttribute", { value(name) { return typeof this.getAttribute === "function" && attributeValue(this, name) != null; }, writable: true });
   // What is made later -- its parent when it is appended, its id when it is named (the screen's "GameCanvas" too), the
   // lazily made dataset, class list and attribute nodes -- declared hidden now (hidden-fields.js).
   declareHidden(c, { id: "", parentNode: null, scrollLeft: 0, scrollTop: 0, _dataset: undefined, _classList: undefined, _attributeMap: undefined });

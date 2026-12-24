@@ -4,6 +4,7 @@
 // drawn; text is measured as a 2D canvas measures it, in the font the element's style and presentation attributes
 // say. lottie-web measures its fonts this way whenever the page has a body: an SVG <text> in a <defs>, read with
 // getComputedTextLength() -- which the adapter's plain elements did not have, and its animations never loaded.
+import { attributeValue } from "./own-attributes.js";
 import HTMLElement from "./element.js";
 import Canvas from "./canvas.js";
 
@@ -32,7 +33,7 @@ function context() {
 function styled(element, property, attribute, initial) {
   const fromStyle = element.style && element.style[property];
   if (fromStyle && fromStyle !== "inherit") return String(fromStyle);
-  const fromAttribute = element.getAttribute(attribute);
+  const fromAttribute = attributeValue(element, attribute);
   if (fromAttribute && fromAttribute !== "inherit") return fromAttribute;
   return initial;
 }

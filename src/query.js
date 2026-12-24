@@ -19,6 +19,7 @@
 // miss; inside `:is()` and `:where()`, whose lists forgive what is invalid, it is still that error, since what it would
 // select is not nothing.
 
+import { attributeValue } from "./own-attributes.js";
 import { isDefined } from "./custom-elements.js";
 import { isActivated, isHovered } from "./pointer-state.js";
 import { htmlCollection } from "./html-collection.js";
@@ -376,7 +377,7 @@ const typeOf = (el) => (isXML(el) ? `${el.localName} ${el.namespaceURI || ""}` :
 
 const attributeOf = (el, name) => {
   if (typeof el.getAttribute === "function") {
-    const value = el.getAttribute(name);
+    const value = attributeValue(el, name);
     if (value !== null && value !== undefined) return String(value);
   }
   if (name === "id") return el.id ? String(el.id) : null;
@@ -445,7 +446,7 @@ function nthIndex(el, pseudo, ctx) {
 // first legend; an option with it or in a disabled optgroup; an optgroup or a fieldset with it.
 const FORM_CONTROLS = new Set(["button", "input", "select", "textarea"]);
 const DISABLEABLE = new Set([...FORM_CONTROLS, "optgroup", "option", "fieldset"]);
-const hasAttribute = (el, name) => typeof el.hasAttribute === "function" ? el.hasAttribute(name) : attributeOf(el, name) !== null;
+const hasAttribute = (el, name) => typeof el.hasAttribute === "function" ? attributeValue(el, name) !== null : attributeOf(el, name) !== null;
 
 /// Whether `el` is a form control, option, optgroup or fieldset that is disabled -- by its attribute, an optgroup's or a
 /// fieldset's (HTML 4.10.18.5): what `:disabled` selects, and an element focus does not go to (focus.js).

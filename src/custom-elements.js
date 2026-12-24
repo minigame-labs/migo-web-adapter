@@ -10,6 +10,7 @@
 //
 // An element made or parsed before its name is defined is upgraded when it is: every one in the document at once, any other as
 // it enters it. Customized built-in elements (`is="..."`, `{ extends: "button" }`) are not here, as they are not in Safari.
+import { attributeValue } from "./own-attributes.js";
 import DOMException from "./dom-exception.js";
 import { reportException } from "./report.js";
 
@@ -136,7 +137,7 @@ function attributeChanged(element, definition, name, oldValue, value) {
 function upgrade(element, definition) {
   if (states.has(element)) return;
   states.set(element, FAILED);
-  const attributes = element.getAttributeNames().map((name) => [name, element.getAttribute(name)]);
+  const attributes = element.getAttributeNames().map((name) => [name, attributeValue(element, name)]);
   definition.stack.push(element);
   try {
     if (new definition.constructor() !== element) throw new TypeError("The custom element constructor did not produce the element being upgraded.");

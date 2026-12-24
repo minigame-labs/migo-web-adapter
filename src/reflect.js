@@ -8,54 +8,55 @@
 // the attribute names, or its default. They are accessors on the prototype and listed with `reflects` (interface-registry.js), which tells
 // setAttribute (element.js) that the property is the attribute's own and not a copy of it.
 
+import { attributeValue, removeAttributeValue, setAttributeValue } from "./own-attributes.js";
 import { reflects } from "./interface-registry.js";
 
 const string = (name) => ({
-  get() { const value = this.getAttribute(name); return value === null ? "" : value; },
-  set(value) { this.setAttribute(name, value); },
+  get() { const value = attributeValue(this, name); return value === null ? "" : value; },
+  set(value) { setAttributeValue(this, name, value); },
 });
 
 const boolean = (name) => ({
-  get() { return this.getAttribute(name) !== null; },
-  set(value) { if (value) this.setAttribute(name, ""); else this.removeAttribute(name); },
+  get() { return attributeValue(this, name) !== null; },
+  set(value) { if (value) setAttributeValue(this, name, ""); else removeAttributeValue(this, name); },
 });
 
 // An enumerated attribute whose getter answers its keyword, lower-cased, when the attribute names one, and else `missing`.
 const enumerated = (name, keywords, missing = "") => ({
   get() {
-    const value = this.getAttribute(name);
+    const value = attributeValue(this, name);
     const keyword = value === null ? null : value.toLowerCase();
     return keyword !== null && keywords.includes(keyword) ? keyword : missing;
   },
-  set(value) { this.setAttribute(name, value); },
+  set(value) { setAttributeValue(this, name, value); },
 });
 
 // `draggable` is the keyword true or false; with neither it is true for an <img> and for an <a> with an `href`.
 const draggable = {
   get() {
-    const value = (this.getAttribute("draggable") || "").toLowerCase();
+    const value = (attributeValue(this, "draggable") || "").toLowerCase();
     if (value === "true") return true;
     if (value === "false") return false;
-    return this.tagName === "IMG" || (this.tagName === "A" && this.getAttribute("href") !== null);
+    return this.tagName === "IMG" || (this.tagName === "A" && attributeValue(this, "href") !== null);
   },
-  set(value) { this.setAttribute("draggable", value ? "true" : "false"); },
+  set(value) { setAttributeValue(this, "draggable", value ? "true" : "false"); },
 };
 
 // `spellcheck` is true unless the attribute says false (the default follows the parent, which the adapter takes as true).
 const spellcheck = {
-  get() { return (this.getAttribute("spellcheck") || "").toLowerCase() !== "false"; },
-  set(value) { this.setAttribute("spellcheck", value ? "true" : "false"); },
+  get() { return (attributeValue(this, "spellcheck") || "").toLowerCase() !== "false"; },
+  set(value) { setAttributeValue(this, "spellcheck", value ? "true" : "false"); },
 };
 
 const translate = {
-  get() { return (this.getAttribute("translate") || "").toLowerCase() !== "no"; },
-  set(value) { this.setAttribute("translate", value ? "yes" : "no"); },
+  get() { return (attributeValue(this, "translate") || "").toLowerCase() !== "no"; },
+  set(value) { setAttributeValue(this, "translate", value ? "yes" : "no"); },
 };
 
 const EDITING = ["true", "false", "plaintext-only"];
 const contentEditable = {
   get() {
-    const value = this.getAttribute("contenteditable");
+    const value = attributeValue(this, "contenteditable");
     if (value === null) return "inherit";
     const keyword = value.toLowerCase();
     if (keyword === "" || keyword === "true") return "true";
@@ -63,9 +64,9 @@ const contentEditable = {
   },
   set(value) {
     const keyword = String(value).toLowerCase();
-    if (keyword === "inherit") { this.removeAttribute("contenteditable"); return; }
+    if (keyword === "inherit") { removeAttributeValue(this, "contenteditable"); return; }
     if (!EDITING.includes(keyword)) throw new SyntaxError(`Failed to set the 'contentEditable' property on 'HTMLElement': The value provided ('${value}') is not one of 'true', 'false', 'plaintext-only', or 'inherit'.`);
-    this.setAttribute("contenteditable", keyword);
+    setAttributeValue(this, "contenteditable", keyword);
   },
 };
 

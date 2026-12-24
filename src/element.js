@@ -3,6 +3,7 @@
 // appendChild / removeChild / parentNode during canvas setup. We track
 // parent + children just well enough to make those calls non-throwing.
 
+import { attributeValue, keepAttributeMethods, removeAttributeValue, setAttributeValue } from "./own-attributes.js";
 import { domRect, domRectList } from "./dom-rect.js";
 import { renderedText, setInnerText } from "./inner-text.js";
 import { givenBox, textBoxSize, usedEdges } from "./layout.js";
@@ -61,7 +62,7 @@ import {
 let baseElement = null;
 function maybeSetBase(node) {
   if (!node || node.tagName !== "BASE" || (baseElement && baseElement !== node)) return;
-  const href = typeof node.getAttribute === "function" ? node.getAttribute("href") : null;
+  const href = typeof node.getAttribute === "function" ? attributeValue(node, "href") : null;
   if (href == null) return;
   // One in a frame's document is that document's.
   if (node.ownerDocument && node.ownerDocument !== globalThis.document) return;
@@ -82,7 +83,7 @@ export function packageFile(src) {
 // what it read. The file is read again when the link's href changes while it is in the document.
 function maybeLoadStyleSheet(node) {
   if (!node || node.tagName !== "LINK" || !isStyleSheetLink(node)) return;
-  const href = node.getAttribute("href") ?? (typeof node.href === "string" ? node.href : null);
+  const href = attributeValue(node, "href") ?? (typeof node.href === "string" ? node.href : null);
   if (href === null || href === "" || node._styleSheetHref === href) return;
   node._styleSheetHref = href;
   let failure = null;
@@ -336,7 +337,7 @@ const JAVASCRIPT_ESSENCES = new Set([
   "text/x-ecmascript", "text/x-javascript",
 ]);
 export function scriptKind(node) {
-  const attribute = (name) => (node && typeof node.getAttribute === "function" ? node.getAttribute(name) : null);
+  const attribute = (name) => (node && typeof node.getAttribute === "function" ? attributeValue(node, name) : null);
   const type = attribute("type");
   const language = attribute("language");
   let source;
@@ -605,7 +606,7 @@ function copyOf(node) {
     throw new DOMException("Failed to execute 'cloneNode' on 'Node': a document other than the page's is not supported here.", "NotSupportedError");
   }
   const copy = isCustom(node) ? new HTMLElement(node.tagName) : new (classOf(node))(node.tagName);
-  for (const name of attributeNames(node)) copy.setAttribute(name, node.getAttribute(name));
+  for (const name of attributeNames(node)) setAttributeValue(copy, name, attributeValue(node, name));
   copyAttributeNamespaces(node, copy);
   if (node.style && copy.style && node.style.cssText !== copy.style.cssText) copy.style.cssText = node.style.cssText;
   return copy;
@@ -853,7 +854,7 @@ const FOCUSED_BY_DEFAULT = new Set(["A", "AREA", "BUTTON", "FRAME", "IFRAME", "I
 
 /// The `tabindex` attribute's value as an integer, or null when it has none or it does not parse to a long.
 export function tabindexValue(element) {
-  const text = typeof element.getAttribute === "function" ? element.getAttribute("tabindex") : null;
+  const text = typeof element.getAttribute === "function" ? attributeValue(element, "tabindex") : null;
   if (text === null || text === undefined) return null;
   const match = /^[\t\n\f\r ]*([+-]?\d+)/.exec(String(text));
   if (!match) return null;
@@ -878,7 +879,7 @@ export function tabIndexOf(element) {
 
 /// `element.tabIndex = value`.
 export function setTabIndex(element, value) {
-  element.setAttribute("tabindex", String(+value | 0));
+  setAttributeValue(element, "tabindex", String(+value | 0));
 }
 
 // Where an element keeps its CSSStyleDeclaration, behind the `style` accessor.
@@ -965,7 +966,7 @@ export function clientRects(element) {
 export function generatesBox(element) {
   if (!element.isConnected) return false;
   for (let node = element; node && node.nodeType === 1; node = node.parentNode) {
-    if (typeof node.hasAttribute === "function" && node.hasAttribute("hidden")) return false;
+    if (typeof node.hasAttribute === "function" && attributeValue(node, "hidden") !== null) return false;
     if (String(cascadedValue(node, "display")).trim().toLowerCase() === "none") return false;
   }
   return true;
@@ -1118,7 +1119,7 @@ export default class HTMLElement extends Element {
   setAttribute(name, value) {
     const key = String(name).toLowerCase();
     const text = String(value);
-    const old = this.getAttribute(key);
+    const old = attributeValue(this, key);
     (this._attrs || (this._attrs = new Map())).set(key, text);
     noteAttribute(this, key, old);
     styleSheetsChanged();
@@ -1147,7 +1148,7 @@ export default class HTMLElement extends Element {
   }
   removeAttribute(name) {
     const key = String(name).toLowerCase();
-    const old = this.getAttribute(key);
+    const old = attributeValue(this, key);
     forgetAttributeNode(this, key, old);
     forgetAttributeNamespace(this, key);
     if (this._attrs) this._attrs.delete(key);
@@ -1160,7 +1161,7 @@ export default class HTMLElement extends Element {
     else if (/^[a-z_$][a-z0-9_$]*$/.test(key) && !reflectedByAccessor(this, key)) delete this[key];
     if (old !== null) noteAttributeChanged(this, key, old, null);
   }
-  hasAttribute(name) { return this.getAttribute(name) !== null; }
+  hasAttribute(name) { return attributeValue(this, name) !== null; }
   // DOM 4.9's namespaced forms (attributes.js).
   setAttributeNS(namespace, qualifiedName, value) { setAttributeNS(this, namespace, qualifiedName, value); }
   getAttributeNS(namespace, localName) { return getAttributeNS(this, namespace, localName); }
@@ -1169,9 +1170,9 @@ export default class HTMLElement extends Element {
   // DOM 4.9: present unless `force` says otherwise -- added empty, or removed -- and whether it is present now. Every
   // element has it: lil-gui disables a controller with it, and three.js's examples build their panels with lil-gui.
   toggleAttribute(name, force) {
-    const on = force === undefined ? !this.hasAttribute(name) : !!force;
-    if (on && !this.hasAttribute(name)) this.setAttribute(name, "");
-    else if (!on && this.hasAttribute(name)) this.removeAttribute(name);
+    const on = force === undefined ? attributeValue(this, name) === null : !!force;
+    if (on && attributeValue(this, name) === null) setAttributeValue(this, name, "");
+    else if (!on && attributeValue(this, name) !== null) removeAttributeValue(this, name);
     return on;
   }
   getAttributeNames() { return attributeNames(this); }
@@ -1214,6 +1215,7 @@ installReflectedAttributes(HTMLElement);
 // The methods that end by telling the custom elements what they did ([CEReactions]).
 giveReactions(Node.prototype, ["appendChild", "insertBefore", "removeChild", "replaceChild", "cloneNode", "textContent"]);
 giveReactions(HTMLElement.prototype, ["innerHTML", "outerHTML", "innerText", "outerText", "setAttribute", "removeAttribute", "toggleAttribute"]);
+keepAttributeMethods(HTMLElement.prototype);
 for (const members of [insertAdjacentMembers, parentNodeMembers, childNodeMembers]) giveReactions(members, Object.keys(members));
 for (const [name, value] of Object.entries({ ...insertAdjacentMembers, ...parentNodeMembers, ...childNodeMembers, ...pointerLockMembers() })) {
   Object.defineProperty(HTMLElement.prototype, name, { value, writable: true, configurable: true });
@@ -1285,15 +1287,15 @@ export class HTMLScriptElement extends HTMLElement {
 
   constructor() { super("script"); }
 
-  get src() { const value = this.getAttribute("src"); return value ? resolveAddress(value) : ""; }
+  get src() { const value = attributeValue(this, "src"); return value ? resolveAddress(value) : ""; }
 
-  set src(value) { this.setAttribute("src", value); }
+  set src(value) { setAttributeValue(this, "src", value); }
 
-  get type() { const value = this.getAttribute("type"); return value === null ? "" : value; }
+  get type() { const value = attributeValue(this, "type"); return value === null ? "" : value; }
 
-  set type(value) { this.setAttribute("type", value); }
+  set type(value) { setAttributeValue(this, "type", value); }
 
-  get noModule() { return this.hasAttribute("nomodule"); }
+  get noModule() { return attributeValue(this, "nomodule") !== null; }
 
   set noModule(value) { this.toggleAttribute("nomodule", !!value); }
 

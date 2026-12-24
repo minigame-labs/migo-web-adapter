@@ -1,3 +1,4 @@
+import { attributeValue } from "./own-attributes.js";
 import { deliverResizeObservations, setRenderingUpdate } from "./resize-observer.js";
 import { updateIntersectionObservations, setIntersectionRenderingUpdate } from "./intersection-observer.js";
 import { reportException } from "./report.js";
@@ -129,8 +130,8 @@ function usedColorScheme(document) {
     value = "";
     const metas = typeof document.getElementsByTagName === "function" ? document.getElementsByTagName("meta") : [];
     for (const meta of metas) {
-      if (String(meta.getAttribute("name") || "").trim().toLowerCase() !== "color-scheme") continue;
-      const content = String(meta.getAttribute("content") || "").trim().toLowerCase();
+      if (String(attributeValue(meta, "name") || "").trim().toLowerCase() !== "color-scheme") continue;
+      const content = String(attributeValue(meta, "content") || "").trim().toLowerCase();
       if (content !== "") { value = content; break; }
     }
   }

@@ -3,6 +3,7 @@
 // (made by URL.createObjectURL) is turned into the bytes the runtime's loader takes -- a data: URL -- when it is set, while
 // `src` still reads back as the blob URL so the code that revokes it (Phaser does, after `load`) finds it.
 
+import { attributeValue, keepAttributeMethods, setAttributeValue } from "./own-attributes.js";
 import { resolveBlobURL, blobToDataURL } from "./blob-url.js";
 import { noteImage } from "./document-load.js";
 import { withinPackage } from "./origin.js";
@@ -183,7 +184,7 @@ function installElementMembers(image) {
   define("removeAttribute", {
     value(name) {
       const key = String(name).toLowerCase();
-      forgetAttributeNode(this, key, this.getAttribute(key));
+      forgetAttributeNode(this, key, attributeValue(this, key));
       attributes.delete(key);
       if (key === "id") this.id = "";
       else if (key === "class") this.className = "";
@@ -192,7 +193,8 @@ function installElementMembers(image) {
     },
     writable: true,
   });
-  define("hasAttribute", { value(name) { return this.getAttribute(name) !== null; }, writable: true });
+  keepAttributeMethods(image);
+  define("hasAttribute", { value(name) { return attributeValue(this, name) !== null; }, writable: true });
   define("getAttributeNames", {
     value() {
       const names = [...attributes.keys()].filter((key) => key !== "style");
@@ -208,14 +210,14 @@ function installElementMembers(image) {
   define("cloneNode", {
     value() {
       const copy = Image();
-      for (const [name, value] of attributes) if (name !== "src") copy.setAttribute(name, value);
+      for (const [name, value] of attributes) if (name !== "src") setAttributeValue(copy, name, value);
       if (!attributes.has("id") && this.id) copy.id = this.id;
       if (!attributes.has("class") && this.className) copy.className = this.className;
       if (!attributes.has("crossorigin") && this.crossOrigin != null) copy.crossOrigin = this.crossOrigin;
       const css = styleAttribute(this);
-      if (css !== null) copy.setAttribute("style", css);
-      const src = this.getAttribute("src");
-      if (src !== null) copy.setAttribute("src", src);
+      if (css !== null) setAttributeValue(copy, "style", css);
+      const src = attributeValue(this, "src");
+      if (src !== null) setAttributeValue(copy, "src", src);
       return copy;
     },
     writable: true,

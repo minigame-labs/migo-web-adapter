@@ -32,6 +32,7 @@
 // rule that stops applying takes its face out of the set (the runtime keeps the font registered); like a browser's,
 // such a face is CSS-connected, and `document.fonts.delete` and `clear` leave it alone.
 
+import { attributeValue } from "./own-attributes.js";
 import { isVolatile, matchesSelectorChain } from "./query.js";
 import { CSSStyleDeclaration, keyOf, nameOf, parseDeclarations } from "./css-style.js";
 import {
@@ -121,7 +122,7 @@ function declarationsOf(text) {
 // ---- the document's style sheets ------------------------------------------------------------------------------------
 
 const attributeOrProperty = (element, name) => {
-  const value = typeof element.getAttribute === "function" ? element.getAttribute(name) : null;
+  const value = typeof element.getAttribute === "function" ? attributeValue(element, name) : null;
   if (value !== null && value !== undefined) return String(value);
   const property = element[name];
   return typeof property === "string" ? property : null;
@@ -349,7 +350,7 @@ function declaredAnew(element) {
   const important = new Map();
   // body's bgcolor: a presentational hint, which every author rule overrides.
   if (element.tagName === "BODY" && typeof element.getAttribute === "function") {
-    const bgcolor = element.getAttribute("bgcolor");
+    const bgcolor = attributeValue(element, "bgcolor");
     if (bgcolor) normal.set("backgroundColor", bgcolor);
   }
   for (const { declarations } of matched) {
@@ -401,7 +402,7 @@ function specified(element, key) {
   if (hasOwn) return own;
   if (declared.normal.has(key)) return declared.normal.get(key);
   // The user agent's style sheet, under every author declaration: `[hidden] { display: none }` (HTML 15.3.1).
-  if (key === "display" && element && typeof element.getAttribute === "function" && element.getAttribute("hidden") !== null) return "none";
+  if (key === "display" && element && typeof element.getAttribute === "function" && attributeValue(element, "hidden") !== null) return "none";
   return "";
 }
 
@@ -473,7 +474,7 @@ export function cascadedStyle(element) {
     }
   }
   // The user agent's `[hidden]` rule (specified) gives a value to a property no author declared.
-  if (typeof element.getAttribute === "function" && element.getAttribute("hidden") !== null) keys.add("display");
+  if (typeof element.getAttribute === "function" && attributeValue(element, "hidden") !== null) keys.add("display");
   for (const key of keys) {
     const value = cascadedValue(element, key);
     if (value !== "") out[key] = value;

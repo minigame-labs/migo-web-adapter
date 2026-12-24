@@ -11,6 +11,7 @@
 // else does nothing; a canvas is focused once it has a tabindex, as Godot, Babylon.js, Ebitengine, Kaplay and Phaser give
 // theirs. A press moves focus as a browser's does (focusForPress): to the nearest focusable element it landed in, or
 // away to <body> -- tapping the game blurs the field a page was typing into, which used to keep focus and its keyboard.
+import { attributeValue } from "./own-attributes.js";
 import { FocusEvent } from "./events.js";
 import { tabindexValue } from "./element.js";
 import { isActuallyDisabled } from "./query.js";
@@ -53,7 +54,7 @@ export function moveFocus(element) {
 }
 
 const tag = (element) => String(element.tagName || "").toUpperCase();
-const attribute = (element, name) => (typeof element.getAttribute === "function" ? element.getAttribute(name) : null);
+const attribute = (element, name) => (typeof element.getAttribute === "function" ? attributeValue(element, name) : null);
 
 // The element an event at `node` bubbles to next: its parent, and for the screen the page never attached, <body> (where
 // index.js's dispatch takes it).
