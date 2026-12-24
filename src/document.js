@@ -15,6 +15,7 @@ import { documentMembers } from "./document-members.js";
 import { GLOBAL_EVENT_HANDLERS } from "./event-handlers.js";
 import { documentBaseURI } from "./origin.js";
 import { getWindowTarget, runEventHandler } from "./event-target.js";
+import { upgradeTree } from "./custom-elements.js";
 import DOMException from "./dom-exception.js";
 import { FontFaceSet } from "./font-face.js";
 import { Attr } from "./attributes.js";
@@ -299,7 +300,9 @@ const document = {
     }
     // A parsed XML document's nodes are another kind (dom-parser.js): the copy is of the page's.
     if (isXMLNode(node)) return importedXMLNode(node, Boolean(deep), this);
-    return node.cloneNode(Boolean(deep));
+    const copy = node.cloneNode(Boolean(deep));
+    upgradeTree(copy);
+    return copy;
   },
   ...traversalMembers,
   // Web Animations: the document's running animations -- none, as an element's (element.js).

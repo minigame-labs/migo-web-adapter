@@ -5,6 +5,7 @@
 
 import { HTMLMediaElement, MEDIA_ERR_SRC_NOT_SUPPORTED } from "./element.js";
 import { Event } from "./events.js";
+import { reflects } from "./interface-registry.js";
 import { markTrusted } from "./event-state.js";
 import DOMException from "./dom-exception.js";
 import { withinPackage } from "./origin.js";
@@ -72,7 +73,7 @@ const text = (value) => (value === undefined || value === null ? "" : String(val
 
 export class HTMLAudioElement extends HTMLMediaElement {
   // The attributes it reads itself (element.js): setAttribute sets no property of the name.
-  static reflectedAttributes = new Set(["src", "preload", "crossorigin", "loop", "autoplay", "muted", "controls"]);
+  static { reflects(this, ["src", "preload", "crossorigin", "loop", "autoplay", "muted", "controls"]); }
 
   constructor() {
     super("audio");

@@ -12,6 +12,8 @@
 
 import HTMLElement, { frameHooks } from "./element.js";
 import DOMException from "./dom-exception.js";
+import { createDefined } from "./custom-elements.js";
+import { reflects } from "./interface-registry.js";
 import { DOMTokenList } from "./class-list.js";
 import { Event } from "./events.js";
 import { htmlCollection } from "./html-collection.js";
@@ -141,7 +143,6 @@ export function defineElement({ name, tags, attributes = {}, reflected: extra = 
     reflected.add(kind.attribute);
     Object.defineProperty(Interface.prototype, property, { get: kind.get, set: kind.set, enumerable: true, configurable: true });
   }
-  Object.defineProperty(Interface, "reflectedAttributes", { value: reflected, configurable: true });
   if (members) {
     for (const [property, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(members))) {
       Object.defineProperty(Interface.prototype, property, { ...descriptor, enumerable: true, configurable: true });
@@ -150,6 +151,7 @@ export function defineElement({ name, tags, attributes = {}, reflected: extra = 
       if (typeof descriptor.set === "function") reflected.add(property.toLowerCase());
     }
   }
+  reflects(Interface, reflected);
   Object.defineProperty(Interface.prototype, Symbol.toStringTag, { value: name, configurable: true });
   interfaces.set(name, Interface);
   for (const tag of tags) byTag.set(tag, Interface);
@@ -162,7 +164,8 @@ export function makeElement(tag) {
   const lower = name.toLowerCase();
   const Interface = byTag.get(lower);
   if (Interface !== undefined) return new Interface(name);
-  if (PLAIN_TAGS.has(lower) || lower.includes("-")) return new HTMLElement(name);
+  if (lower.includes("-")) return createDefined(lower, () => new HTMLUnknownElement(name)) ?? new HTMLElement(name);
+  if (PLAIN_TAGS.has(lower)) return new HTMLElement(name);
   return new HTMLUnknownElement(name);
 }
 

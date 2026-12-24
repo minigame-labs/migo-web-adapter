@@ -28,11 +28,16 @@ import {
   NamedNodeMap, attributeNames, attributeNode, copyAttributeNamespaces, forgetAttributeNamespace, forgetAttributeNode,
   getAttributeNS, hasAttributeNS, removeAttributeNS, removeAttributeNode, setAttributeNS, setAttributeNode,
 } from "./attributes.js";
+import { classOf, noteClass, reflects, reflectsAttribute } from "./interface-registry.js";
 import { noteAttribute, noteChildList } from "./mutation-observer.js";
 import { blurElement, focusElement } from "./focus.js";
 import { cascadedValue, isStyleSheetLink, sheetFor, styleSheetsChanged } from "./style-sheets.js";
 import { defineElementEventHandlers, isElementHandlerName, setHandler, setHandlerAttribute } from "./element-event-handlers.js";
 import { Event, MouseEvent } from "./events.js";
+import {
+  anyDefined, definitionOf, giveReactions, isCustom, isInert, markCustom, markInert, noteAttributeChanged, noteConnected, noteDisconnected, upgradeTree,
+  upgrading,
+} from "./custom-elements.js";
 
 // Browser boot pages commonly load the engine/game via a `<script src>` that
 // webpack/rollup emit (e.g. Phaser/Egret HTML output: an index.html whose only
@@ -123,6 +128,7 @@ function inserted(node) {
   if (parent && parent.tagName === "SCRIPT") prepareScript(parent);
   // A <source> put in a media element that has no source yet (audio.js).
   if (parent && node.tagName === "SOURCE" && typeof parent._sourceInserted === "function") parent._sourceInserted();
+  noteConnected(node);
 }
 
 // HTML's "prepare the script element" for one this adapter runs: connected and not started, it loads its file, or runs
@@ -336,6 +342,11 @@ export class Node extends EventTarget {
   #childNodes = [];
   #parentNode = null;
 
+  constructor() {
+    super();
+    noteClass(new.target);
+  }
+
   get nodeType() { return ofItsKind(this, "nodeType"); }
   get nodeName() { return ofItsKind(this, "nodeName"); }
   // Null but for what holds text, which has its own (character-data.js).
@@ -401,10 +412,10 @@ export class Node extends EventTarget {
     if (!node) return null;
     // A DocumentFragment is not itself inserted: its children are, in order, and it is left empty.
     if (node.nodeType === 11) {
-      for (const child of node.childNodes.slice()) this.appendChild(child);
+      for (const child of node.childNodes.slice()) appendTo.call(this, child);
       return node;
     }
-    if (node.parentNode) node.parentNode.removeChild(node);
+    if (node.parentNode) takeOut(node);
     const previous = this.childNodes.length ? this.childNodes[this.childNodes.length - 1] : null;
     this.childNodes.push(node);
     node.parentNode = this;
@@ -416,25 +427,27 @@ export class Node extends EventTarget {
   removeChild(node) {
     const i = this.childNodes.indexOf(node);
     if (i !== -1) {
+      const wasConnected = anyDefined() && this.isConnected;
       const previous = i > 0 ? this.childNodes[i - 1] : null;
       const next = i + 1 < this.childNodes.length ? this.childNodes[i + 1] : null;
       this.childNodes.splice(i, 1);
       node.parentNode = null;
       noteChildList(this, [], [node], previous, next);
       styleSheetsChanged();
+      if (wasConnected) noteDisconnected(node);
     }
     return node;
   }
 
   insertBefore(newNode, refNode) {
-    if (!refNode) return this.appendChild(newNode);
+    if (!refNode) return appendTo.call(this, newNode);
     const i = this.childNodes.indexOf(refNode);
-    if (i === -1) return this.appendChild(newNode);
+    if (i === -1) return appendTo.call(this, newNode);
     if (newNode && newNode.nodeType === 11) {
-      for (const child of newNode.childNodes.slice()) this.insertBefore(child, refNode);
+      for (const child of newNode.childNodes.slice()) insertInto.call(this, child, refNode);
       return newNode;
     }
-    if (newNode.parentNode) newNode.parentNode.removeChild(newNode);
+    if (newNode.parentNode) takeOut(newNode);
     const at = this.childNodes.indexOf(refNode);
     this.childNodes.splice(at, 0, newNode);
     newNode.parentNode = this;
@@ -461,10 +474,18 @@ export class Node extends EventTarget {
   // so none of its scripts runs and no style sheet of it is read until it is put in the document.
   cloneNode(deep = false) {
     const children = Boolean(deep);
-    const copy = copyOf(this);
-    if (this._ownerDocument !== undefined) copy.ownerDocument = this._ownerDocument;
-    if (typeof this._cloningSteps === "function") this._cloningSteps(copy, children);
-    if (children) for (const child of this.childNodes) placeClone(copy, child);
+    cloning++;
+    let copy;
+    try {
+      copy = copyOf(this);
+      if (this._ownerDocument !== undefined) copy.ownerDocument = this._ownerDocument;
+      if (typeof this._cloningSteps === "function") this._cloningSteps(copy, children);
+      if (children) for (const child of this.childNodes) placeClone(copy, child);
+    } finally {
+      cloning--;
+    }
+    // The custom elements among it, once it is whole.
+    if (cloning === 0 && !isInert(this)) upgradeTree(copy);
     return copy;
   }
 
@@ -533,13 +554,25 @@ const siblingsOf = (node) => {
 // tag (an SVG element keeps its case), carrying a copy of each of its attributes -- the class and id a page set as
 // properties among them, as attributeNames lists them -- and its inline style, which in a browser is its style attribute
 // and here may have been written through `style` alone. A document is the page's, and has no copy.
+// Node's methods as this module calls them in the middle of something: what they move is told of it when that is done
+// (custom-elements.js), and one a page put in the place of another is not called, as a browser's own code calls none.
+const removeFrom = Node.prototype.removeChild;
+const appendTo = Node.prototype.appendChild;
+const insertInto = Node.prototype.insertBefore;
+function takeOut(node) {
+  const parent = node.parentNode;
+  if (parent instanceof Node) removeFrom.call(parent, node);
+  else parent.removeChild(node);
+}
+
+let cloning = 0; // how deep in cloneNode
 function copyOf(node) {
   const type = node.nodeType;
   if (type === 11) return new DocumentFragment();
   if (type !== 1) {
     throw new DOMException("Failed to execute 'cloneNode' on 'Node': a document other than the page's is not supported here.", "NotSupportedError");
   }
-  const copy = new node.constructor(node.tagName);
+  const copy = isCustom(node) ? new HTMLElement(node.tagName) : new (classOf(node))(node.tagName);
   for (const name of attributeNames(node)) copy.setAttribute(name, node.getAttribute(name));
   copyAttributeNamespaces(node, copy);
   if (node.style && copy.style && node.style.cssText !== copy.style.cssText) copy.style.cssText = node.style.cssText;
@@ -636,7 +669,7 @@ function withChildren(node) {
 // Markup parsed into a <template> goes into its contents, not under the element (HTML's "appropriate place for inserting
 // a node"): the parser's insertion, never a script's appendChild, which appends to the element as in a browser.
 const appendChildTo = (parent, child) =>
-  Node.prototype.appendChild.call(withChildren(parent instanceof HTMLTemplateElement ? parent.content : parent), child);
+  appendTo.call(withChildren(parent instanceof HTMLTemplateElement ? parent.content : parent), child);
 
 // Where `position` puts nodes relative to `target`: the parent they go into and the node they go before (null: the end).
 // Null when the position is outside the target and it has no parent to hold them.
@@ -652,8 +685,8 @@ function adjacentSlot(target, position) {
 
 // Node's own methods, called on the parent: a host canvas has neither of its own.
 const insertInSlot = (slot, node) => (slot.before
-  ? Node.prototype.insertBefore.call(slot.parent, node, slot.before)
-  : Node.prototype.appendChild.call(slot.parent, node));
+  ? insertInto.call(slot.parent, node, slot.before)
+  : appendTo.call(slot.parent, node));
 
 // ParentNode's and ChildNode's methods (DOM 4.2.6, 4.2.8): prepend, append and replaceChildren on a node that holds
 // others; before, after and replaceWith on one that has a parent. Each takes nodes and strings -- a string is a Text
@@ -673,9 +706,10 @@ function convertNodes(nodes) {
 function replaceIn(parent, child, node) {
   if (node === child) return;
   const siblings = withChildren(parent).childNodes;
-  let reference = siblings[siblings.indexOf(child) + 1] || null;
-  if (reference === node) reference = siblings[siblings.indexOf(node) + 1] || null;
-  Node.prototype.removeChild.call(parent, child);
+  // Out of where it was first, as Chromium takes it.
+  if (node.nodeType !== 11 && node.parentNode) takeOut(node);
+  const reference = siblings[siblings.indexOf(child) + 1] || null;
+  removeFrom.call(parent, child);
   insertInSlot({ parent, before: reference }, node);
 }
 
@@ -715,7 +749,7 @@ export const parentNodeMembers = {
   },
   replaceChildren(...nodes) {
     const node = convertNodes(nodes);
-    for (const child of withChildren(this).childNodes.slice()) Node.prototype.removeChild.call(this, child);
+    for (const child of withChildren(this).childNodes.slice()) removeFrom.call(this, child);
     insertInSlot({ parent: this, before: null }, node);
   },
 };
@@ -746,7 +780,7 @@ export const childNodeMembers = {
   // Out of its parent, if it has one. The runtime's canvas, which is not a Node, has it from here: a page that took its
   // canvas out of the document with `canvas.remove()` threw.
   remove() {
-    if (this.parentNode) this.parentNode.removeChild(this);
+    if (this.parentNode) takeOut(this);
   },
 };
 
@@ -758,6 +792,7 @@ export const insertAdjacentMembers = {
       throw new DOMException("Failed to execute 'insertAdjacentHTML' on 'Element': The element has no parent.", "NoModificationAllowedError");
     }
     for (const node of parseHtmlFragment(String(text), globalThis.document, appendChildTo, slot.parent)) insertInSlot(slot, node);
+    upgradeTree(slot.parent);
   },
   insertAdjacentElement(position, element) {
     const where = adjacentPosition("insertAdjacentElement", position);
@@ -875,18 +910,13 @@ export class ShadowRoot extends DocumentFragment {
 }
 
 // Whether `element`'s kind reads attribute `name` itself, through an accessor of its own that reflects it -- an
-// <input>'s `type`, `value`, `disabled` (text-control.js lists them as `reflectedAttributes`): then setAttribute writes
+// <input>'s `type`, `value`, `disabled` (text-control.js lists them with `reflects`): then setAttribute writes
 // no property of that name. Written, `value` would have become the input's current value, which the attribute is not:
 // the attribute is its default value. Nor is a property written that has a getter and no setter (a <textarea>'s
 // `type`): in a class's strict code the write threw, and GDevelop sets every text input's `type` attribute. Other
 // accessors still hear setAttribute, as an image's `src` starts its load.
 const reflectedByAccessor = (element, name) => {
-  // By the prototypes, not the constructors: a class of the page's that extends Audio has a function above it that is not
-  // the interface.
-  for (let proto = Object.getPrototypeOf(element); proto; proto = Object.getPrototypeOf(proto)) {
-    const kind = Object.prototype.hasOwnProperty.call(proto, "constructor") ? proto.constructor : null;
-    if (typeof kind === "function" && Object.prototype.hasOwnProperty.call(kind, "reflectedAttributes") && kind.reflectedAttributes.has(name)) return true;
-  }
+  if (reflectsAttribute(element, name)) return true;
   for (let proto = Object.getPrototypeOf(element); proto; proto = Object.getPrototypeOf(proto)) {
     const descriptor = Object.getOwnPropertyDescriptor(proto, name);
     if (descriptor) return typeof descriptor.get === "function" && typeof descriptor.set !== "function";
@@ -940,8 +970,15 @@ function boxOf(element) {
 
 export default class HTMLElement extends Element {
   constructor(tagName = "") {
+    // A custom element's class (custom-elements.js): an element of its name, or the one it is being made the class of.
+    const definition = definitionOf(new.target);
+    if (definition !== null) {
+      const element = upgrading(definition, new.target);
+      if (element !== null) return element;
+    }
     super();
-    this.tagName = String(tagName).toUpperCase();
+    this.tagName = (definition === null ? String(tagName) : definition.name).toUpperCase();
+    if (definition !== null) markCustom(this, definition);
   }
 
   // innerHTML (DOM Parsing 2.4): setting it replaces the children with the nodes the markup describes; reading it
@@ -951,9 +988,10 @@ export default class HTMLElement extends Element {
   get innerHTML() { return serializeChildren(this); }
 
   set innerHTML(markup) {
-    for (const child of this.childNodes.slice()) this.removeChild(child);
+    for (const child of this.childNodes.slice()) takeOut(child);
     const html = markup === null || markup === undefined ? "" : String(markup);
-    if (html) for (const node of parseHtmlFragment(html, globalThis.document, appendChildTo, this)) this.appendChild(node);
+    if (html) for (const node of parseHtmlFragment(html, globalThis.document, appendChildTo, this)) appendTo.call(this, node);
+    upgradeTree(this);
   }
 
   // innerText (CSSOM View): the text the element renders, and setting it makes its text, a <br> at each line break
@@ -1063,6 +1101,7 @@ export default class HTMLElement extends Element {
     // set where previously the element had no such attribute"), unless it already started. Galacean's PhysX loader
     // appends an empty <script> to the body and sets its src after, and waited for a load that never came.
     if (key === "src" && old === null && this.tagName === "SCRIPT" && this.isConnected) maybeLoadScript(this);
+    noteAttributeChanged(this, key, old, text);
   }
   getAttribute(name) {
     const key = String(name).toLowerCase();
@@ -1087,6 +1126,7 @@ export default class HTMLElement extends Element {
     else if (key === "style") removeStyleAttribute(this);
     else if (isElementHandlerName(key)) setHandler(this, key.slice(2), null);
     else if (/^[a-z_$][a-z0-9_$]*$/.test(key) && !reflectedByAccessor(this, key)) delete this[key];
+    if (old !== null) noteAttributeChanged(this, key, old, null);
   }
   hasAttribute(name) { return this.getAttribute(name) !== null; }
   // DOM 4.9's namespaced forms (attributes.js).
@@ -1139,6 +1179,10 @@ export default class HTMLElement extends Element {
   }
 }
 installReflectedAttributes(HTMLElement);
+// The methods that end by telling the custom elements what they did ([CEReactions]).
+giveReactions(Node.prototype, ["appendChild", "insertBefore", "removeChild", "replaceChild", "cloneNode", "textContent"]);
+giveReactions(HTMLElement.prototype, ["innerHTML", "outerHTML", "innerText", "outerText", "setAttribute", "removeAttribute", "toggleAttribute"]);
+for (const members of [insertAdjacentMembers, parentNodeMembers, childNodeMembers]) giveReactions(members, Object.keys(members));
 for (const [name, value] of Object.entries({ ...insertAdjacentMembers, ...parentNodeMembers, ...childNodeMembers, ...pointerLockMembers() })) {
   Object.defineProperty(HTMLElement.prototype, name, { value, writable: true, configurable: true });
 }
@@ -1172,6 +1216,7 @@ export class HTMLTemplateElement extends HTMLElement {
   constructor() {
     super("template");
     Object.defineProperty(this, "_content", { value: new DocumentFragment() });
+    markInert(this._content);
   }
 
   get content() { return this._content; }
@@ -1204,7 +1249,7 @@ export class HTMLScriptElement extends HTMLElement {
   // suite's `finishTest`), and a script element that holds a shader has no src.
   // `noModule` is how a page asks whether modules run at all: Construct 3's support check looks for the name on the
   // prototype, and with none there every game it exports stopped at "Software update needed".
-  static reflectedAttributes = new Set(["src", "type", "nomodule"]);
+  static { reflects(this, ["src", "type", "nomodule"]); }
 
   constructor() { super("script"); }
 
