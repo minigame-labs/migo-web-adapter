@@ -14,6 +14,7 @@
 // one check.
 import { reportException } from "./report.js";
 import { nodesRemoved } from "./node-iterator.js";
+import { noteShadowAttribute, noteShadowChildren } from "./shadow-tree.js";
 
 const live = new Set();
 let pending = [];
@@ -150,6 +151,7 @@ function notify(node, type, make, attributeName) {
 // `parent` gained `added` and lost `removed` between `previousSibling` and `nextSibling`.
 export function noteChildList(parent, added, removed, previousSibling, nextSibling) {
   if (removed.length > 0) nodesRemoved(parent, removed, previousSibling, nextSibling);
+  noteShadowChildren(parent);
   if (live.size === 0) return;
   notify(parent, "childList", () => new MutationRecord({
     type: "childList",
@@ -163,6 +165,7 @@ export function noteChildList(parent, added, removed, previousSibling, nextSibli
 
 // `element`'s attribute `name` changed; it was `oldValue` (null when it had none).
 export function noteAttribute(element, name, oldValue) {
+  noteShadowAttribute(element, name);
   if (live.size === 0) return;
   notify(element, "attributes", (options) => new MutationRecord({
     type: "attributes",

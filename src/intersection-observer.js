@@ -11,6 +11,7 @@ import { domRectReadOnly } from "./dom-rect.js";
 import { reportException } from "./report.js";
 import { layoutBox } from "./layout.js";
 import { theScreen } from "./screen.js";
+import { anyShadow, flatParent, isSlotted } from "./shadow-tree.js";
 
 const active = new Set();
 let schedule = null;
@@ -19,12 +20,12 @@ function connected(target) {
   const doc = globalThis.document;
   if (!doc) return false;
   if (target === theScreen() && !target.parentNode) return true;   // the screen is shown whether or not it is in the tree
-  if (typeof doc.contains === "function") return doc.contains(target);
+  if (typeof doc.contains === "function") return doc.contains(target) || (anyShadow() && target.isConnected && isSlotted(target));
   return true;
 }
 
 function displayed(target) {
-  for (let node = target; node; node = node.parentNode) {
+  for (let node = target; node; node = flatParent(node)) {
     const style = node.style;
     if (style && (style.display === "none")) return false;
   }

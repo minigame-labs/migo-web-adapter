@@ -30,6 +30,8 @@ import { makeElement } from "./html-interfaces.js";
 import { setHidden } from "./hidden-fields.js";
 import { traversalMembers } from "./node-iterator.js";
 import { createXMLDocument, importedXMLNode, isXMLNode } from "./dom-parser.js";
+import { focusedElement } from "./focused.js";
+import { retarget, shadowRoots } from "./shadow-tree.js";
 
 // The document's visibility state (Page Visibility): "visible" or "hidden". index.js sets it from the app's show and
 // hide, before it fires `visibilitychange`.
@@ -210,8 +212,8 @@ const document = {
     }
     found.textContent = String(value);
   },
-  // The element with focus; `canvas.focus()` sets it.
-  activeElement: body,
+  // The element with focus (focus.js), or <body>.
+  get activeElement() { return retarget(focusedElement(), document) || body; },
   // The classic script being executed (element.js sets it while one runs), else null.
   currentScript: null,
 
@@ -250,7 +252,8 @@ const document = {
       const screen = theScreen();
       if (this._domReady && !this._mainCanvasRouted
           && screen && !screen._context && !screen._sizedByContent
-          && this.getElementsByTagName("canvas").length === 0) {
+          && this.getElementsByTagName("canvas").length === 0
+          && !shadowRoots().some((root) => root.isConnected && root.querySelector("canvas") !== null)) {
         setHidden(this, "_mainCanvasRouted", true);
         setHidden(this, "_screenHanded", true);
         releaseScreenFromProbes(screen, this);

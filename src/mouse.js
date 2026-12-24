@@ -3,6 +3,7 @@
 // and `mouseleave` of a pointer that comes to another element, and the wheel's deltas in the unit Chromium gives.
 
 import { MouseEvent, PointerEvent } from "./events.js";
+import { anyShadow, flatParent } from "./shadow-tree.js";
 
 // Two presses of a button are a double click within this time and distance (Windows' defaults, which Chromium takes).
 const DOUBLE_CLICK_MS = 500;
@@ -22,7 +23,7 @@ export function createClickCounter() {
   };
 }
 
-const parentOf = (node) => (typeof node._eventParent === "function" ? node._eventParent() : node.parentNode) || null;
+const parentOf = (node) => (anyShadow() && flatParent(node)) || (typeof node._eventParent === "function" ? node._eventParent() : node.parentNode) || null;
 
 // An element and the elements it is in, itself first.
 function lineage(node) {

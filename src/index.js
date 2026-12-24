@@ -49,7 +49,7 @@ import { Storage, localStorage, sendLocalStorage, sessionStorage } from "./local
 import { windowEventHandlers } from "./event-handlers.js";
 import { installNamedProperties } from "./named-properties.js";
 import "./frames.js";
-import { installPointerLock } from "./pointer-lock.js";
+import { installPointerLock, lockedElement } from "./pointer-lock.js";
 import { HTMLCollection } from "./html-collection.js";
 import { NodeList } from "./node-list.js";
 import { DOMRectList } from "./dom-rect.js";
@@ -99,6 +99,8 @@ import { setScreen } from "./screen.js";
 import { ORIGIN } from "./origin.js";
 import { windowPostMessage } from "./window-post-message.js";
 import { exposeInterfaces } from "./interfaces.js";
+import { retarget } from "./shadow-tree.js";
+import { focusedElement } from "./focused.js";
 
 if (!globalThis.__migoWebAdapterInjected) {
   globalThis.__migoWebAdapterInjected = true;
@@ -155,7 +157,7 @@ if (!globalThis.__migoWebAdapterInjected) {
   // alone, as a browser's canvas is.
   const _elementAt = (x, y) => {
     // While the pointer is locked every mouse event goes to the element that holds the lock (pointer-lock.js).
-    if (document.pointerLockElement) return document.pointerLockElement;
+    if (lockedElement()) return lockedElement();
     return _hit(x, y);
   };
   const _hit = (x, y) => {
@@ -183,15 +185,20 @@ if (!globalThis.__migoWebAdapterInjected) {
   // find it, and what holds it up to <html>; null where the point is outside the window (CSSOM View 6.1).
   const _inside = (x, y) => Number.isFinite(x) && Number.isFinite(y) && x >= 0 && y >= 0 && x < (globalThis.innerWidth || canvas.width) && y < (globalThis.innerHeight || canvas.height);
   Object.defineProperties(document, {
-    elementFromPoint: { configurable: true, enumerable: true, writable: true, value: (x, y) => (_inside(Number(x), Number(y)) ? _hit(Number(x), Number(y)) : null) },
+    elementFromPoint: { configurable: true, enumerable: true, writable: true, value: (x, y) => (_inside(Number(x), Number(y)) ? retarget(_hit(Number(x), Number(y)), document) : null) },
     elementsFromPoint: {
       configurable: true, enumerable: true, writable: true,
       value: (x, y) => {
         if (!_inside(Number(x), Number(y))) return [];
-        const hit = _hit(Number(x), Number(y));
+        const hit = retarget(_hit(Number(x), Number(y)), document);
         return [...new Set([hit, document.body, document.documentElement])];
       },
     },
+  });
+  // What a shadow tree shows there: the element in it, or what holds it for a point outside the tree.
+  Object.defineProperty(ShadowRoot.prototype, "elementFromPoint", {
+    configurable: true, enumerable: true, writable: true,
+    value(x, y) { return _inside(Number(x), Number(y)) ? retarget(_hit(Number(x), Number(y)), this) : null; },
   });
   // A touch's events go to the element it began on, as do a touch pointer's (it is captured implicitly); each mouse
   // event goes to the element under it. Keyed "t<identifier>" for touches, "p<pointerId>" for touch pointers.
@@ -526,13 +533,13 @@ if (!globalThis.__migoWebAdapterInjected) {
   // its ancestors to document and window. Sent to document and window alone, a canvas's own listeners never heard a
   // key: Ebitengine's 2048 did not move a tile.
   const _keyTarget = () => {
-    const focused = document.activeElement;
+    const focused = focusedElement();
     if (focused && focused !== document && typeof focused.dispatchEvent === "function") return focused;
     return document.body || canvas;
   };
   const _forwardKey = (type) => (e) => {
     const init = {
-      bubbles: true, cancelable: true,
+      bubbles: true, cancelable: true, composed: true,
       key: e.key, code: e.code,
       ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey,
       repeat: e.repeat,

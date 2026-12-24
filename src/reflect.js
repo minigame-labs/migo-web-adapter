@@ -84,6 +84,7 @@ const isContentEditable = {
 
 const reflected = {
   title: string("title"),
+  slot: string("slot"),
   lang: string("lang"),
   dir: enumerated("dir", ["ltr", "rtl", "auto"]),
   hidden: boolean("hidden"),

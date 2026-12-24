@@ -17,6 +17,8 @@ import { tabindexValue } from "./element.js";
 import { isActuallyDisabled } from "./query.js";
 import { cascadedValue } from "./style-sheets.js";
 import { theScreen } from "./screen.js";
+import { anyShadow, flatChildren, flatParent, isSlotted, parentThroughShadow, retarget, shadowOf } from "./shadow-tree.js";
+import { focusedElement, setFocused } from "./focused.js";
 
 /// `event` at `target`, which goes up through the ancestors, the document and the window when it bubbles, as a browser's
 /// dispatch does. Whether no listener cancelled it.
@@ -32,24 +34,25 @@ export function moveFocus(element) {
   const document = globalThis.document;
   if (!document) return;
   const body = document.body || null;
-  const was = document.activeElement && document.activeElement !== body ? document.activeElement : null;
+  const focused = focusedElement();
+  const was = focused && focused !== body ? focused : null;
   const now = element && element !== body ? element : null;
   if (was === now) return;
   generation++;
-  document.activeElement = now || body;
+  setFocused(now);
   if (was) {
     if (typeof was._focusLost === "function") was._focusLost();
     if (typeof was.dispatchEvent === "function") {
-      fire(was, new FocusEvent("blur", { relatedTarget: now }));
-      fire(was, new FocusEvent("focusout", { bubbles: true, relatedTarget: now }));
+      fire(was, new FocusEvent("blur", { composed: true, relatedTarget: now }));
+      fire(was, new FocusEvent("focusout", { bubbles: true, composed: true, relatedTarget: now }));
     }
   }
   if (now) {
     if (typeof now.dispatchEvent === "function") {
-      fire(now, new FocusEvent("focus", { relatedTarget: was }));
-      fire(now, new FocusEvent("focusin", { bubbles: true, relatedTarget: was }));
+      fire(now, new FocusEvent("focus", { composed: true, relatedTarget: was }));
+      fire(now, new FocusEvent("focusin", { bubbles: true, composed: true, relatedTarget: was }));
     }
-    if (typeof now._focusGained === "function" && document.activeElement === now) now._focusGained();
+    if (typeof now._focusGained === "function" && focusedElement() === now) now._focusGained();
   }
 }
 
@@ -59,7 +62,8 @@ const attribute = (element, name) => (typeof element.getAttribute === "function"
 // The element an event at `node` bubbles to next: its parent, and for the screen the page never attached, <body> (where
 // index.js's dispatch takes it).
 function parentOf(node) {
-  if (node.parentNode) return node.parentNode;
+  const parent = flatParent(node);
+  if (parent) return parent;
   const document = globalThis.document;
   return node === theScreen() && document ? document.body : null;
 }
@@ -68,7 +72,7 @@ function inDocument(element) {
   const document = globalThis.document;
   if (!document) return false;
   if (element === theScreen() && !element.parentNode) return true;
-  return typeof document.contains === "function" && document.contains(element);
+  return typeof document.contains === "function" && (document.contains(element) || (anyShadow() && element.isConnected === true && isSlotted(element)));
 }
 
 // Rendered: neither it nor an ancestor display: none, and its visibility -- inherited, so the nearest that sets one -- not
@@ -112,15 +116,35 @@ export function focusable(element) {
 
 /// HTMLElement.focus(): the element, if it can be focused.
 export function focusElement(element) {
-  if (focusable(element)) moveFocus(element);
+  const target = delegate(element) || element;
+  if (focusable(target)) moveFocus(target);
+}
+
+// A host whose shadow tree was made with `delegatesFocus` gives the focus to the first in it that takes it, or leaves it
+// where it is when that is in the tree already.
+function delegate(element) {
+  const shadow = shadowOf(element);
+  if (shadow === null || !shadow.delegatesFocus) return null;
+  const has = focusedElement();
+  for (let node = has; node; node = parentThroughShadow(node)) if (node === shadow) return has;
+  const first = (node) => {
+    for (const child of flatChildren(node)) {
+      if (child.nodeType !== 1) continue;
+      const found = delegate(child) || (focusable(child) ? child : first(child));
+      if (found) return found;
+    }
+    return null;
+  };
+  return first(element);
 }
 
 /// A press at `target` (a mousedown no listener cancelled; a tap whose pointerdown none did): focus to the nearest
 /// focusable element it is in -- one that already has focus keeps it -- else away from the focused element.
 export function focusForPress(target) {
   for (let node = target; node; node = parentOf(node)) {
-    if (focusable(node)) {
-      moveFocus(node);
+    const into = delegate(node);
+    if (into || focusable(node)) {
+      moveFocus(into || node);
       return;
     }
   }
@@ -129,6 +153,6 @@ export function focusForPress(target) {
 
 /// Focus away from `element` if it has it.
 export function blurElement(element) {
-  const document = globalThis.document;
-  if (document && document.activeElement === element) moveFocus(null);
+  const focused = focusedElement();
+  if (focused !== null && (focused === element || retarget(focused, element) === element)) moveFocus(null);
 }

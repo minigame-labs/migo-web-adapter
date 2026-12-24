@@ -16,9 +16,11 @@ import DOMException from "./dom-exception.js";
 import { createDefined } from "./custom-elements.js";
 import { reflects } from "./interface-registry.js";
 import { DOMTokenList } from "./class-list.js";
+import { styleSheetsChanged } from "./style-sheets.js";
 import { Event } from "./events.js";
 import { htmlCollection } from "./html-collection.js";
 import { resolveAddress } from "./origin.js";
+import { assignedTo, assignTo, flattened } from "./shadow-tree.js";
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Reflecting attributes. Each kind answers a descriptor for the property and names the attribute it reads.
@@ -388,9 +390,14 @@ defineElement({
   tags: ["slot"],
   attributes: { name: reflect.string("name") },
   members: {
-    assignedNodes() { return []; },
-    assignedElements() { return []; },
-    assign() {},
+    // What it shows of its host's children, and with `{ flatten: true }` what is shown in the slots among them, or what it
+    // holds when it is given none (shadow-tree.js).
+    assignedNodes(options) { return options && options.flatten ? flattened(this) : assignedTo(this); },
+    assignedElements(options) { return this.assignedNodes(options).filter((node) => node.nodeType === 1); },
+    assign(...nodes) {
+      assignTo(this, nodes);
+      styleSheetsChanged();
+    },
   },
 });
 defineElement({

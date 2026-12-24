@@ -2,6 +2,7 @@ import { reportException } from "./report.js";
 import DOMException from "./dom-exception.js";
 import { Event } from "./events.js";
 import { AT_TARGET, BUBBLING_PHASE, CAPTURING_PHASE, NONE, stateOf } from "./event-state.js";
+import { anyShadow, containingShadow, hostOf, retarget, rootOf, slotOf } from "./shadow-tree.js";
 
 // EventTarget (DOM 2.7) and its dispatch (DOM 2.9). An event dispatched at a target travels the path of the target and its
 // ancestors -- for an element its parents, then the document and the window -- in two passes: down it, through each one's
@@ -118,18 +119,29 @@ export default class EventTarget {
     const state = stateOf(event);
     if (state.dispatching) throw new DOMException("The event is already being dispatched.", "InvalidStateError");
     const self = this._eventSelf || this;
-    const path = [];
-    for (let node = this; node && path.length < 4096; node = typeof node._eventParent === "function" ? node._eventParent(event) : (node.parentNode || null)) path.push(node);
+    // What each node of the path is told the target is, where a shadow tree is on the way.
+    const told = anyShadow() ? [] : null;
+    const path = told === null ? pathFrom(this, event) : shadowPath(this, event, state, told);
+    if (path.length === 0) return !event.defaultPrevented;
     state.dispatching = true;
     state.path = path.map((node) => node._eventSelf || node);
     event.target = self;
     try {
       // Down the path to the target, then back up it.
-      for (let i = path.length - 1; i >= 0; i--) invoke(path[i], event, state, i === 0 ? AT_TARGET : CAPTURING_PHASE, true);
-      for (let i = 0; i < path.length; i++) {
-        if (i > 0 && !event.bubbles) break;
-        invoke(path[i], event, state, i === 0 ? AT_TARGET : BUBBLING_PHASE, false);
+      for (let i = path.length - 1; i >= 0; i--) {
+        if (told !== null) tell(event, told[i]);
+        invoke(path[i], event, state, isTarget(told, i) ? AT_TARGET : CAPTURING_PHASE, true);
       }
+      for (let i = 0; i < path.length; i++) {
+        const at = isTarget(told, i);
+        if (!at && !event.bubbles) {
+          if (told === null) break;
+          continue;
+        }
+        if (told !== null) tell(event, told[i]);
+        invoke(path[i], event, state, at ? AT_TARGET : BUBBLING_PHASE, false);
+      }
+      if (told !== null) forget(event, told[told.length - 1]);
     } finally {
       state.dispatching = false;
       state.phase = NONE;
@@ -148,6 +160,59 @@ export default class EventTarget {
   _reportException(error) {
     reportException(error);
   }
+}
+
+// The nodes an event at `target` passes through, from it up.
+function pathFrom(target, event) {
+  const path = [];
+  for (let node = target; node && path.length < 4096; node = above(node, event)) path.push(node);
+  return path;
+}
+
+const above = (node, event) => (typeof node._eventParent === "function" ? node._eventParent(event) : node.parentNode || null);
+
+// The same with shadow trees (DOM 2.9): from a node assigned to a slot through the slot, and from the root of a shadow tree
+// to its host -- the root the target is in, only for a `composed` event, as what the runtime makes of the user's input is.
+// `told` takes what the listeners at each node are told: the target and the related target, each as the host of the tree
+// that hides it from the node. An event whose two are the same to a node (a pointer that moved within a component) does
+// not reach it.
+function shadowPath(target, event, state, told) {
+  const relatedTarget = event.relatedTarget ?? null;
+  const composed = event.composed === undefined ? state.trusted : event.composed;
+  const root = rootOf(target);
+  const path = [];
+  let to = target;
+  let related = retarget(relatedTarget, target);
+  if (related === target && relatedTarget !== target) return path;
+  for (let node = target; node && path.length < 4096;) {
+    path.push(node);
+    told.push({ target: to, related });
+    const host = hostOf(node);
+    const next = slotOf(node) || (host === null ? above(node, event) : composed || node !== root ? host : null);
+    if (!next) break;
+    const seen = retarget(target, next);
+    related = retarget(relatedTarget, next);
+    if (seen !== to && seen === related) break;
+    to = seen;
+    node = next;
+  }
+  return path;
+}
+
+const isTarget = (told, i) => i === 0 || (told !== null && told[i].target !== told[i - 1].target);
+
+function tell(event, { target, related }) {
+  event.target = target._eventSelf || target;
+  if (related !== null) event.relatedTarget = related;
+}
+
+// After the dispatch an event keeps what the last node was told, but nothing that is in a shadow tree.
+function forget(event, last) {
+  const hidden = containingShadow(last.target) !== null || containingShadow(last.related) !== null;
+  tell(event, last);
+  if (!hidden) return;
+  event.target = null;
+  if (last.related !== null) event.relatedTarget = null;
 }
 
 /// The `on<type>` property of `owner` -- the window or a document, which have these as plain properties a page sets -- run for

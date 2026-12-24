@@ -4,6 +4,7 @@
 import DOMException from "./dom-exception.js";
 import { defineConstants } from "./constants.js";
 import { AT_TARGET, BUBBLING_PHASE, CAPTURING_PHASE, NONE, peekState, stateOf } from "./event-state.js";
+import { openPath } from "./shadow-tree.js";
 
 // The attributes of an event are accessors on the prototype of their interface, as WebIDL has them, over what the event
 // holds: `"key" in KeyboardEvent.prototype` is how a page finds out whether a browser has one, and a polyfill for one that
@@ -42,8 +43,9 @@ export class Event {
   get isTrusted() { const state = peekState(this); return state ? state.trusted : false; }
   // The old name of `target`.
   get srcElement() { return this.target; }
-  // The nodes the event passes through, from the target to the window, while it is dispatched; none after.
-  composedPath() { const state = peekState(this); return state && state.path ? state.path.slice() : []; }
+  // The nodes the event passes through, from the target to the window, while it is dispatched; none after. A closed shadow
+  // tree's are told only to a listener in it.
+  composedPath() { const state = peekState(this); return state && state.path ? openPath(state.path.slice(), this.currentTarget) : []; }
   // A listener added `passive` promises not to cancel the event: its preventDefault() does nothing.
   preventDefault() {
     const state = peekState(this);

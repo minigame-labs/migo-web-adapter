@@ -105,26 +105,23 @@ export function parseHtmlFragment(html, document, appendChildTo = (parent, child
     const lt = s.indexOf("<", i);
     if (lt === -1) { text(decodeCharacterReferences(s.slice(i))); break; }
     if (lt > i) { text(decodeCharacterReferences(s.slice(i, lt))); i = lt; }
-    if (s.startsWith("<!--", i)) {
-      const end = s.indexOf("-->", i + 4);
-      append(document.createComment(s.slice(i + 4, end === -1 ? s.length : end)));
-      i = end === -1 ? s.length : end + 3;
+    const comment = commentAt(s, i);
+    if (comment !== null) {
+      if (comment.data !== null) append(document.createComment(comment.data));
+      i = comment.end;
       continue;
     }
     const next = s[i + 1];
-    if (next === "!" || next === "?") {
-      const end = s.indexOf(">", i);
-      i = end === -1 ? s.length : end + 1;
-      continue;
-    }
     if (next === "/") {
       const end = /^<\/([A-Za-z][^\s/>]*)[^>]*(>|$)/.exec(s.slice(i));
       if (!end) { text("<"); i += 1; continue; }
       const name = end[1].toLowerCase();
       if (page) page.endTag(name, open.length === 0);
-      for (let k = open.length - 1; k >= 0; k--) {
-        if (tagOf(open[k]) === name) { open.length = k; break; }
-      }
+      let k = open.length - 1;
+      while (k >= 0 && tagOf(open[k]) !== name) k--;
+      if (k >= 0) open.length = k;
+      // An end tag of neither has made one of each since before there was a rule for it (13.2.6.4.7).
+      else if (name === "p" || name === "br") append(document.createElement(name));
       i += end[0].length;
       continue;
     }
@@ -180,6 +177,31 @@ export function parseHtmlFragment(html, document, appendChildTo = (parent, child
     if (!VOID.has(name)) open.push(element);
   }
   return roots;
+}
+
+// The comment, or what the tokenizer makes one of, that starts at the `<` at `i`: `{ data, end }`, `data` null for what leaves
+// nothing (a doctype in markup, `</>`), or null when it is none (HTML 13.2.5.6-8 and 41-54). A `<?`, a `<!` that begins
+// neither a comment nor a doctype and a `</` before no letter are a comment up to the next `>`. Lit marks the places its
+// templates fill with `<?lit$...$>` and finds them as comments: dropped, a component showed its template and nothing in it.
+function commentAt(s, i) {
+  const upTo = (from) => {
+    const end = s.indexOf(">", from);
+    return { data: s.slice(from, end === -1 ? s.length : end), end: end === -1 ? s.length : end + 1 };
+  };
+  if (s.startsWith("<!--", i)) {
+    const none = /^-?>/.exec(s.slice(i + 4, i + 6));
+    if (none) return { data: "", end: i + 4 + none[0].length };
+    const close = /--!?>/g;
+    close.lastIndex = i + 4;
+    const end = close.exec(s);
+    return end ? { data: s.slice(i + 4, end.index), end: end.index + end[0].length } : { data: s.slice(i + 4).replace(/--?!?$/, ""), end: s.length };
+  }
+  if (s[i + 1] === "!") return /^doctype/i.test(s.slice(i + 2, i + 9)) ? { data: null, end: upTo(i).end } : upTo(i + 2);
+  // Chromium 155 makes `<?name ...>` a processing instruction, and a comment of the rest; here each is a comment, as in
+  // every browser before it.
+  if (s[i + 1] === "?") return i + 2 === s.length ? { data: null, end: s.length } : upTo(i + 1);
+  if (s[i + 1] !== "/" || i + 2 >= s.length || /[A-Za-z]/.test(s[i + 2])) return null;
+  return s[i + 2] === ">" ? { data: null, end: i + 3 } : upTo(i + 2);
 }
 
 const HEAD_CONTENT = new Set(["base", "basefont", "bgsound", "link", "meta", "title", "noscript", "noframes", "style", "script", "template"]);
