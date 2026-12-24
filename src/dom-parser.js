@@ -197,6 +197,7 @@ const install = (kind, members) => {
 
 /// Whether `node` is one of a parsed or made XML document's, not of the page's kind.
 export const isXMLNode = (node) => node instanceof XMLNode;
+export const isXMLAttr = (attr) => attr instanceof XMLAttr;
 
 /// A copy of `node` for `document`, whose nodes are the page's kind.
 export function importedXMLNode(node, deep, document) {
@@ -494,6 +495,11 @@ class XMLDocument extends XMLNode {
 }
 
 Object.assign(XMLDocument.prototype, traversalMembers);
+for (const [kind, name] of [[XMLDocument, "XMLDocument"], [XMLFragment, "DocumentFragment"], [XMLDocumentType, "DocumentType"],
+  [XMLElement, "Element"], [XMLText, "Text"], [XMLCDATASection, "CDATASection"], [XMLComment, "Comment"],
+  [XMLProcessingInstruction, "ProcessingInstruction"], [XMLAttr, "Attr"]]) {
+  Object.defineProperty(kind.prototype, Symbol.toStringTag, { value: name, configurable: true });
+}
 for (const kind of [XMLDocument, XMLFragment, XMLElement]) install(kind, parentNodeMembers);
 for (const kind of [XMLDocument, XMLElement]) install(kind, lookupMembers);
 

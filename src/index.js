@@ -24,6 +24,7 @@ import { windowMembers } from "./window-members.js";
 import { htmlInterfaces } from "./html-interfaces.js";
 import { HashChangeEvent, PopStateEvent } from "./history.js";
 import document, { DOMImplementation, Document, HTMLDocument, setDocumentVisibility } from "./document.js";
+import { CDATASection, DocumentType, ProcessingInstruction, XMLDocument } from "./xml-interfaces.js";
 import HTMLElement, { Node, Element, DocumentFragment, ShadowRoot, HTMLImageElement, HTMLCanvasElement,
                        HTMLAudioElement, HTMLMediaElement, HTMLVideoElement, HTMLStyleElement, HTMLLinkElement,
                        HTMLScriptElement, HTMLTemplateElement } from "./element.js";
@@ -629,7 +630,7 @@ if (!globalThis.__migoWebAdapterInjected) {
     document,
     ...windowMembers(history),
     // Constructors / classes
-    HTMLElement, Element, Node, DocumentFragment, ShadowRoot, Document, HTMLDocument, DOMImplementation, CharacterData, Text, Comment,
+    HTMLElement, Element, Node, DocumentFragment, ShadowRoot, Document, HTMLDocument, XMLDocument, DocumentType, DOMImplementation, CharacterData, Text, Comment, CDATASection, ProcessingInstruction,
     HTMLImageElement, HTMLCanvasElement, HTMLAudioElement,
     HTMLMediaElement, HTMLVideoElement, HTMLStyleElement, HTMLLinkElement, HTMLScriptElement, HTMLTemplateElement, HTMLInputElement, HTMLTextAreaElement,
     HTMLFormElement,
