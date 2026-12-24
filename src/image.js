@@ -10,7 +10,7 @@ import { hostImages } from "./image-registry.js";
 import { datasetOf } from "./dataset.js";
 import { NamedNodeMap, forgetAttributeNode } from "./attributes.js";
 import { compileHandler, isElementHandlerName } from "./element-event-handlers.js";
-import { childNodeMembers, selectorMembers, setTabIndex, tabIndexOf, treeAccessors } from "./element.js";
+import { HTMLImageElement, childNodeMembers, selectorMembers, setTabIndex, tabIndexOf, treeAccessors } from "./element.js";
 import { removeStyleAttribute, setStyleAttribute, styleAttribute, styleDeclaration } from "./css-style.js";
 import { blurElement, focusElement } from "./focus.js";
 import { declareHidden } from "./hidden-fields.js";
@@ -173,6 +173,11 @@ export default function Image(width, height) {
   hostImages.add(image);
   return image;
 }
+
+// `Image` is the named constructor of HTMLImageElement: they have one prototype, and what one makes is an instance of the
+// other's. OpenFL takes a bitmap's source for an image by `value instanceof Image`, and drew `undefined`.
+Object.defineProperty(Image, "prototype", { value: HTMLImageElement.prototype, writable: false });
+Object.defineProperty(Image, Symbol.hasInstance, { value: (value) => value instanceof HTMLImageElement });
 
 /// `createImageBitmap` that also takes a Blob (Pixi loads textures as `fetch -> blob -> createImageBitmap`): the Blob
 /// becomes an Image the runtime's own `createImageBitmap` takes.

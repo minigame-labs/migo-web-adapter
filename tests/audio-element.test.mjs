@@ -155,3 +155,11 @@ assert.equal(audio.canPlayType('audio/mp4; codecs="mp4a.40.2"'), "probably", "th
 assert.equal(audio.canPlayType("audio/aac"), "probably");
 assert.equal(audio.canPlayType("audio/x-m4a"), "maybe");
 assert.equal(audio.canPlayType('audio/mp4; codecs="flac"'), "");
+{
+  const { HTMLAudioElement, HTMLMediaElement, HTMLVideoElement, Audio } = globalThis;
+  const video = document.createElement("video");
+  for (const element of [new Audio(), document.createElement("audio")]) {
+    assert.deepEqual([HTMLAudioElement, HTMLMediaElement, HTMLVideoElement].map((type) => element instanceof type), [true, true, false]);
+  }
+  assert.deepEqual([HTMLAudioElement, HTMLMediaElement, HTMLVideoElement].map((type) => video instanceof type), [false, true, true]);
+}

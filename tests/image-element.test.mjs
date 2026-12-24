@@ -19,6 +19,9 @@ assert.equal(image.nodeType, 1);
 assert.ok(image instanceof HTMLImageElement, "a host image is an HTMLImageElement");
 assert.ok(!(image instanceof HTMLCanvasElement));
 assert.ok(!({} instanceof HTMLImageElement));
+// `Image` is that interface's named constructor. OpenFL asks `value instanceof Image` of a bitmap's source.
+assert.ok(image instanceof Image && !({} instanceof Image));
+assert.equal(Image.prototype, HTMLImageElement.prototype);
 
 image.setAttribute("data-original-src", "assets/a.png");
 image.setAttribute("filtering", "Pixel");
