@@ -9,7 +9,13 @@ globalThis.migo = {
   getSystemInfoSync: () => ({ platform: "android", system: "Android 14", language: "en", version: "1.0.0", screenWidth: 390, screenHeight: 844, pixelRatio: 3 }),
   onWindowResize: () => {},
   createImage: () => ({}),
-  createCanvas: () => ({ width: 0, height: 0, style: {}, getContext: () => ({}), toDataURL: () => "data:," }),
+  createCanvas: () => {
+    const kept = new Map(); // the runtime's canvas keeps its attributes itself
+    return {
+      width: 0, height: 0, style: {}, getContext: () => ({}), toDataURL: () => "data:,",
+      setAttribute(name, value) { kept.set(name, String(value)); }, getAttribute: (name) => kept.get(name) ?? null, removeAttribute(name) { kept.delete(name); },
+    };
+  },
   onTouchStart: () => {}, onTouchMove: () => {}, onTouchEnd: () => {}, onTouchCancel: () => {},
 };
 await import("../src/index.js");
@@ -196,6 +202,34 @@ test("a copy of an element carries its namespaced attributes", () => {
   assert.equal(copy.getAttributeNode("xlink:href").prefix, "xlink");
   copy.removeAttributeNS(XLINK, "href");
   assert.equal(use.getAttributeNS(XLINK, "href"), "#a", "the copy's removal leaves the original");
+});
+
+test("an element's attributes are properties of its map by index and by name, as Chromium 155 has them", () => {
+  const div = document.createElement("div");
+  for (const [name, value] of [["id", "a"], ["onfocusin", "t"], ["length", "9"], ["data-x", "1"]]) div.setAttribute(name, value);
+  const map = div.attributes;
+  // jQuery 1.9 reads one so as it loads.
+  assert.equal(map.onfocusin, div.getAttributeNode("onfocusin"));
+  assert.deepEqual([map.id.value, map["data-x"].name, map.length, map.nothing, map[1].name], ["a", "data-x", 4, undefined, "onfocusin"]);
+  assert.deepEqual(["id" in map, "0" in map, "9" in map, "zz" in map, map.hasOwnProperty("id")], [true, true, false, false, true]);
+  assert.deepEqual(Object.keys(map), ["0", "1", "2", "3"]);
+  assert.ok(Object.getOwnPropertyNames(map).includes("data-x"));
+  assert.equal(map.propertyIsEnumerable("id"), false);
+});
+
+test("`id` and `className` are the attributes, whichever of the two a script sets", () => {
+  document.body.innerHTML = '<p id="a" class="x">t</p>';
+  for (const element of [document.getElementById("a"), document.createElement("img"), document.createElement("canvas")]) {
+    element.setAttribute("id", "a");
+    element.setAttribute("class", "x");
+    element.id = "b";
+    element.className = "y z";
+    assert.deepEqual([element.getAttribute("id"), element.getAttribute("class"), element.attributes.id.value], ["b", "y z", "b"], element.tagName);
+    element.className = "";
+    assert.deepEqual([element.getAttribute("class"), element.hasAttribute("class")], ["", true], element.tagName);
+    element.removeAttribute("class");
+    assert.equal(element.getAttribute("class"), null, element.tagName);
+  }
 });
 
 if (failed) {

@@ -97,6 +97,7 @@ function reflectAttributes(c) {
       const key = String(name).toLowerCase();
       if (key === "id" && this.id) return String(this.id);
       if (key === "class" && this.className) return String(this.className);
+      if (key === "id" || key === "class") return names.has(key) ? "" : null;
       // The declarations' serialization once they were changed through `style` (css-style.js).
       if (key === "style") return styleAttribute(this);
       return get.call(this, name);

@@ -232,17 +232,33 @@ export function removeAttributeNode(element, attr, method = "removeAttributeNode
 }
 
 /// An element's attributes as a NamedNodeMap: live, read by index, by name, and iterated.
+// What the map `target` has for the property `key` (DOM 4.9.1): the attribute at an index, or by its name where the interface has
+// nothing of that name -- `div.attributes.onfocusin`, which jQuery 1.9 reads as it loads: undefined, it threw, and every page
+// built on it stopped at its first script. Null for any other key.
+function attributeAt(target, key) {
+  if (typeof key !== "string") return null;
+  if (INDEX.test(key)) return target.item(Number(key));
+  if (key in NamedNodeMap.prototype) return null;
+  return attributeNode(target._element, key);
+}
+
 export class NamedNodeMap {
   constructor(element) {
     this._element = element;
     return new Proxy(this, {
       get(target, key) {
-        if (typeof key === "string" && INDEX.test(key)) return target.item(Number(key)) ?? undefined;
-        return Reflect.get(target, key, target);
+        const attr = attributeAt(target, key);
+        return attr === null ? Reflect.get(target, key, target) : attr;
       },
-      has(target, key) {
-        if (typeof key === "string" && INDEX.test(key)) return Number(key) < target.length;
-        return Reflect.has(target, key);
+      has(target, key) { return attributeAt(target, key) !== null || Reflect.has(target, key); },
+      // An index is enumerable and a name is not ([LegacyUnenumerableNamedProperties]).
+      getOwnPropertyDescriptor(target, key) {
+        const attr = attributeAt(target, key);
+        return attr === null ? undefined : { value: attr, writable: false, enumerable: INDEX.test(key), configurable: true };
+      },
+      ownKeys(target) {
+        const names = namesOf(target._element);
+        return [...new Set([...names.map((_, i) => String(i)), ...names.filter((name) => attributeAt(target, name) !== null)])];
       },
     });
   }

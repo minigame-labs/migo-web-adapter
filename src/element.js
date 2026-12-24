@@ -1068,10 +1068,11 @@ export default class HTMLElement extends Element {
     const key = String(name).toLowerCase();
     // The declarations' serialization once they were changed through `style` (css-style.js).
     if (key === "style") return styleAttribute(this);
-    if (this._attrs && this._attrs.has(key)) return this._attrs.get(key);
-    if (key === "id") return this.id ? String(this.id) : null;
-    if (key === "class") return this.className ? String(this.className) : null;
-    return null;
+    // `id` and `className` are these attributes: what a script set one to since is what it says.
+    if (key === "id" && this.id) return String(this.id);
+    if (key === "class" && this.className) return String(this.className);
+    if (!this._attrs || !this._attrs.has(key)) return null;
+    return key === "id" || key === "class" ? "" : this._attrs.get(key);
   }
   removeAttribute(name) {
     const key = String(name).toLowerCase();

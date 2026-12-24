@@ -44,7 +44,7 @@ async function fetchSource(path) {
 
 // 04_gamepad.js imports a few engine modules by `ext:` specifiers only the runtime's module loader resolves. Each is
 // mapped here by name, and any other `ext:` import is the drift this test exists to notice, so it is refused:
-//   - the input clock and the DOMException helper are dependency-free: the real files, fetched beside it;
+//   - the input clock and the DOMException helper need nothing else of the engine: the real files, fetched beside it;
 //   - the timers and the visibility observer are the engine's own scheduling, stood in for by the host's timers and a
 //     visibility switch this test flips;
 //   - `ext:core/ops` is the native op table: the one op the transport calls, recording what the motors were told;
@@ -70,17 +70,23 @@ let gamepadSource = await fetchSource("input/04_gamepad.js");
 // `ext:core/mod.js` is deno_core's, of which the transport takes `primordials`: the realm's own intrinsics, taken
 // before content runs. It runs in this test's realm here, so it is given this realm's, for the names it destructures; a
 // name that is not a global here is refused, as any other unknown import is.
-const primordialNames = [...gamepadSource.matchAll(/const\s*\{([^}]*)\}\s*=\s*primordials;/g)]
-  .flatMap((match) => match[1].split(",")).map((name) => name.trim()).filter(Boolean);
-for (const name of primordialNames) {
-  if (!/^[A-Za-z_$][\w$]*$/.test(name) || globalThis[name] === undefined) {
-    throw new Error(`04_gamepad.js takes the primordial ${name}, which this test has no global for; teach it how`);
-  }
-}
+const realSources = new Map();
+for (const [file, path] of Object.values(realModules)) realSources.set(file, await fetchSource(path));
+const primordialNames = [...new Set([gamepadSource, ...realSources.values()]
+  .flatMap((source) => [...source.matchAll(/const\s*\{([^}]*)\}\s*=\s*primordials;/g)])
+  .flatMap((match) => match[1].split(",")).map((name) => name.trim()).filter(Boolean))];
+// deno_core names an intrinsic's static function by both (`MathMax`, `NumberIsFinite`).
+const primordials = primordialNames.map((name) => {
+  const [, holder, first, rest] = /^(Array|ArrayBuffer|JSON|Math|Number|Object|Reflect|String)([A-Z])(\w*)$/.exec(name) ?? [];
+  const member = holder && [first.toLowerCase() + rest, first + rest].find((key) => typeof globalThis[holder][key] === "function");
+  if (/^[A-Za-z_$][\w$]*$/.test(name) && globalThis[name] !== undefined) return `${name}: globalThis.${name}`;
+  if (member) return `${name}: globalThis.${holder}.${member}`;
+  throw new Error(`04_gamepad.js or a module of its takes the primordial ${name}, which this test has no global for; teach it how`);
+});
 standIns["ext:core/mod.js"] = ["core.js",
-  `export const primordials = { ${primordialNames.map((name) => `${name}: globalThis.${name}`).join(", ")} };\n`];
+  `export const primordials = { ${primordials.join(", ")} };\n`];
 for (const [specifier, [file, path]] of Object.entries(realModules)) {
-  const source = await fetchSource(path);
+  const source = realSources.get(file).split("ext:core/mod.js").join("./core.js");
   if (/from\s+["']ext:/.test(source)) {
     throw new Error(`${path} now imports an engine module, so it can no longer be used as fetched; teach this test how`);
   }
