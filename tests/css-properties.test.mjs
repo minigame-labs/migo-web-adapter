@@ -68,7 +68,8 @@ assert.equal(document.createElement("span").style.opacity, "");
 
 // getComputedStyle still reads what was set.
 div.style.cssText = "transform: scale(2)";
-assert.equal(getComputedStyle(div).transform, "scale(2)");
+document.body.appendChild(div);
+assert.equal(getComputedStyle(div).transform, "matrix(2, 0, 0, 2, 0, 0)");
 
 // Web Animations: nothing runs, on an element, its subtree or the document.
 assert.deepEqual(div.getAnimations(), []);

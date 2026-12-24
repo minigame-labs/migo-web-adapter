@@ -7,7 +7,7 @@
 // reason (a transform), or is <body>, or, for an element that is not positioned itself, a table or a cell of one. The
 // place is in the parent's padding box -- but in <body> it is in <html>'s box, or, when <body> is positioned, from
 // <body>'s own corner, as Chromium 155 has them.
-import { borderBoxesAround, borderBoxesOf, containsFixed, givenBox, isCanvas } from "./layout.js";
+import { borderBoxesAround, borderBoxesOf, containsFixed, givenBox, isCanvas, lengthIn } from "./layout.js";
 import { theScreen } from "./screen.js";
 import { retarget } from "./shadow-tree.js";
 import { cascadedValue } from "./style-sheets.js";
@@ -42,6 +42,42 @@ function offsetsOf(element) {
     }
   }
   return { parent: null, left: own.x, top: own.y };
+}
+
+/// The distances of a positioned element's margin edges from its containing block's, in px a side, as the layout has them
+/// (what a computed style answers for `top`, `right`, `bottom` and `left`); null for one that is not positioned, or has no box.
+export function insetsOf(element) {
+  const position = positionOf(element);
+  if (position === "static" || position === "sticky" || !element.isConnected) return null;
+  const innerWidth = +globalThis.innerWidth || 0;
+  const innerHeight = +globalThis.innerHeight || 0;
+  const boxes = isCanvas(element) ? borderBoxesOf(element, innerWidth, innerHeight) : borderBoxesAround(element, innerWidth, innerHeight);
+  const own = boxes[boxes.length - 1];
+  if (!own || own.element !== element) return null;
+  const inside = ({ x, y, contentWidth, contentHeight, border }, padding) => ({
+    left: x + border.left + padding.left, top: y + border.top + padding.top,
+    right: x + contentWidth - border.right - padding.right, bottom: y + contentHeight - border.bottom - padding.bottom,
+  });
+  if (position === "relative") {
+    const parent = boxes[boxes.length - 2];
+    const block = parent ? inside(parent, parent.padding) : { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+    const inset = (side, basis) => lengthIn(element, String(cascadedValue(element, side) || "auto"), basis);
+    const along = (a, b, basis) => {
+      const [before, after] = [inset(a, basis), inset(b, basis)];
+      return before !== null ? [before, after ?? -before] : [after !== null ? -after : 0, after ?? 0];
+    };
+    const [left, right] = along("left", "right", block.right - block.left);
+    const [top, bottom] = along("top", "bottom", block.bottom - block.top);
+    return { top, right, bottom, left };
+  }
+  const holds = ({ element: at }) => containsFixed(at) || (position === "absolute" && positionOf(at) !== "static");
+  const holder = boxes.slice(0, -1).findLast(holds);
+  const block = holder ? inside(holder, { left: 0, top: 0, right: 0, bottom: 0 }) : { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+  const { margin } = own;
+  return {
+    top: own.y - margin.top - block.top, right: block.right - (own.x + own.contentWidth + margin.right),
+    bottom: block.bottom - (own.y + own.contentHeight + margin.bottom), left: own.x - margin.left - block.left,
+  };
 }
 
 const rounded = (value) => Math.round(value) || 0; // not -0

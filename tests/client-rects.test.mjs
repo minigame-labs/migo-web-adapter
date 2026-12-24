@@ -43,6 +43,8 @@ assert.ok(visible(div));
 // display: none -- its own, an ancestor's -- and `hidden` take the box away; showing it again gives it back.
 div.style.display = "none";
 assert.equal(div.getClientRects().length, 0);
+assert.equal(visible(div), false, "and it has no width or height");
+assert.deepEqual([div.offsetWidth, div.offsetHeight, div.clientWidth, div.getBoundingClientRect().width], [0, 0, 0, 0]);
 div.style.display = "";
 assert.equal(div.getClientRects().length, 1);
 const outer = document.createElement("section");
@@ -55,6 +57,8 @@ assert.equal(inner.getClientRects().length, 0, "an element under a display: none
 outer.style.display = "block";
 assert.equal(inner.getClientRects().length, 1);
 outer.setAttribute("hidden", "");
+assert.equal(inner.getClientRects().length, 1, "a display its author gives it is over the user agent's");
+outer.style.display = "";
 assert.equal(inner.getClientRects().length, 0, "hidden is display: none in the user agent's style sheet");
 outer.removeAttribute("hidden");
 assert.equal(inner.getClientRects().length, 1);

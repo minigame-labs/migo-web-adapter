@@ -133,10 +133,10 @@ assert.equal(child.getBoundingClientRect().width, 12);
 // Any other element is what it was: the window's size.
 assert.equal(make("div", { fontSize: "20px" }, "Hello").offsetWidth, 390, "a block in the flow is as wide as its container");
 assert.equal(make("span", { position: "absolute", whiteSpace: "pre" }, "Hello").offsetWidth, 390);
-assert.equal(make("span", { display: "none" }, "Hello").offsetWidth, 390);
 const holder = make("span", { position: "absolute" }, "Hello");
 holder.appendChild(document.createElement("b"));
 assert.equal(holder.offsetWidth, 390, "an element child: the box is not only text");
+assert.equal(make("span", { display: "none" }, "Hello").offsetWidth, 0, "one that is not displayed has no box");
 const detached = document.createElement("span");
 detached.style.position = "absolute";
 detached.textContent = "Hello";
