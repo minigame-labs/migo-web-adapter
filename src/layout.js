@@ -1203,6 +1203,80 @@ function layOutCanvas(canvas, innerWidth, innerHeight) {
   if (!chain || chain.length === 0) return { left: 0, top: 0, width: 0, height: 0, upright: true };
   return layOut(chain, view);
 }
+
+// ---- an element with the size its style gives it ----------------------------------------------------------------------
+
+const UNSIZED = /^(?:|auto|none|normal|initial|unset|revert|inherit|(?:min|max|fit)-content|fit-content\(.*)$/;
+const isGiven = (s, key) => !UNSIZED.test(s.raw(key).toLowerCase());
+const isInset = (s, a, b) => !s.inFlow && isGiven(s, a) && isGiven(s, b);
+
+// Whether each axis of the last of `chain` is what CSS gives it, whatever the element holds: a width or height of its
+// own; a box between two insets; a block's width, which fills its container, where that is given or `max-width` ends it.
+// The window's width, which <html> and <body> fill, is not one a page gave.
+function givenAxes(chain) {
+  let width = false;
+  let height = true; // the window's
+  let filled = false;
+  for (let i = 0; i < chain.length; i++) {
+    const s = chain[i];
+    const parent = chain[i - 1];
+    const page = s.tag === "HTML" || s.tag === "BODY";
+    const fills = s.inFlow && s.float === "none" && s.outer === "block" && s.inner !== "flow-root" && (!parent || parent.inner === "flow" || parent.inner === "flow-root");
+    width = isGiven(s, "width") || isInset(s, "left", "right") || (fills && ((width && !filled) || isGiven(s, "maxWidth")));
+    filled = page && !isGiven(s, "width");
+    const own = s.raw("height").toLowerCase();
+    height = (isGiven(s, "height") && (!own.includes("%") || height || !s.inFlow)) || isInset(s, "top", "bottom");
+  }
+  return { width, height };
+}
+
+const givenBoxes = new WeakMap(); // element -> { stamp, box }
+let filler = null;
+
+/// The box of an element whose size its style gives, as `{ left, top, width, height, clientWidth, clientHeight }` in px of
+/// the window, a width or height CSS leaves to what the element holds being null; or null when it leaves both, or the
+/// element has no box of its own. The adapter does not lay out what is in an element, but `<div style="width: 920px;
+/// height: 680px">` has that size whatever is in it, and an engine that makes its canvas for a container asks it for
+/// clientWidth and clientHeight: told the window's, OpenFL fitted a 920 x 680 game into the window's 720 x 1280, bars and
+/// all, and showed that in the page's 920 x 680.
+export function givenBox(element) {
+  if (!element.isConnected || isCanvas(element) || element.tagName === "BODY" || element.tagName === "HTML") return null;
+  const innerWidth = +globalThis.innerWidth || 0;
+  const innerHeight = +globalThis.innerHeight || 0;
+  const stamp = stampOf(element, innerWidth, innerHeight);
+  const kept = stamp !== null ? givenBoxes.get(element) : undefined;
+  if (kept !== undefined && sameStamp(kept.stamp, stamp)) return kept.box;
+  const box = withCascadePass(() => layOutGiven(element, innerWidth, innerHeight));
+  if (stamp !== null) givenBoxes.set(element, { stamp, box });
+  else givenBoxes.delete(element);
+  return box;
+}
+
+function layOutGiven(element, innerWidth, innerHeight) {
+  const root = globalThis.document.documentElement;
+  const view = { width: innerWidth, height: innerHeight, rootFontSize: parseFloat(computedFont(root).fontSize) || 16 };
+  const chain = chainOf(element, view);
+  if (!chain || chain.length === 0) return null;
+  const own = chain[chain.length - 1];
+  if (own.element !== element || own.contents || (own.outer === "inline" && own.inner === "flow")) return null;
+  const given = givenAxes(chain);
+  if (!given.width && !given.height) return null;
+  // The chain's last box is laid out as a canvas's is, from its content; an ancestor's as any element's. So the element
+  // holds one that takes no room.
+  if (filler === null) filler = { tagName: "SPAN", nodeType: 1, style: { position: "absolute", width: "0px", height: "0px" }, width: 0, height: 0 };
+  const inside = { ...styleOf(filler, own, view), replaced: true };
+  const boxes = layOut([...chain, inside], view).borderBoxes;
+  const box = boxes.find((entry) => entry.element === element);
+  if (!box) return null;
+  const { border } = own;
+  const inner = (size, edges) => Math.max(0, size - edges);
+  return {
+    left: box.left, top: box.top,
+    width: given.width ? box.width : null, clientWidth: given.width ? inner(box.width, border.left + border.right) : null,
+    height: given.height ? box.height : null, clientHeight: given.height ? inner(box.height, border.top + border.bottom) : null,
+  };
+}
+
 // ---- an element whose box is its text ---------------------------------------------------------------------------------
 
 const BLOCK_CONTAINERS = new Set(["inline", "inline-block", "block"]);
