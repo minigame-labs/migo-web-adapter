@@ -77,6 +77,13 @@ export default class EventTarget {
   // canvas) replaces this with the way it runs them.
   _runListeners(event, state, capturing, self) {
     const list = this._listeners && this._listeners[event.type];
+    // A node that hears `mousewheel`, the name the wheel had before the standard, and not `wheel` is told under it, as
+    // Chromium tells it.
+    if (event.type === "wheel" && event.isTrusted && !(list && list.length > 0) && typeof self.onwheel !== "function") {
+      event.type = "mousewheel";
+      try { this._runListeners(event, state, capturing, self); } finally { event.type = "wheel"; }
+      return;
+    }
     if (list && list.length > 0) this._callListeners(list, event, state, capturing, self);
     // The `on<type>` property of the window and of a document is the last of the listeners of the pass that is not capturing.
     if (!capturing && !state.stopImmediate && typeof this._runHandler === "function") this._runHandler(event, self);
