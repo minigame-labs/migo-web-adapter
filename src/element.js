@@ -6,7 +6,7 @@
 import Audio from "./audio.js";
 import { domRect, domRectList } from "./dom-rect.js";
 import { renderedText, setInnerText } from "./inner-text.js";
-import { givenBox, textBoxSize } from "./layout.js";
+import { givenBox, textBoxSize, usedEdges } from "./layout.js";
 import { CSSStyleDeclaration, removeStyleAttribute, setStyleAttribute, styleAttribute } from "./css-style.js";
 import { pointerCaptureMethods } from "./pointer.js";
 import { ClassList } from "./class-list.js";
@@ -819,8 +819,6 @@ export class Element extends Node {
     this.classList = new ClassList(this);
     this.className = "";
     this.id = "";
-    this.clientLeft = 0;
-    this.clientTop = 0;
     this.scrollLeft = 0;
     this.scrollTop = 0;
   }
@@ -964,6 +962,9 @@ export default class HTMLElement extends Element {
 
   // The size its style gives it, or its text's when it is as big as its text, which is what a page measures a web font by
   // (layout.js's givenBox and textBoxSize); a size neither gives is the window's.
+  // The border's widths, of a box that is not a line's.
+  get clientLeft() { const { box, border, display } = usedEdges(this); return box && display !== "inline" ? Math.round(border.left) : 0; }
+  get clientTop() { const { box, border, display } = usedEdges(this); return box && display !== "inline" ? Math.round(border.top) : 0; }
   get clientWidth() { return Math.round(boxOf(this).clientWidth); }
   get clientHeight() { return Math.round(boxOf(this).clientHeight); }
   get offsetWidth() { return Math.round(boxOf(this).width); }

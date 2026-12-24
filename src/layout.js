@@ -224,9 +224,10 @@ function tokensOf(value, separator = /\s/) {
   return out;
 }
 
-/// A side's border width, in px: its `border-<side>-width`, else what `border-<side>`, `border-width` or `border` give it
-/// -- 0 when its style is none, as no style is.
-function borderOf(element, side, view, fontSize) {
+/// A side's border, its `width` in px and its `style`: its `border-<side>-width`, else what `border-<side>`,
+/// `border-width` or `border` give it -- 0 when its style is none, as no style is.
+const borderOf = (element, side, view, fontSize) => borderSideOf(element, side, view, fontSize).width;
+function borderSideOf(element, side, view, fontSize) {
   const Side = side[0].toUpperCase() + side.slice(1);
   const sideIndex = { top: 0, right: 1, bottom: 2, left: 3 }[side];
   const pick = (list) => list[[0, 1, 2, 3].map((i) => (list.length === 1 ? 0 : list.length === 2 ? i % 2 : list.length === 3 ? (i === 3 ? 1 : i) : i))[sideIndex]];
@@ -252,12 +253,12 @@ function borderOf(element, side, view, fontSize) {
   if (ownWidth !== "") width = ownWidth;
   const ownStyle = keywordOf(element, `border${Side}Style`);
   if (ownStyle !== "") style = ownStyle;
-  if (style === null || style === "none" || style === "hidden") return 0;
-  if (width === null) return BORDER_WIDTHS.medium;
-  if (typeof width === "number") return Math.max(0, width);
+  if (style === null || style === "none" || style === "hidden") return { width: 0, style: style ?? "none" };
+  if (width === null) return { width: BORDER_WIDTHS.medium, style };
+  if (typeof width === "number") return { width: Math.max(0, width), style };
   const lower = String(width).toLowerCase();
-  if (lower in BORDER_WIDTHS) return BORDER_WIDTHS[lower];
-  return Math.max(0, lengthOf(width, null, view, fontSize) ?? 0);
+  if (lower in BORDER_WIDTHS) return { width: BORDER_WIDTHS[lower], style };
+  return { width: Math.max(0, lengthOf(width, null, view, fontSize) ?? 0), style };
 }
 
 // `justify-content: safe center` and the rest: the alignment, without its overflow keyword.
@@ -934,6 +935,20 @@ function layOut(chain, view) {
     Y[i] = y;
   }
 
+  // An element's margins as they were used: an `auto` one is what the flow left it beside its box, and 0 above and below.
+  const usedMargins = (i) => {
+    const { left, right, top, bottom } = results[i].margins;
+    let before = 0;
+    let after = 0;
+    if ((left === null || right === null) && i > 0) {
+      const outer = chain[i - 1];
+      const padding = paddingOf(outer, results[i - 1].cb ? results[i - 1].cb.width : view.width);
+      before = Math.max(0, X[i] - (X[i - 1] + outer.border.left + padding.left) - (left ?? 0));
+      after = Math.max(0, X[i - 1] + results[i - 1].w - outer.border.right - padding.right - (X[i] + results[i].w) - (right ?? 0));
+    }
+    return { top: top ?? 0, right: right ?? after, bottom: bottom ?? 0, left: left ?? before };
+  };
+
   // The canvas's content box, then the transforms, its own first and then each ancestor's, about each one's origin. Its
   // corners are carried through them, so a box a rotation or a skew turns ends as the four points a browser draws it
   // at, and its box is what holds them (getBoundingClientRect's).
@@ -961,7 +976,8 @@ function layOut(chain, view) {
   }
   return {
     ...placed(corners, ownWidth, ownHeight),
-    borderBoxes: borders.map((own, i) => ({ element: chain[i].element, ...placed(own, results[i].w, results[i].h) })),
+    borderBoxes: borders.map((own, i) => ({ element: chain[i].element, ...placed(own, results[i].w, results[i].h),
+      padding: paddingOf(chain[i], results[i].cb ? results[i].cb.width : view.width), border: chain[i].border, margin: usedMargins(i) })),
   };
 }
 
@@ -1142,8 +1158,8 @@ export function placementOf(canvas, innerWidth, innerHeight) {
   };
 }
 
-/// The border boxes of the elements `canvas` is in, from the root down, and its own last: `element` and, as
-/// `placementOf` gives them, where it is drawn. An element that makes no box (`display: contents`) is left out.
+/// The border boxes of the elements `canvas` is in, from the root down, and its own last: `element`; as `placementOf`
+/// gives them, where it is drawn; and its `padding`, `border` and `margin` as they were used, in px a side. An element that makes no box (`display: contents`) is left out.
 export function borderBoxesOf(canvas, innerWidth, innerHeight) {
   return laidOut(canvas, innerWidth, innerHeight).borderBoxes || [];
 }
@@ -1231,6 +1247,7 @@ function givenAxes(chain) {
 }
 
 const givenBoxes = new WeakMap(); // element -> { stamp, box }
+const usedBoxes = new WeakMap(); // element -> { stamp, box }
 let filler = null;
 
 /// The box of an element whose size its style gives, as `{ left, top, width, height, clientWidth, clientHeight }` in px of
@@ -1261,12 +1278,7 @@ function layOutGiven(element, innerWidth, innerHeight) {
   if (own.element !== element || own.contents || (own.outer === "inline" && own.inner === "flow")) return null;
   const given = givenAxes(chain);
   if (!given.width && !given.height) return null;
-  // The chain's last box is laid out as a canvas's is, from its content; an ancestor's as any element's. So the element
-  // holds one that takes no room.
-  if (filler === null) filler = { tagName: "SPAN", nodeType: 1, style: { position: "absolute", width: "0px", height: "0px" }, width: 0, height: 0 };
-  const inside = { ...styleOf(filler, own, view), replaced: true };
-  const boxes = layOut([...chain, inside], view).borderBoxes;
-  const box = boxes.find((entry) => entry.element === element);
+  const box = borderBoxIn(chain, view);
   if (!box) return null;
   const { border } = own;
   const inner = (size, edges) => Math.max(0, size - edges);
@@ -1275,6 +1287,72 @@ function layOutGiven(element, innerWidth, innerHeight) {
     width: given.width ? box.width : null, clientWidth: given.width ? inner(box.width, border.left + border.right) : null,
     height: given.height ? box.height : null, clientHeight: given.height ? inner(box.height, border.top + border.bottom) : null,
   };
+}
+
+// The border box of the last of `chain`, an element that is not a canvas. The chain's last box is laid out as a canvas's
+// is, from its content; an ancestor's as any element's. So the element holds one that takes no room.
+function borderBoxIn(chain, view) {
+  const own = chain[chain.length - 1];
+  if (filler === null) filler = { tagName: "SPAN", nodeType: 1, style: { position: "absolute", width: "0px", height: "0px" }, width: 0, height: 0 };
+  const inside = { ...styleOf(filler, own, view), replaced: true };
+  return layOut([...chain, inside], view).borderBoxes.find((entry) => entry.element === own.element) || null;
+}
+
+const SIDES = ["Top", "Right", "Bottom", "Left"];
+const NO_EDGES = Object.freeze({ top: 0, right: 0, bottom: 0, left: 0 });
+
+const NO_BORDER = Object.freeze({ top: "none", right: "none", bottom: "none", left: "none" });
+
+/// The `padding`, `border` and `margin` of an element as the layout uses them, in px a side, its `borderStyle` a side, its
+/// `display` as it computes, its `boxSizing`, whether it is a flex or grid `item`, and whether it has a `box`: what getComputedStyle answers of them (CSSOM 9,
+/// resolved values). An element with no box has them as far as its style alone gives a length -- null for a percentage,
+/// or a margin of `auto`.
+export function usedEdges(element) {
+  if (!element || typeof element !== "object" || (element.nodeType !== undefined && element.nodeType !== 1)) {
+    return { box: false, padding: NO_EDGES, border: NO_EDGES, margin: NO_EDGES, borderStyle: NO_BORDER, display: "block", boxSizing: "content-box" };
+  }
+  const innerWidth = +globalThis.innerWidth || 0;
+  const innerHeight = +globalThis.innerHeight || 0;
+  const stamp = stampOf(element, innerWidth, innerHeight);
+  const kept = stamp !== null ? usedBoxes.get(element) : undefined;
+  if (kept !== undefined && sameStamp(kept.stamp, stamp)) return kept.box;
+  const box = withCascadePass(() => layOutEdges(element, innerWidth, innerHeight));
+  if (stamp !== null) usedBoxes.set(element, { stamp, box });
+  else usedBoxes.delete(element);
+  return box;
+}
+
+function layOutEdges(element, innerWidth, innerHeight) {
+  const root = globalThis.document && globalThis.document.documentElement;
+  const view = { width: innerWidth, height: innerHeight, rootFontSize: (root && parseFloat(computedFont(root).fontSize)) || 16 };
+  const connected = element.isConnected === true;
+  const chain = connected ? chainOf(element, view) : null;
+  const own = chain && chain[chain.length - 1];
+  const s = own && own.element === element ? own : styleOf(element, null, view);
+  const parent = own === s ? chain[chain.length - 2] : null;
+  const shared = {
+    display: displayOf(element, s, parent), item: isItemOf(parent) && s.inFlow, boxSizing: s.boxSizing,
+    borderStyle: Object.fromEntries(["top", "right", "bottom", "left"].map((side) => [side, borderSideOf(element, side, view, s.fontSize).style])),
+  };
+  if (own === s && !s.contents) {
+    const box = isCanvas(element) ? laidOut(element, innerWidth, innerHeight).borderBoxes?.at(-1) : borderBoxIn(chain, view);
+    if (box && box.element === element) return { box: true, padding: box.padding, border: box.border, margin: box.margin, ...shared };
+  }
+  const lengths = (name) => Object.fromEntries(SIDES.map((side) => {
+    const written = s.raw(name + side);
+    return [side.toLowerCase(), written === "" ? 0 : s.length(name + side, null)];
+  }));
+  return { box: false, padding: lengths("padding"), border: s.border, margin: lengths("margin"), ...shared };
+}
+
+// The computed `display`: an inline-level one is its block-level equivalent for the root, a float, an absolutely
+// positioned box and a flex or grid item (CSS Display 3, 2.7).
+const BLOCKIFIED = { "inline": "block", "inline-block": "block", "inline-flex": "flex", "inline-grid": "grid", "inline-table": "table" };
+const isItemOf = (parent) => Boolean(parent) && (parent.inner === "flex" || parent.inner === "grid");
+function displayOf(element, s, parent) {
+  const display = keywordOf(element, "display") || "inline";
+  const blockified = !s.inFlow || s.float !== "none" || isItemOf(parent) || element === globalThis.document?.documentElement;
+  return blockified ? BLOCKIFIED[display] ?? display : display;
 }
 
 // ---- an element whose box is its text ---------------------------------------------------------------------------------
