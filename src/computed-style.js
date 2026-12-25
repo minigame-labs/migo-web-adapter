@@ -92,7 +92,7 @@ const eachOf = (key) => (text) => items(text).map((item) => EACH[key](words(item
 const POSITION = /^(?:left|right|top|bottom|center|[+-]?(?:\d+\.?\d*|\.\d+)(?:[a-z]+|%)?|calc\(.*\))$/i;
 // A background's layers, each as the words before its `/`, and those after.
 const layers = (text) => items(text).map((layer) => splitTopLevel(layer, "/").map(words));
-const IMAGE = /^(?:url|(?:repeating-)?(?:linear|radial|conic)-gradient|image-set|-webkit-gradient)\(/i;
+const IMAGE = /^(?:url|(?:-webkit-)?(?:repeating-)?(?:linear|radial|conic)-gradient|(?:-webkit-)?image-set|-webkit-gradient)\(/i;
 const REPEAT = /^(?:repeat|no-repeat|repeat-x|repeat-y|space|round)$/i;
 const FLEX = (text) => {
   const parts = words(text);
@@ -135,6 +135,14 @@ part("backgroundImage", "background", (text) => layers(text).map((layer) => laye
 part("backgroundPosition", "background", (text) => layers(text).map(([before]) => before.filter((word) => POSITION.test(word)).join(" ") || "0% 0%").join(", "));
 part("backgroundSize", "background", (text) => layers(text).map(([, after = []]) => after.filter((word) => POSITION.test(word) || /^(?:auto|cover|contain)$/i.test(word)).join(" ") || "auto").join(", "));
 part("backgroundRepeat", "background", (text) => layers(text).map((layer) => layer.flat().filter((word) => REPEAT.test(word)).join(" ") || "repeat").join(", "));
+const BOX = /^(?:border|padding|content)-box$/i;
+// One box is both the origin and the clip; of two, the first is the origin.
+part("backgroundOrigin", "background", (text) => layers(text).map((layer) => layer.flat().find((word) => BOX.test(word)) ?? "padding-box").join(", "));
+part("backgroundClip", "background", (text) => layers(text).map((layer) => {
+  const said = layer.flat().filter((word) => BOX.test(word) || /^text$/i.test(word));
+  return said.find((word) => /^text$/i.test(word)) ?? said[1] ?? said[0] ?? "border-box";
+}).join(", "));
+part("backgroundAttachment", "background", (text) => layers(text).map((layer) => layer.flat().find((word) => /^(?:scroll|fixed|local)$/i.test(word)) ?? "scroll").join(", "));
 for (const key of Object.keys(EACH)) part(key, key.startsWith("animation") ? "animation" : "transition", eachOf(key));
 
 // ---- a shorthand, of its longhands ----------------------------------------------------------------------------------------
@@ -186,9 +194,9 @@ const COMPOSED = {
     ["animationName", "none"]], "none")(timed(get, "animation")).replaceAll("0.0s", "0s"),
   background: (get) => {
     const images = items(get("backgroundImage"));
-    const [positions, sizes, repeats] = ["backgroundPosition", "backgroundSize", "backgroundRepeat"].map((key) => items(get(key)));
+    const [positions, sizes, repeats, attachments, origins, clips] = ["Position", "Size", "Repeat", "Attachment", "Origin", "Clip"].map((name) => items(get(`background${name}`)));
     const at = (list, i) => list[i % list.length];
-    return images.map((image, i) => `${i === images.length - 1 ? `${get("backgroundColor")} ` : ""}${image} ${at(repeats, i)} ${get("backgroundAttachment")} ${at(positions, i)} / ${at(sizes, i)} ${get("backgroundOrigin")} ${get("backgroundClip")}`).join(", ");
+    return images.map((image, i) => `${i === images.length - 1 ? `${get("backgroundColor")} ` : ""}${image} ${at(repeats, i)} ${at(attachments, i)} ${at(positions, i)} / ${at(sizes, i)} ${at(origins, i)} ${at(clips, i)}`).join(", ");
   },
   wordWrap: (get) => get("overflowWrap"),
 };
@@ -232,9 +240,20 @@ const absolute = (address) => {
 };
 
 const PLACES = { left: "0%", top: "0%", center: "50%", right: "100%", bottom: "100%" };
+// `right 10px bottom 20%`: from the left and the top.
+function fromSides(parts) {
+  const at = [["left", "right"], ["top", "bottom"]].map((sides) => {
+    const i = parts.findIndex((word) => sides.includes(word));
+    const by = i < 0 || parts[i + 1] === undefined || parts[i + 1] in PLACES ? null : parts[i + 1];
+    if (by === null) return i < 0 ? "50%" : PLACES[parts[i]];
+    if (parts[i] === sides[0]) return by;
+    return by.endsWith("%") && !MATH.test(by) ? `${numberText(100 - parseFloat(by))}%` : `calc(100% - ${by})`;
+  });
+  return at.join(" ");
+}
 function placeOf(text) {
   let parts = words(text).map((word) => word.toLowerCase());
-  if (parts.length > 2) return parts.join(" ");
+  if (parts.length > 2) return fromSides(parts);
   if (parts.length === 1) parts = /^(?:top|bottom)$/.test(parts[0]) ? ["center", parts[0]] : [parts[0], "center"];
   if (/^(?:top|bottom)$/.test(parts[0]) || /^(?:left|right)$/.test(parts[1])) parts.reverse();
   return parts.map((word) => PLACES[word] ?? word).join(" ");

@@ -52,6 +52,12 @@ export function rgbText(red, green, blue, alpha, exact = null) {
   return `rgba(${rgb}, ${value})`;
 }
 
+/// `text` with the addresses in it resolved against `base`, as those a style sheet's file writes are against the file's own.
+export const resolvedAddresses = (text, base) => (!/url\(/i.test(text) ? text
+  : text.replace(/url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*?))\s*\)/gi, (whole, ...inner) => {
+    try { return `url("${new URL(inner.slice(0, 3).find((address) => address !== undefined), base).href}")`; } catch (_) { return whole; }
+  }));
+
 function canonicalTokens(key, text) {
   const out = [];
   // The functions around the place read, each its name and how many commas have gone by.

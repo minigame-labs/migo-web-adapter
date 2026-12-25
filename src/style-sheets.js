@@ -38,6 +38,8 @@ import { attributeValue } from "./own-attributes.js";
 import { openPopovers } from "./popover-state.js";
 import { isVolatile, keyOfChain, keysOf, matchesPart, matchesSelectorChain, matchesSlotted } from "./query.js";
 import { CSSStyleDeclaration, keyOf, nameOf, parseDeclarations } from "./css-style.js";
+import { LONGHANDS_OF, SHORTHANDS_OF } from "./css-shorthands.js";
+import { resolvedAddresses } from "./css-value.js";
 import {
   CSSFontFaceRule, CSSImportRule, CSSKeyframesRule, CSSLayerBlockRule, CSSLayerStatementRule, CSSMediaRule, CSSNestedDeclarations, CSSPropertyRule,
   CSSStyleRule, CSSSupportsRule, StyleSheetList, adoptedSheets, onStyleSheetEdit,
@@ -118,10 +120,13 @@ function physicalOf(name, value) {
   return first === undefined ? [] : [[written(sides[0]), first], [written(sides[1]), second]];
 }
 
-/// A block's declarations as the cascade keeps them, [{ key, value, important }], shorthands the layout reads expanded.
-export function declarationsOf(text) {
+/// A block's declarations as the cascade keeps them, [{ key, value, important }], shorthands the layout reads expanded, each
+/// before its longhands, and addresses resolved against `base`, where the block is a file's.
+export function declarationsOf(text, base = null) {
   const out = [];
-  for (const [name, value, priority] of parseDeclarations(text)) {
+  for (const [name, written, priority] of parseDeclarations(text)) {
+    // A custom property's is resolved where it is used, not here.
+    const value = base === null || name.startsWith("--") ? written : resolvedAddresses(written, base);
     const important = priority === "important";
     const lower = name.toLowerCase();
     const push = (cssName, v) => out.push({ key: keyOf(cssName), value: v, important });
@@ -131,17 +136,17 @@ export function declarationsOf(text) {
       const [top, right = top, bottom = top, left = right] = splitTopLevel(value, " ");
       if (top === undefined) continue;
       const side = (s) => (lower === "inset" ? s : `${lower}-${s}`);
+      push(lower, value);
       push(side("top"), top);
       push(side("right"), right);
       push(side("bottom"), bottom);
       push(side("left"), left);
-      push(lower, value);
     } else if (LOGICAL.test(lower)) {
       for (const [physical, v] of physicalOf(lower, value)) push(physical, v);
       push(lower, value);
     } else if (lower === "background") {
-      push("background-color", backgroundColourIn(value));
       push(lower, value);
+      push("background-color", backgroundColourIn(value));
     } else {
       push(lower, value);
     }
@@ -292,14 +297,17 @@ class WeighedRule {
   /// Whether it may say something of animations or transitions.
   get animates() { return /animation|transition/i.test(this.#rule._text); }
 
-  constructor(rule, selectors, media, layer) {
+  #base;
+
+  constructor(rule, selectors, media, layer, base) {
     this.#rule = rule;
+    this.#base = base;
     this.selectors = selectors;
     this.media = media;
     this.layer = layer;
   }
 
-  get declarations() { return (this.#declarations ??= declarationsOf(this.#rule.style.cssText)); }
+  get declarations() { return (this.#declarations ??= declarationsOf(this.#rule.style.cssText, this.#base)); }
 }
 
 /// What a sheet holds for the cascade, in order, the sheets it imports and its groups gone into: its style `rules`,
@@ -313,23 +321,23 @@ function contentsOf(sheet) {
   const { rules, layers, properties, faces, keyframes } = contents;
   // A layer without a name is one of its own.
   const within = (layer, name) => [...(layer ?? []), ...(name === "" ? [` ${nameless++}`] : name.split("."))];
-  const walk = (list, media, layer) => {
+  const walk = (list, media, layer, base) => {
     for (const rule of list) {
       if (rule instanceof CSSStyleRule || rule instanceof CSSNestedDeclarations) {
         for (const [, name] of (rule.selectorText ?? "").matchAll(/\[\s*([^\s\]=~|^$*]+)/g)) contents.attributes.add(name.toLowerCase());
         const selectors = rule._selectors;
-        if (selectors.length > 0) rules.push(new WeighedRule(rule, selectors, media, layer));
-        if (rule._rules) walk(rule._rules, media, layer);
+        if (selectors.length > 0) rules.push(new WeighedRule(rule, selectors, media, layer, base));
+        if (rule._rules) walk(rule._rules, media, layer, base);
       } else if (rule instanceof CSSMediaRule) {
-        walk(rule._rules, [...media, rule.conditionText], layer);
+        walk(rule._rules, [...media, rule.conditionText], layer, base);
       } else if (rule instanceof CSSSupportsRule) {
-        if (supportsCondition(rule.conditionText)) walk(rule._rules, media, layer);
+        if (supportsCondition(rule.conditionText)) walk(rule._rules, media, layer, base);
       } else if (rule instanceof CSSLayerStatementRule) {
         for (const name of rule.nameList) layers.push({ layer: within(layer, name), media });
       } else if (rule instanceof CSSLayerBlockRule) {
         const inner = within(layer, rule.name);
         layers.push({ layer: inner, media });
-        walk(rule._rules, media, inner);
+        walk(rule._rules, media, inner, base);
       } else if (rule instanceof CSSPropertyRule) {
         properties.push(rule);
       } else if (rule instanceof CSSFontFaceRule) {
@@ -340,11 +348,11 @@ function contentsOf(sheet) {
         const inner = rule.layerName === null ? layer : within(layer, rule.layerName);
         const conditions = [...media, rule.media.mediaText];
         if (rule.layerName !== null) layers.push({ layer: inner, media: conditions });
-        walk(rule.styleSheet._rules, conditions, inner);
+        walk(rule.styleSheet._rules, conditions, inner, rule.styleSheet.href);
       }
     }
   };
-  walk(sheet._rules, [], null);
+  walk(sheet._rules, [], null, sheet.href);
   rules.forEach(({ selectors }, at) => {
     for (const key of new Set(selectors.map(({ chain }) => keyOfChain(chain)))) {
       const under = contents.byKey.get(key);
@@ -615,8 +623,16 @@ function declaredAnew(element) {
   const from = new Map();   // property -> the match its !important value is of
   for (const match of matched) {
     for (const { key: property, value, important: isImportant } of match.declarations) {
-      if (!isImportant) normal.set(property, value);
-      else if (!from.has(property) || outranks(from.get(property), match) >= 0) { important.set(property, value); from.set(property, match); }
+      // A shorthand sets each of its longhands: what was said of one before is said no more.
+      const longhands = LONGHANDS_OF.get(property);
+      if (!isImportant) {
+        if (longhands !== undefined) for (const longhand of longhands) normal.delete(longhand);
+        normal.set(property, value);
+      } else if (!from.has(property) || outranks(from.get(property), match) >= 0) {
+        for (const longhand of longhands ?? []) if (from.has(longhand) && outranks(from.get(longhand), match) >= 0) { important.delete(longhand); from.delete(longhand); }
+        important.set(property, value);
+        from.set(property, match);
+      }
     }
   }
   // The same cascade is the same object: what follows from it stands (css-animations.js).
@@ -666,6 +682,9 @@ function specified(element, key) {
   const style = element && element.style;
   const { value: own, name } = style ? ownValue(style, key) : { value: undefined, name: null };
   const hasOwn = (typeof own === "string" && own !== "") || typeof own === "number";
+  // The shorthand its style gives in place of the longhand, whose reader looks for it there: no style sheet's is under it.
+  const shorthand = hasOwn || !style ? undefined : SHORTHANDS_OF.get(key)?.find((name) => { const v = styleValue(style, name); return typeof v === "string" && v !== ""; });
+  if (shorthand !== undefined && style.getPropertyPriority?.(nameOf(shorthand)) === "important") return "";
   // A transition's values are over everything, an animation's over all that is not `!important` (CSS Cascade 5, 6.1).
   const animated = animatedValues(element)?.get(key);
   if (animated !== undefined && animated.transition) return animated.text;
@@ -674,6 +693,7 @@ function specified(element, key) {
   if (declared.important.has(key)) return declared.important.get(key);
   if (animated !== undefined) return animated.text;
   if (hasOwn) return own;
+  if (shorthand !== undefined) return "";
   if (declared.normal.has(key)) return declared.normal.get(key);
   if (key === "display" && element && typeof element.getAttribute === "function" && hiddenByAgent(element)) return "none";
   return "";
