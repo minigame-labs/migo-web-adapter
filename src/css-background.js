@@ -412,7 +412,8 @@ export function paintImages(ctx, images, box, kx, ky, { border = NO_EDGES, paddi
     const boxes = { "border-box": NO_EDGES, "padding-box": border, "content-box": both(border, padding) };
     const area = layer.attachment.toLowerCase() === "fixed" && view ? view : inset(box, boxes[layer.origin.toLowerCase()] ?? border, kx, ky);
     const paint = canvas ?? inset(box, boxes[layer.clip.toLowerCase()] ?? NO_EDGES, kx, ky);
-    if (!(area.width > 0 && area.height > 0 && paint.width > 0 && paint.height > 0)) continue;
+    // An area of no height still places an image that has a size of its own: a root whose content is all positioned.
+    if (!(paint.width > 0 && paint.height > 0)) continue;
     const measureBy = (k) => (text, basis) => { const v = lengthIn(element, text, basis / k); return v === null ? 0 : v * k; };
     const natural = picture === null ? null : [(picture.image.naturalWidth || picture.image.width) * kx, (picture.image.naturalHeight || picture.image.height) * ky];
     if (natural !== null && !(natural[0] > 0 && natural[1] > 0)) continue;

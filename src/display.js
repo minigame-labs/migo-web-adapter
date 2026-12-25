@@ -314,12 +314,12 @@ const edgesBy = (edges, zoom) => (zoom === 1 ? edges : { left: edges.left / zoom
 function paintBoxImages(ctx, images, box, sx, sy, canvas = null) {
   const { zoom } = box;
   const [w, h] = [box.contentWidth, box.contentHeight];
-  if (!(w > 0 && h > 0)) return;
+  if (!canvas && !(w > 0 && h > 0)) return;
   const inside = { border: edgesBy(box.border, zoom), padding: edgesBy(box.padding, zoom), canvas, makeCanvas: makeTile };
   if (box.upright) {
     const [left, top] = [Math.round(box.left * sx), Math.round(box.top * sy)];
     const drawn = { left, top, width: Math.round((box.left + box.width) * sx) - left, height: Math.round((box.top + box.height) * sy) - top };
-    paintImages(ctx, images, drawn, (box.width * sx * zoom) / w, (box.height * sy * zoom) / h, inside);
+    paintImages(ctx, images, drawn, w > 0 ? (box.width * sx * zoom) / w : sx * zoom, h > 0 ? (box.height * sy * zoom) / h : sy * zoom, inside);
     return;
   }
   throughCorners(ctx, box, sx, sy);

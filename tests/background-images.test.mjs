@@ -143,6 +143,13 @@ test("an address in a style sheet's file is the file's, and its image is painted
   link.remove();
 });
 
+test("a root of no height still has the body's image over the window", () => {
+  sheet.textContent = "body { background: url(css/sky.png) 50% 50% } #holder { position: absolute; width: 400px; height: 800px }";
+  const [pattern, box] = fills(frame()).at(-1);
+  assert.deepEqual(Object.keys(pattern), ["pattern of https://game/css/sky.png", "stops"]);
+  assert.deepEqual([box[0], box[1] % 50 + 0], [-50, -25]);
+});
+
 test("many copies are one pattern", () => {
   const did = show("#holder { background: linear-gradient(red 1px, transparent 1px) 0 0 / 20px 10px }");
   const pattern = fills(did).at(-1);
