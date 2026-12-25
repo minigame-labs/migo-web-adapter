@@ -189,6 +189,11 @@ function maybeLoadScript(node) {
   const kind = scriptKind(node);
   if (kind === null) return;
   node._migoLoaded = true;
+  if (kind === "importmap") {
+    // HTML takes a map only from the element's text: one with a `src` has its error event and reads nothing.
+    setTimeout(() => fireScriptEvent(node, "error"), 0);
+    return;
+  }
   const ran = holdDocument();
   Promise.resolve().then(() => {
     const src = withinPackage(String(node.src));
@@ -321,6 +326,22 @@ function runInlineModule(code) {
   runModule(url, holdDocument());
 }
 
+// A page's import map: what the names its modules import are -- `import "three"`, as a page without a bundler has its
+// libraries -- by the runtime's loader, which resolves them (migo-engine's `Symbol.for("migo.addImportMap")`; undefined on
+// a runtime without it). The map's own addresses are the document's. What is no map is reported and changes nothing.
+const addImportMap = globalThis[Symbol.for("migo.addImportMap")];
+function registerImportMap(text) {
+  if (typeof addImportMap !== "function") {
+    console.warn("[migo-web-adapter] this runtime does not take an import map");
+    return;
+  }
+  try {
+    addImportMap(text, documentBaseURI());
+  } catch (e) {
+    reportException(e);
+  }
+}
+
 /// An inline script. A classic one runs now in the global scope with `document.currentScript` the element, as the parser
 /// runs one it has built: what `document.write` brings into the page (document-write.js), and what a page inserts. What it
 /// throws is reported. A script runs once: it is started from then on.
@@ -332,6 +353,10 @@ export function runInlineScript(node) {
   node._migoLoaded = true;
   if (kind === "module") {
     runInlineModule(code);
+    return;
+  }
+  if (kind === "importmap") {
+    registerImportMap(code);
     return;
   }
   enterPageScope();
@@ -347,8 +372,8 @@ export function runInlineScript(node) {
   }
 }
 
-// What a <script> is, as HTML's "prepare the script element" decides it: a classic script, a module, or a data block that
-// is never run (a shader, JSON, a template -- read by id with `.text`). The type is its `type` attribute; with none, its
+// What a <script> is, as HTML's "prepare the script element" decides it: a classic script, a module, an import map, or a
+// data block that is never run (a shader, JSON, a template -- read by id with `.text`). The type is its `type` attribute; with none, its
 // `language` one as "text/" + the value (the Khronos suite's `<script language="x-shader/x-vertex">` is text/x-shader/x-vertex,
 // not JavaScript); with neither, or an empty one, JavaScript. A JavaScript MIME type is matched by its essence -- parameters
 // (`;charset=utf-8`) and case do not count -- from the list the standard gives. The attribute is read, not the `type`
@@ -368,7 +393,8 @@ export function scriptKind(node) {
   if (type !== null) source = String(type).trim() === "" ? "text/javascript" : String(type).trim();
   else if (language !== null) source = String(language).trim() === "" ? "text/javascript" : "text/" + String(language).trim();
   else source = "text/javascript";
-  if (source.toLowerCase() === "module") return "module";
+  const word = source.toLowerCase();
+  if (word === "module" || word === "importmap") return word;
   const essence = source.split(";")[0].trim().toLowerCase();
   return JAVASCRIPT_ESSENCES.has(essence) && attribute("nomodule") === null ? "classic" : null;
 }
@@ -1397,7 +1423,7 @@ export class HTMLTemplateElement extends HTMLElement {
 // <script>: `text` is the text it holds (HTML 4.12.1: the IDL attribute is the element's child text content). A page keeps
 // shaders, templates and data in script elements whose type is none of JavaScript's -- `<script id="vs"
 // type="x-shader/x-vertex">` -- and reads them by id; mguinea's js13k games read `getElementById("vertex-shader-static").text`
-// and stopped on `undefined`. `supports(type)` is what a page asks before using a script type: the two this adapter runs.
+// and stopped on `undefined`. `supports(type)` is what a page asks before using a script type: the ones this adapter runs.
 export class HTMLScriptElement extends HTMLElement {
   // `src` and `type` are the element's own attributes, reflected: the empty string while there is none, not undefined, and
   // `src` as the address it names. SystemJS resolves an import map's entries against its script's `src`: against the
@@ -1426,7 +1452,9 @@ export class HTMLScriptElement extends HTMLElement {
 
   set text(value) { this.textContent = value; }
 
-  static supports(type) { return type === "classic" || type === "module"; }
+  static supports(type) {
+    return type === "classic" || type === "module" || (type === "importmap" && typeof addImportMap === "function");
+  }
 }
 
 // <link>: a style sheet one (`rel="stylesheet"`) is read from the package when it enters the document.
