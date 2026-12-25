@@ -258,7 +258,7 @@ export function loadResource(request) {
     const task = migo.request({
       url: absolute,
       method,
-      header: request.headers || {},
+      header: typedHeaders(request),
       data: toArrayBuffer(request.body),
       responseType: "arraybuffer",
       enableChunked: true,
@@ -277,6 +277,15 @@ export function loadResource(request) {
     if (task && typeof task.onChunkReceived === "function") task.onChunkReceived((piece) => chunk(bytesOf(piece.data)));
   });
   return { promise, abort: () => cancel() };
+}
+
+// The request's headers. A page's body of bytes has no Content-Type unless the page names one, where `migo.request` takes
+// a body without one for JSON: it is sent as what a server is to take an unnamed one for.
+function typedHeaders(request) {
+  const headers = request.headers || {};
+  if (request.body === undefined || request.body === null) return headers;
+  if (Object.keys(headers).some((name) => name.toLowerCase() === "content-type")) return headers;
+  return { ...headers, "Content-Type": "application/octet-stream" };
 }
 
 function stringBytes(text) {

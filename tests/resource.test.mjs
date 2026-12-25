@@ -294,6 +294,18 @@ await test("fetch: 404 resolves, network failure rejects with TypeError", async 
   assert.equal(requests.at(-1).header["content-type"], "application/json");
 });
 
+await test("a body of bytes is sent as bytes unless the page names its type", async () => {
+  const type = () => Object.entries(requests.at(-1).header).filter(([name]) => name.toLowerCase() === "content-type").map(([, value]) => value);
+  await fetch("https://example.com/x", { method: "POST", body: new Uint8Array([1, 2]) });
+  assert.deepEqual(type(), ["application/octet-stream"], "migo.request would call it JSON");
+  await fetch("https://example.com/x", { method: "POST", body: new Uint8Array([1, 2]), headers: { "content-type": "application/x-protobuf" } });
+  assert.deepEqual(type(), ["application/x-protobuf"]);
+  await fetch("https://example.com/x", { method: "POST", body: "text" });
+  assert.deepEqual(type(), ["text/plain;charset=UTF-8"]);
+  await fetch("https://example.com/x");
+  assert.deepEqual(type(), [], "a request without a body has no type");
+});
+
 await test("fetch: data URL, Request object, abort", async () => {
   assert.equal(await (await fetch("data:text/plain,hi")).text(), "hi");
   assert.equal(await (await fetch(new Request("data:text/plain,req"))).text(), "req");
