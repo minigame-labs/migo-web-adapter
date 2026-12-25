@@ -107,6 +107,18 @@ test("a gradient of the body's is painted over the window, under the screen", ()
   assert.deepEqual(show("body { background: #123456 }").filter((call) => call[0] === "withdraw"), [["withdraw", cloth]]);
 });
 
+test("a background is painted again when anything it is made of changes", () => {
+  show("#holder { background-image: linear-gradient(red, blue) } .other { background-image: linear-gradient(lime, blue) }");
+  const again = (change) => { change(); const drawn = fills(frame()); assert.deepEqual(fills(frame()), [], `${change}: once`); return drawn; };
+  const stops = (drawn) => drawn.at(-1)?.[0].stops.map(([, colour]) => colour);
+  assert.deepEqual(stops(again(() => { holder.style.backgroundImage = "linear-gradient(blue, red)"; })), ["rgba(0, 0, 255, 1)", "rgba(255, 0, 0, 1)"]);
+  assert.deepEqual(stops(again(() => { holder.style.backgroundImage = ""; })), ["rgba(255, 0, 0, 1)", "rgba(0, 0, 255, 1)"]);
+  assert.deepEqual(stops(again(() => { holder.className = "other"; holder.id = ""; holder.style.cssText = "width: 400px; height: 800px"; })), ["rgba(0, 255, 0, 1)", "rgba(0, 0, 255, 1)"]);
+  assert.deepEqual(again(() => { holder.style.height = "700px"; }).at(-1)?.[1], [0, 0, 400, 700]);
+  assert.equal(again(() => { document.body.style.backgroundColor = "#123456"; })[0][0], "#123456");
+  document.body.style.backgroundColor = ""; holder.className = ""; holder.id = "holder"; holder.style.cssText = "";
+});
+
 test("a screen that is opaque and covers the window has nothing painted under it", () => {
   const { _context: before, _contextKind: kind } = screen;
   screen._context = { getContextAttributes: () => ({ alpha: false }) };

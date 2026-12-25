@@ -8,7 +8,7 @@ import { reportException } from "./report.js";
 import { borderBoxesOf, boxOf, isCanvas, placementOf, screenPlacement } from "./layout.js";
 import { theScreen } from "./screen.js";
 import Canvas from "./canvas.js";
-import { backgroundImages, onBackgroundImage, paintImages } from "./css-background.js";
+import { backgroundImages, backgroundPictures, onBackgroundImage, paintImages } from "./css-background.js";
 import { cascadedValue, cascadeVersion, withCascadePass } from "./style-sheets.js";
 import { setHidden } from "./hidden-fields.js";
 import { runClassicScript } from "./element.js";
@@ -389,6 +389,7 @@ export function installDisplay(win, document) {
   // one colour beneath the screen and one around it (`clothOf`), and what it was last painted with.
   let cloth = null;
   let clothPainted = null;
+  let clothFrom = null; // what `clothOf` last read, and its answer
   // What the screen was last painted with while the document's canvases are its layers: its background and size.
   let screenPainted = null;
   // This adapter's own canvas over the whole window, painted in place of the screen while the page holds the screen.
@@ -518,10 +519,15 @@ export function installDisplay(win, document) {
     const innerHeight = win.innerHeight || screen.height;
     const boxed = screenBox(screen, innerWidth, innerHeight) !== null;
     const chain = borderBoxesOf(screen, innerWidth, innerHeight);
+    const hidden = !boxed && screen._context && screen._contextKind !== "2d" && screen._context.getContextAttributes?.()?.alpha === false;
+    // The layout answers the same list while no style, sheet or size it was made from has changed (layout.js `keptOr`), and
+    // every background here is one of its elements'. A page of gradients asked the cascade for all of them every frame.
+    const from = [chain, boxed, hidden, backgroundPictures()];
+    if (clothFrom !== null && chain.some((box) => box.element === document.body) && from.every((value, i) => value === clothFrom[i])) return cloth;
+    clothFrom = from;
     const needed = withCascadePass(() => chain.some((box) => backgroundImages(box.element) !== null
       || (boxed && box.element !== screen && box.element !== document.documentElement && box.element !== document.body
         && !coversWindow(box, innerWidth, innerHeight) && isPainted(cascadedValue(box.element, "backgroundColor")))));
-    const hidden = !boxed && screen._context && screen._contextKind !== "2d" && screen._context.getContextAttributes?.()?.alpha === false;
     if (!needed || hidden) { cloth = null; clothPainted = null; return null; }
     if (cloth === null) {
       cloth = new Canvas();

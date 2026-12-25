@@ -26,14 +26,17 @@ export function onBackgroundImage(callback) { loaded = callback; }
 
 // By address; a page has a few. `image` is null while it is on its way, and for one that could not be had.
 const pictures = new Map();
+let settled = 0;
+/// How many pictures have come, or failed to: a page's backgrounds may look other than they did when it moves.
+export const backgroundPictures = () => settled;
 function pictureAt(address) {
   let picture = pictures.get(address);
   if (picture === undefined) {
     picture = { image: null, state: 0 };
     pictures.set(address, picture);
     const image = Image();
-    image.onload = () => { picture.image = image; picture.state = 1; loaded(); };
-    image.onerror = () => { picture.state = 2; };
+    image.onload = () => { picture.image = image; picture.state = 1; settled++; loaded(); };
+    image.onerror = () => { picture.state = 2; settled++; };
     image.src = address;
   }
   return picture;
