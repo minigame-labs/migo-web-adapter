@@ -16,6 +16,7 @@ function recordingContext(owner) {
   const number = (v) => Math.round(v * 1000) / 1000 + 0;
   const paint = (kind, args) => ({ kind, args: args.map(number), stops: [], addColorStop(at, colour) { this.stops.push([number(at), colour]); } });
   return {
+    canvas: owner,
     fill: "#000000", globalAlpha: 1,
     get fillStyle() { return this.fill; },
     set fillStyle(value) {
@@ -148,6 +149,13 @@ test("a root of no height still has the body's image over the window", () => {
   const [pattern, box] = fills(frame()).at(-1);
   assert.deepEqual(Object.keys(pattern), ["pattern of https://game/css/sky.png", "stops"]);
   assert.deepEqual([box[0], box[1] % 50 + 0], [-50, -25]);
+});
+
+test("a fixed background is placed by the window, and seen in the element's box", () => {
+  const did = (attachment) => show(`#holder { margin-top: 100px; background: linear-gradient(red, blue) ${attachment} }`);
+  const placed = (list) => [list.filter((call) => call[1] === "clip").at(-1).slice(2), fills(list).filter(([fill]) => fill.linear).map(([, box]) => box)];
+  assert.deepEqual(placed(did("scroll")), [[0, 100, 400, 800], [[0, 100, 400, 800]]]);
+  assert.deepEqual(placed(did("fixed")), [[0, 100, 400, 800], [[0, 0, 400, 800], [0, 800, 400, 800]]], "the window's, and the next one down");
 });
 
 test("many copies are one pattern", () => {

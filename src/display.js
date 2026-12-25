@@ -310,16 +310,17 @@ const makeTile = (width, height) => {
 };
 const edgesBy = (edges, zoom) => (zoom === 1 ? edges : { left: edges.left / zoom, top: edges.top / zoom, right: edges.right / zoom, bottom: edges.bottom / zoom });
 // The images of an element whose border box is `box`: an upright one's in the screen's own pixels, any other's through its
-// transforms, in its own px. `canvas` is as `paintImages` has it.
+// transforms, in its own px, where `fixed` is as `scroll` is, as in a browser. `canvas` is as `paintImages` has it.
 function paintBoxImages(ctx, images, box, sx, sy, canvas = null) {
   const { zoom } = box;
   const [w, h] = [box.contentWidth, box.contentHeight];
   if (!canvas && !(w > 0 && h > 0)) return;
+  const view = { left: 0, top: 0, width: ctx.canvas.width, height: ctx.canvas.height };
   const inside = { border: edgesBy(box.border, zoom), padding: edgesBy(box.padding, zoom), canvas, makeCanvas: makeTile };
   if (box.upright) {
     const [left, top] = [Math.round(box.left * sx), Math.round(box.top * sy)];
     const drawn = { left, top, width: Math.round((box.left + box.width) * sx) - left, height: Math.round((box.top + box.height) * sy) - top };
-    paintImages(ctx, images, drawn, w > 0 ? (box.width * sx * zoom) / w : sx * zoom, h > 0 ? (box.height * sy * zoom) / h : sy * zoom, inside);
+    paintImages(ctx, images, drawn, w > 0 ? (box.width * sx * zoom) / w : sx * zoom, h > 0 ? (box.height * sy * zoom) / h : sy * zoom, { ...inside, view });
     return;
   }
   throughCorners(ctx, box, sx, sy);

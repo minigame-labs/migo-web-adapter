@@ -404,7 +404,7 @@ const NO_EDGES = { left: 0, top: 0, right: 0, bottom: 0 };
 /// Paint `images` over `box`, a border box in the context's own units, `kx` and `ky` of them to one of the element's px: its
 /// `border` and `padding` are in the element's px. `canvas`, where given, is what is painted in place of the box, the images
 /// placed by it still: the whole window, for the background it takes. `view` is the window, which `fixed` ones are placed by.
-export function paintImages(ctx, images, box, kx, ky, { border = NO_EDGES, padding = NO_EDGES, canvas = null, view = canvas, makeCanvas }) {
+export function paintImages(ctx, images, box, kx, ky, { border = NO_EDGES, padding = NO_EDGES, canvas = null, view = null, makeCanvas }) {
   const { element } = images;
   for (const layer of [...images.layers].reverse()) {
     const { image, picture } = layer;
