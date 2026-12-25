@@ -334,6 +334,7 @@ export function runInlineScript(node) {
     runInlineModule(code);
     return;
   }
+  enterPageScope();
   const doc = globalThis.document;
   const previous = doc ? doc.currentScript : null;
   if (doc) setMember(doc, "currentScript", node);
