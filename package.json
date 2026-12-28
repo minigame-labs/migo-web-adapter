@@ -10,7 +10,8 @@
   "files": [
     "src",
     "dist",
-    "README.md"
+    "README.md",
+    "REFERENCE.md"
   ],
   "scripts": {
     "build": "node scripts/build-bundle.mjs",

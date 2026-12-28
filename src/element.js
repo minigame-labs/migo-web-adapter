@@ -239,7 +239,7 @@ function maybeLoadScript(node) {
       // package path, the module was named by its file's path on the device, a URL nothing here can read: Kuzushi asked
       // for `file:///tmp/migo-player-.../code/assets/ui-select.wav` (the player's /tmp taken for the runtime's own
       // `/tmp/` root) and all 17 of its sounds were 404s. A runtime that reads a page-origin module from the package
-      // (migo-engine #1004) names a page's classic scripts there too (`migo.evaluateScript`, #998, a day earlier); on
+      // names a page's classic scripts there too (`migo.evaluateScript`); on
       // one without them -- v0.9.22 and before -- the package path is the name it can load.
       let specifier = typeof evaluateScript === "function" ? BASE_URI + path : "./" + path;
       if (made) specifier = provideModule(src, code);
@@ -299,12 +299,12 @@ function runModule(specifier, ran, loaded = () => {}) {
 
 // A classic script in the global scope. HTML runs each one as a Script, so a top-level let, const or class of one is a
 // binding every later script reads -- LittleJS's examples declare their settings as top-level consts in one script and
-// read them in the next. The runtime's `Symbol.for("migo.evaluateScript")` compiles it so (migo-engine #998); where
+// read them in the next. The runtime's `Symbol.for("migo.evaluateScript")` compiles it so; where
 // it has none, an indirect eval still runs it in the global scope (webpack and engine bundles are top-level IIFEs that
 // install globals), its own lexical declarations kept to itself.
 const evaluateScript = globalThis[Symbol.for("migo.evaluateScript")];
 // A module whose source the page holds, which the runtime's loader could not read: given its URL and source, it answers the
-// URL whose `import()` evaluates it (migo-engine's `Symbol.for("migo.provideModule")`; undefined on a runtime without it).
+// URL whose `import()` evaluates it (the runtime's `Symbol.for("migo.provideModule")`; undefined on a runtime without it).
 const provideModule = globalThis[Symbol.for("migo.provideModule")];
 let inlineModules = 0;
 /// Run `code` as a classic script of the page, called `name` in what it throws.
@@ -327,7 +327,7 @@ function runInlineModule(code) {
 }
 
 // A page's import map: what the names its modules import are -- `import "three"`, as a page without a bundler has its
-// libraries -- by the runtime's loader, which resolves them (migo-engine's `Symbol.for("migo.addImportMap")`; undefined on
+// libraries -- by the runtime's loader, which resolves them (the runtime's `Symbol.for("migo.addImportMap")`; undefined on
 // a runtime without it). The map's own addresses are the document's. What is no map is reported and changes nothing.
 const addImportMap = globalThis[Symbol.for("migo.addImportMap")];
 function registerImportMap(text) {

@@ -2,8 +2,8 @@
 // elements, its own bookkeeping -- is kept out of what the page enumerates. A browser's canvas or image has no property
 // of its own: `Object.keys` is empty and `JSON.stringify` writes `{}`, so a game that deep-copies a record holding one
 // (`JSON.parse(JSON.stringify(sprite))`, a save game) gets `{}` for it. An enumerable `parentNode` led back through the
-// document to the canvas, and the copy threw "Converting circular structure to JSON". The runtime hides its own fields
-// (migo-engine #1158); these are this adapter's.
+// document to the canvas, and the copy threw "Converting circular structure to JSON". The runtime hides its own fields;
+// these are this adapter's.
 //
 // A member made here is non-enumerable; a field that is made later by assignment (`parentNode` when it is appended, `id`
 // when the page names it, the lazily made `dataset`) is declared first, so the assignment keeps it hidden.
