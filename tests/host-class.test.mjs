@@ -2,7 +2,7 @@
 // what a page puts on HTMLCanvasElement.prototype or HTMLImageElement.prototype is what its canvases and images run.
 import assert from "node:assert/strict";
 
-// Classes of a runtime's, as migo-engine's are: members on the prototype, fields made by the constructor.
+// Classes of a runtime's, as the runtime's are: members on the prototype, fields made by the constructor.
 let engineReads = 0;
 class HostCanvas {
   #context = null;

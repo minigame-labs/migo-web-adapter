@@ -2,7 +2,7 @@
 // (it reads the built bundle: `npm run build` first).
 //
 // A classic <script> that declares a class at its top level (a game's `class Map`, `class Set`, `class Date`) makes a
-// binding in the realm's global lexical scope, and the runtime runs every <script> as a Script in that scope (#998). A
+// binding in the realm's global lexical scope, and the runtime runs every <script> as a Script in that scope. A
 // bare `Map` anywhere else in the realm -- the adapter's code included -- then finds the page's class first: a
 // ReferenceError until the declaration has run (its temporal dead zone: Exit the Castle declares `class Map` at the end of
 // main.js, so its first adapter call died with "Map is not defined"), and the game's constructor afterwards. A browser's

@@ -1,4 +1,4 @@
-// A <script type="module"> on a runtime that names a page's scripts in its origin (migo-engine #998/#1004) is imported
+// A <script type="module"> on a runtime that names a page's scripts in its origin is imported
 // as `https://game/<path>`: its import.meta.url is there, and so is every URL it makes from it -- a Vite build's
 // `new URL("x.wav", import.meta.url)` is a package file the adapter reads. Node stands in for the runtime's loader with
 // module hooks that read an `https://game/` module from the package (here src/, where the fixtures are made) and keep
